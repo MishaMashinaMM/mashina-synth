@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "grain_page.h"
 const ms_grain_control ms_grain_controls[MS_GRAIN_PAGES][MS_KNOBS]={
-    {{"SIZE",6,12},{"POSITION",0,32768},{"SPREAD",0,32768},{"SCAN",-32768,32767}},
-    {{"DENSITY",0,32768},{"PITCH JIT",0,16384},{"REVERSE",0,32768},{"WINDOW",0,1}}
+    {{"SIZE",6,12,MS_BAR_SELECTOR},{"POSITION",0,32768,MS_BAR_UNIPOLAR},{"SPREAD",0,32768,MS_BAR_UNIPOLAR},{"SCAN",-32768,32767,MS_BAR_BIPOLAR}},
+    {{"DENSITY",0,32768,MS_BAR_UNIPOLAR},{"PITCH JIT",0,16384,MS_BAR_UNIPOLAR},{"REVERSE",0,32768,MS_BAR_UNIPOLAR},{"WINDOW",0,1,MS_BAR_SELECTOR}}
 };
 void ms_grain_default(ms_grain *g)
 {

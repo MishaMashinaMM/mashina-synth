@@ -2,19 +2,17 @@
 
 A third per-oscillator mode (PCM / WAVETABLE / GRANULAR), with two staggered grain heads reading the same mapped source. No sample copies, allocation, or large random buffers. Deterministic per-oscillator xorshift seed gives the same sequence at root in EDIT and FREEZE. Grain size 64..4096 output frames (~1.45..92.9 ms at 44.1 kHz), scan moves the source position per grain (not pitch), spread randomizes start, density sets hop from full grain duration to half, pitch jitter changes each grain's read speed, reverse is probability, window triangle or squared triangle. Grain reads wrap the full source. LFO or oscillator SCAN routes modulate grain position; RATE and GAIN work as before. Frozen playback skips all granular work.
 
-## FM1 page model (row-major K1/K2, K3/K4)
+## FM1 page model (four vertical columns, K1..K4 left to right)
 
 Header: track + oscillator + GRANULAR. SELECT changes page. Actual physical selector binding is pending.
 
-| GRAIN 1/2 | |
-|---|---|
-| K1 SIZE | K2 POSITION |
-| K3 SPREAD | K4 SCAN |
+| K1 SIZE | K2 POSITION | K3 SPREAD | K4 SCAN |
+|---|---|---|---|
+| Selector | Unipolar | Unipolar | Bipolar |
 
-| GRAIN 2/2 | |
-|---|---|
-| K1 DENSITY | K2 PITCH JIT |
-| K3 REVERSE | K4 WINDOW |
+| K1 DENSITY | K2 PITCH JIT | K3 REVERSE | K4 WINDOW |
+|---|---|---|---|
+| Unipolar | Unipolar | Unipolar | Selector |
 
 Portable knob descriptors/get/set/default exist. UI should display duration in ms, position/spread/density/reverse as percentages, scan signed, pitch jitter +/- percentage, window TRI/SOFT. The inherited UI has not been replaced.
 
