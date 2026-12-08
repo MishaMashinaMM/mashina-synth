@@ -11,10 +11,18 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
     if (!b || !r || r->interaction > MS_RING || r->routes>MS_ROUTES || r->fold>32768) return 0;
     for(unsigned i=0;i<r->routes;++i) {
         const ms_route *m=&r->route[i];
-        if(m->source>=MS_LFOS || m->target>MS_MOD_FOLD ||
-           (m->target!=MS_MOD_FOLD && (m->osc>=MS_PCM_OSCS || !r->osc[m->osc].enabled)) ||
-           r->lfo[m->source].shape>MS_SQUARE) return 0;
-        if(m->amount) p->lfo_mask|=(uint8_t)(1u<<m->source);
+        if(m->source>=MS_SOURCES || m->target>MS_MOD_PHASE ||
+           (m->target!=MS_MOD_FOLD && (m->osc>=MS_PCM_OSCS || !r->osc[m->osc].enabled))) return 0;
+        if((m->target==MS_MOD_SCAN || m->target==MS_MOD_PHASE) &&
+           r->wave[m->osc].mode!=MS_MODE_TABLE) return 0;
+        if(m->source<MS_LFOS) {
+            if(r->lfo[m->source].shape>MS_SQUARE) return 0;
+            if(m->amount) p->lfo_mask|=(uint8_t)(1u<<m->source);
+        } else {
+            unsigned k=m->source-MS_SOURCE_OSC;
+            if(!r->osc[k].enabled) return 0;
+            if(m->amount) p->audio_mask|=(uint8_t)(1u<<k);
+        }
     }
     uint32_t gains = 0;
     for (unsigned i=0; i<MS_PCM_OSCS; ++i) {
@@ -22,6 +30,15 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
         if (!o->enabled) continue;
         if (o->slot >= MS_PCM_SLOTS || !ms_pcm_valid(&b->slot[o->slot]) ||
             !o->rate_q16 || o->gain > MS_PCM_ONE) return 0;
+        const ms_wave *w=&r->wave[i];
+        if(w->mode>MS_MODE_TABLE) return 0;
+        if(w->mode==MS_MODE_TABLE) {
+            const ms_pcm_sample *s=&b->slot[o->slot];
+            if(w->log2_size<4 || w->log2_size>11 || !w->cycles || w->cycles>256 ||
+               w->scan>32768 || w->first>s->frames ||
+               ((uint32_t)w->cycles<<w->log2_size)>s->frames-w->first) return 0;
+            p->wave_mask|=(uint8_t)(1u<<i);
+        }
         gains += o->gain;
         p->index[p->count++] = (uint8_t)i;
     }
@@ -48,6 +65,12 @@ static int same_recipe(const ms_recipe *a, const ms_recipe *b)
         if (!!x->enabled != !!y->enabled) return 0;
         if (x->enabled && (x->slot!=y->slot || x->gain!=y->gain ||
                            x->rate_q16!=y->rate_q16)) return 0;
+        if(x->enabled) {
+            const ms_wave *w=&a->wave[i],*z=&b->wave[i];
+            if(w->mode!=z->mode) return 0;
+            if(w->mode==MS_MODE_TABLE && (w->first!=z->first || w->cycles!=z->cycles ||
+               w->scan!=z->scan || w->log2_size!=z->log2_size)) return 0;
+        }
     }
     return 1;
 }
@@ -67,7 +90,7 @@ int ms_freeze_root(ms_cache *c,const ms_plan *p,int16_t *dst,size_t cap)
 {
     if (!c) return 0;
     *c=(ms_cache){0};
-    if (!dst || !ms_plan_current(p) || p->recipe.routes || p->recipe.fold) return 0;
+    if (!dst || !ms_plan_current(p) || p->recipe.routes || p->recipe.fold || p->wave_mask) return 0;
     const ms_pcm_sample *s[MS_PCM_OSCS];
     uint16_t g[MS_PCM_OSCS];
     for (unsigned i=0;i<p->count;++i) {
@@ -133,15 +156,48 @@ static int32_t ms_fold_sample(int32_t x,int32_t amount)
     }
     return y;
 }
+/* Cyclic wave read: 32-bit phase with interpolation within each cycle,
+ * then interpolation between adjacent cycles. No copied table in RAM. */
+static int32_t ms_table_cycle(const ms_pcm_sample *s,uint32_t base,unsigned bits,uint32_t phase)
+{
+    unsigned shift=32u-bits;
+    uint32_t i=phase>>shift, next=(i+1u)&((1u<<bits)-1u);
+    uint32_t frac=(phase>>(shift-16u))&65535u;
+    int32_t a=ms_pcm_at(s,base+i),b=ms_pcm_at(s,base+next);
+    return (a*(int32_t)(65536u-frac)+b*(int32_t)frac)/65536;
+}
+static int32_t ms_table_next(ms_pcm_voice *v,const ms_wave *w,int32_t scan,int32_t pm)
+{
+    if(!v->active) return 0;
+    uint32_t pos=(uint32_t)ms_clamp(scan,0,32768)*(w->cycles-1u);
+    uint32_t index=pos>>15, frac=pos&32767u;
+    uint32_t base=w->first+(index<<w->log2_size);
+    uint32_t phase=(uint32_t)v->phase_q16+(uint32_t)ms_clamp(pm,-32768,32767)*UINT32_C(65536);
+    int32_t a=ms_table_cycle(v->sample,base,w->log2_size,phase);
+    if(frac && index+1u<w->cycles) {
+        int32_t b=ms_table_cycle(v->sample,base+(1u<<w->log2_size),w->log2_size,phase);
+        a=(a*(int32_t)(32768-frac)+b*(int32_t)frac)/32768;
+    }
+    /* Reference pitch: approx C4 at the FM1 output rate (168-frame period).
+     * The PCM step remains the rate multiplier. Deliberate modulo phase. */
+    v->phase_q16=(uint32_t)v->phase_q16+v->step_q16*UINT32_C(390);
+    return a;
+}
 int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
                     const uint16_t *gain,unsigned count,unsigned interaction,unsigned *sounding)
 {
+    /* Frozen playback takes the cheapest path: one PCM reader, no graph. */
+    if(!p && count==1 && gain[0]==32768) {
+        *sounding=osc[0]->active!=0;
+        return ms_pcm_next(osc[0]);
+    }
     int32_t x[MS_PCM_OSCS]={0};
     int32_t g[MS_PCM_OSCS]={0},rate[MS_PCM_OSCS]={0},fold=0;
+    int32_t scan[MS_PCM_OSCS]={0},pm[MS_PCM_OSCS]={0};
     if(p) {
         const ms_recipe *r=&p->recipe;
         fold=r->fold;
-        if(p->lfo_mask) {
+        if(p->lfo_mask || p->audio_mask) {
             int32_t lfo[MS_LFOS]={0};
             for(unsigned i=0;i<MS_LFOS;++i) if(p->lfo_mask&(1u<<i)) {
                 lfo[i]=ms_lfo_value(st->phase[i],r->lfo[i].shape);
@@ -149,10 +205,13 @@ int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
             }
             for(unsigned i=0;i<r->routes;++i) {
                 const ms_route *m=&r->route[i];
-                int32_t d=mul(lfo[m->source],m->amount);
+                int32_t src=m->source<MS_LFOS?lfo[m->source]:st->prev[m->source-MS_SOURCE_OSC];
+                int32_t d=mul(src,m->amount);
                 if(m->target==MS_MOD_FOLD) fold+=d;
                 else if(m->target==MS_MOD_GAIN) g[m->osc]+=d;
-                else rate[m->osc]+=d;
+                else if(m->target==MS_MOD_RATE) rate[m->osc]+=d;
+                else if(m->target==MS_MOD_SCAN) scan[m->osc]+=d;
+                else pm[m->osc]+=d;
             }
         }
     }
@@ -166,7 +225,13 @@ int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
             uint64_t k=(uint64_t)step*(uint32_t)ms_clamp(32768+rate[index],1,65535)>>15;
             v->step_q16=k>UINT32_MAX?UINT32_MAX:k?(uint32_t)k:1u;
         }
-        x[i]=mul(ms_pcm_next(v),ms_clamp((int32_t)gain[i]+g[index],0,32768));
+        int32_t raw;
+        if(p && (p->wave_mask&(1u<<index))) {
+            const ms_wave *w=&p->recipe.wave[index];
+            raw=ms_table_next(v,w,(int32_t)w->scan+scan[index],pm[index]);
+        } else raw=ms_pcm_next(v);
+        x[i]=mul(raw,ms_clamp((int32_t)gain[i]+g[index],0,32768));
+        if(p && (p->audio_mask&(1u<<index))) st->prev[index]=(int16_t)raw;
         v->step_q16=step;
     }
     return ms_fold_sample(ms_clamp(combine(x,count,interaction),-32768,32767),ms_clamp(fold,0,32768));

@@ -64,9 +64,12 @@ static void ms_fm1_init(void)
         r.osc[0]=(ms_osc_recipe){1,0,16384,65536};
         r.osc[1]=(ms_osc_recipe){1,1,16384,65536};
         r.lfo[0]=(ms_lfo){UINT32_C(1)<<24,MS_TRI};
-        r.routes=2;
+        r.wave[0]=(ms_wave){0,2,8192,MS_MODE_TABLE,6};
+        r.routes=4;
         r.route[0]=(ms_route){0,MS_MOD_GAIN,0,8000};
         r.route[1]=(ms_route){0,MS_MOD_FOLD,0,5000};
+        r.route[2]=(ms_route){0,MS_MOD_SCAN,0,8000};
+        r.route[3]=(ms_route){MS_SOURCE_OSC+1,MS_MOD_PHASE,0,12000};
         r.fold=8000;
         ms_pool_patch(&ms_fm1_pool,i,&r,0);
     }

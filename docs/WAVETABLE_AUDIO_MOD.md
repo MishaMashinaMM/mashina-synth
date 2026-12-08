@@ -1,0 +1,9 @@
+# Sample-derived wavetable and oscillator interaction
+
+An oscillator can now use PCM or a wavetable view of its source slot. No extra sample allocation: select a starting sample frame, cycle size (16..2048 frames, power of two), number of contiguous cycles (1..256) and scan position. Interpolate within the cycle and between cycles. Raw source segments are not automatically period-aligned or bandlimited; extracting suitable cycles, anti-aliasing and a user-facing editor remain later tasks. Reference table pitch uses a 168-frame nominal period at the FM1 sample rate, independent of source cycle length.
+
+The 16-route matrix supports LFOs and raw oscillator outputs as sources. Audio-rate sources use the previous sample for all routes, making feedback and cross-modulation deterministic without an algebraic loop. Gain, relative playback rate (FM), wavetable scan and phase offset (PM), and wavefold drive are destinations. Zero-gain oscillators can still act as modulators. Rate depth is bounded to approximately 0..2x nominal rate, and PM to +/- half a cycle. No claim of bandlimited FM/PM.
+
+The same dry path is shared by EDIT and incremental FREEZE. Frozen notes bypass graph evaluation, using a single PCM reader, filter and envelope. Cache matching includes all active wavetable settings and modulation routes. At root pitch with no loop blend, tests compare every output sample in both paths and the pool. At transposed pitches baked modulation time scales with pitch.
+
+FM1 compile-only smoke patch exercises mixed PCM and table, phase modulation, scanning and fold, rendering a separate cache at boot. Target runtime and flash throughput remain untested. Granular synthesis, selectable live modulation, storage and dedicated UI remain outstanding.
