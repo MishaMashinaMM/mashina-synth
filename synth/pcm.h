@@ -14,11 +14,19 @@ typedef struct {
     const void *data; /* bytes of little-endian PCM16; may be unaligned */
     uint32_t frames, loop_start, loop_end;
 } ms_pcm_sample;
+/* Two grain heads live in a reader; no copied source or heap. */
+typedef struct {
+    uint64_t phase[2];
+    uint16_t age[2], pitch[2], countdown, cursor;
+    uint32_t rng;
+    uint8_t live, reverse, next;
+} ms_grain_state;
 typedef struct {
     const ms_pcm_sample *sample;
     uint64_t phase_q16;
     uint32_t step_q16;
     uint8_t active;
+    ms_grain_state grain;
 } ms_pcm_voice;
 /* Read a validated frame; no type punning, aligned loads or RAM copy required. */
 static inline int32_t ms_pcm_at(const ms_pcm_sample *s,uint32_t i)

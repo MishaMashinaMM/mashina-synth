@@ -17,7 +17,7 @@ enum { MS_TRI, MS_SAW, MS_SQUARE };
 enum { MS_MOD_GAIN, MS_MOD_RATE, MS_MOD_FOLD, MS_MOD_SCAN, MS_MOD_PHASE };
 /* Sources 0..3: LFOs; 4..7: oscillator signals from the previous frame. */
 enum { MS_SOURCE_OSC=MS_LFOS, MS_SOURCES=MS_LFOS+MS_PCM_OSCS };
-enum { MS_MODE_PCM, MS_MODE_TABLE };
+enum { MS_MODE_PCM, MS_MODE_TABLE, MS_MODE_GRAIN };
 /* Table consists of adjacent equal power-of-two cycles in a source sample.
  * first is a sample frame, cycles 1..256, log2 size 4..11, scan Q15. */
 typedef struct {
@@ -25,6 +25,15 @@ typedef struct {
     uint16_t cycles, scan;
     uint8_t mode, log2_size;
 } ms_wave;
+enum { MS_GRAIN_TRI, MS_GRAIN_SOFT };
+/* Q15 positions/depths; scan is signed position change per grain.
+ * Size 2^log2_size output frames; density 0..32768 selects 1..2 overlap.
+ * Pitch jitter is relative rate +/- up to 50%, reverse is probability. */
+typedef struct {
+    uint16_t position, spread, density, pitch_jitter, reverse;
+    int16_t scan;
+    uint8_t log2_size, window;
+} ms_grain;
 typedef struct { uint32_t increment; uint8_t shape; } ms_lfo;
 typedef struct { uint8_t source, target, osc; int16_t amount; } ms_route;
 typedef struct {
@@ -34,13 +43,14 @@ typedef struct {
     ms_lfo lfo[MS_LFOS];
     ms_route route[MS_ROUTES];
     ms_wave wave[MS_PCM_OSCS];
+    ms_grain grain[MS_PCM_OSCS];
 } ms_recipe;
 typedef struct { uint32_t phase[MS_LFOS]; int16_t prev[MS_PCM_OSCS]; } ms_mod_state;
 typedef struct {
     const ms_bank *bank;
     uint64_t generation;
     ms_recipe recipe;
-    uint8_t count, index[MS_PCM_OSCS], lfo_mask, audio_mask, wave_mask;
+    uint8_t count, index[MS_PCM_OSCS], lfo_mask, audio_mask, wave_mask, grain_mask;
 } ms_plan;
 typedef struct {
     const ms_bank *bank;

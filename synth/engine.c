@@ -13,8 +13,8 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
         const ms_route *m=&r->route[i];
         if(m->source>=MS_SOURCES || m->target>MS_MOD_PHASE ||
            (m->target!=MS_MOD_FOLD && (m->osc>=MS_PCM_OSCS || !r->osc[m->osc].enabled))) return 0;
-        if((m->target==MS_MOD_SCAN || m->target==MS_MOD_PHASE) &&
-           r->wave[m->osc].mode!=MS_MODE_TABLE) return 0;
+        if(m->target==MS_MOD_PHASE && r->wave[m->osc].mode!=MS_MODE_TABLE) return 0;
+        if(m->target==MS_MOD_SCAN && r->wave[m->osc].mode==MS_MODE_PCM) return 0;
         if(m->source<MS_LFOS) {
             if(r->lfo[m->source].shape>MS_SQUARE) return 0;
             if(m->amount) p->lfo_mask|=(uint8_t)(1u<<m->source);
@@ -31,13 +31,18 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
         if (o->slot >= MS_PCM_SLOTS || !ms_pcm_valid(&b->slot[o->slot]) ||
             !o->rate_q16 || o->gain > MS_PCM_ONE) return 0;
         const ms_wave *w=&r->wave[i];
-        if(w->mode>MS_MODE_TABLE) return 0;
+        if(w->mode>MS_MODE_GRAIN) return 0;
         if(w->mode==MS_MODE_TABLE) {
             const ms_pcm_sample *s=&b->slot[o->slot];
             if(w->log2_size<4 || w->log2_size>11 || !w->cycles || w->cycles>256 ||
                w->scan>32768 || w->first>s->frames ||
                ((uint32_t)w->cycles<<w->log2_size)>s->frames-w->first) return 0;
             p->wave_mask|=(uint8_t)(1u<<i);
+        } else if(w->mode==MS_MODE_GRAIN) {
+            const ms_grain *g=&r->grain[i];
+            if(g->log2_size<6||g->log2_size>12||g->position>32768||g->spread>32768||
+               g->density>32768||g->pitch_jitter>16384||g->reverse>32768||g->window>MS_GRAIN_SOFT) return 0;
+            p->grain_mask|=(uint8_t)(1u<<i);
         }
         gains += o->gain;
         p->index[p->count++] = (uint8_t)i;
@@ -70,6 +75,12 @@ static int same_recipe(const ms_recipe *a, const ms_recipe *b)
             if(w->mode!=z->mode) return 0;
             if(w->mode==MS_MODE_TABLE && (w->first!=z->first || w->cycles!=z->cycles ||
                w->scan!=z->scan || w->log2_size!=z->log2_size)) return 0;
+            if(w->mode==MS_MODE_GRAIN) {
+                const ms_grain *g=&a->grain[i],*h=&b->grain[i];
+                if(g->position!=h->position||g->spread!=h->spread||g->density!=h->density||
+                   g->pitch_jitter!=h->pitch_jitter||g->reverse!=h->reverse||g->scan!=h->scan||
+                   g->log2_size!=h->log2_size||g->window!=h->window) return 0;
+            }
         }
     }
     return 1;
@@ -90,7 +101,7 @@ int ms_freeze_root(ms_cache *c,const ms_plan *p,int16_t *dst,size_t cap)
 {
     if (!c) return 0;
     *c=(ms_cache){0};
-    if (!dst || !ms_plan_current(p) || p->recipe.routes || p->recipe.fold || p->wave_mask) return 0;
+    if (!dst || !ms_plan_current(p) || p->recipe.routes || p->recipe.fold || p->wave_mask || p->grain_mask) return 0;
     const ms_pcm_sample *s[MS_PCM_OSCS];
     uint16_t g[MS_PCM_OSCS];
     for (unsigned i=0;i<p->count;++i) {
@@ -122,6 +133,7 @@ int ms_voice_start(ms_voice *v,const ms_plan *p,uint32_t pitch,uint16_t velocity
         if (!step || step>UINT32_MAX ||
             !ms_pcm_start(&v->osc[i],&p->bank->slot[o->slot],(uint32_t)step)) return 0;
         v->gain[i]=o->gain;
+        if(p->grain_mask&(1u<<p->index[i])) v->osc[i].grain.rng=UINT32_C(0x6d2b79f5)^(p->index[i]+1u);
     }
     v->count=p->count; v->interaction=p->recipe.interaction; v->dry_plan=p;
     v->velocity=clamp_q15(velocity); v->active=1;
@@ -183,6 +195,73 @@ static int32_t ms_table_next(ms_pcm_voice *v,const ms_wave *w,int32_t scan,int32
     v->phase_q16=(uint32_t)v->phase_q16+v->step_q16*UINT32_C(390);
     return a;
 }
+static uint32_t grain_rand(ms_grain_state *g)
+{
+    uint32_t x=g->rng;
+    if(!x) x=UINT32_C(0x6d2b79f5);
+    x^=x<<13; x^=x>>17; x^=x<<5;
+    return g->rng=x;
+}
+/* Wrap across the selected source (not its PCM sustain loop). The common
+ * case avoids division; extreme ratios use a bounded 32-bit remainder. */
+static uint64_t grain_advance(uint64_t phase,uint64_t span,uint32_t step,unsigned reverse)
+{
+    if(!reverse) {
+        uint64_t p=phase+step;
+        if(p<span) return p;
+        p-=span;
+        return p<span?p:(uint32_t)p%(uint32_t)span;
+    }
+    if(phase>=step) return phase-step;
+    uint64_t over=(uint64_t)step-phase;
+    if(over<=span) return span-over;
+    uint32_t rem=(uint32_t)over%(uint32_t)span;
+    return rem?span-rem:0;
+}
+static int32_t grain_read(const ms_pcm_sample *s,uint64_t phase)
+{
+    uint32_t i=(uint32_t)(phase>>16),j=i+1u;
+    if(j>=s->frames) j=0;
+    uint32_t f=(uint32_t)phase&65535u;
+    return (ms_pcm_at(s,i)*(int32_t)(65536u-f)+ms_pcm_at(s,j)*(int32_t)f)/65536;
+}
+static int32_t grain_next(ms_pcm_voice *v,const ms_grain *r,int32_t modulation)
+{
+    ms_grain_state *g=&v->grain;
+    const ms_pcm_sample *s=v->sample;
+    if(!v->active) return 0;
+    uint32_t size=1u<<r->log2_size, half=size>>1;
+    uint64_t span=(uint64_t)s->frames<<16;
+    if(!g->countdown) {
+        unsigned k=g->next, mask=1u<<k; g->next^=1u;
+        int32_t pos=(int32_t)r->position+modulation;
+        pos=ms_clamp(pos,0,32768);
+        if(r->scan) pos=(pos+g->cursor)&32767;
+        int32_t rnd=(int32_t)(grain_rand(g)>>16)-32768;
+        pos=ms_clamp(pos+mul(rnd,r->spread),0,32768);
+        g->phase[k]=((uint64_t)(s->frames-1u)*(uint32_t)pos<<1);
+        rnd=(int32_t)(grain_rand(g)>>16)-32768;
+        g->pitch[k]=(uint16_t)(32768+mul(rnd,r->pitch_jitter));
+        if((grain_rand(g)>>17)<r->reverse) g->reverse|=(uint8_t)mask;
+        else g->reverse&=(uint8_t)~mask;
+        g->age[k]=0; g->live|=(uint8_t)mask;
+        g->cursor=(uint16_t)(((uint32_t)g->cursor+(uint32_t)(int32_t)r->scan)&32767u);
+        g->countdown=(uint16_t)(size-(half*r->density>>15));
+    }
+    --g->countdown;
+    int32_t sum=0;
+    for(unsigned k=0;k<2;++k) if(g->live&(1u<<k)) {
+        uint32_t age=g->age[k], ramp=age<half?age:size-age;
+        uint32_t w=ramp<<(16u-r->log2_size);
+        if(r->window==MS_GRAIN_SOFT) w=w*w>>15;
+        sum+=mul(grain_read(s,g->phase[k]),(int32_t)w);
+        uint64_t step=(uint64_t)v->step_q16*g->pitch[k]>>15;
+        g->phase[k]=grain_advance(g->phase[k],span,step>UINT32_MAX?UINT32_MAX:step?(uint32_t)step:1u,
+                                  g->reverse&(1u<<k));
+        if(++g->age[k]>=size) g->live&=(uint8_t)~(1u<<k);
+    }
+    return ms_clamp(sum,-32768,32767);
+}
 int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
                     const uint16_t *gain,unsigned count,unsigned interaction,unsigned *sounding)
 {
@@ -229,7 +308,9 @@ int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
         if(p && (p->wave_mask&(1u<<index))) {
             const ms_wave *w=&p->recipe.wave[index];
             raw=ms_table_next(v,w,(int32_t)w->scan+scan[index],pm[index]);
-        } else raw=ms_pcm_next(v);
+        } else if(p && (p->grain_mask&(1u<<index)))
+            raw=grain_next(v,&p->recipe.grain[index],scan[index]);
+        else raw=ms_pcm_next(v);
         x[i]=mul(raw,ms_clamp((int32_t)gain[i]+g[index],0,32768));
         if(p && (p->audio_mask&(1u<<index))) st->prev[index]=(int16_t)raw;
         v->step_q16=step;

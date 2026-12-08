@@ -13,6 +13,7 @@
 #include "../../synth/freeze_slots.c"
 #include "../../synth/freeze_stream.c"
 #include "../../synth/space.c"
+#include "../../synth/grain_page.c"
 
 /* Original generated test waves, no proprietary samples. Approx. C4 at FS. */
 static const uint8_t ms_demo_blob[]={
@@ -137,6 +138,13 @@ static void ms_fm1_init(void)
         r.route[1]=(ms_route){0,MS_MOD_FOLD,0,5000};
         r.route[2]=(ms_route){0,MS_MOD_SCAN,0,8000};
         r.route[3]=(ms_route){MS_SOURCE_OSC+1,MS_MOD_PHASE,0,12000};
+        if(i&1u) {
+            r.wave[1].mode=MS_MODE_GRAIN;
+            ms_grain_default(&r.grain[1]);
+            ms_grain_set(&r.grain[1],0,0,7);
+            ms_grain_set(&r.grain[1],0,2,8000);
+            ms_grain_set(&r.grain[1],1,1,4000);
+        }
         r.fold=(uint16_t)(8000+i*2000);
         if(!ms_pool_patch(&ms_fm1_pool,i,&r,0)) return;
     }
