@@ -29,6 +29,71 @@ for name in ("trk_note_off","trk_note_off_raw"):
     inject(voice,f"static void {name}(track_t *t, uint32_t note)","ms_fm1_off(t,note); return;")
 inject(voice,"static void trk_all_off(track_t *t)","ms_fm1_stop(t);")
 inject(voice,"static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)","return ms_fm1_render(t,out,n);")
+# Local keyboard dispatch, not MIDI-channel broadcast. Keep splash, UI
+# layer, and naming key handling in the inherited edge scanner.
+seq=SRC/"seq.c"
+replace(seq,"    keys_strum(CTL);", """    /* Muting stops this track immediately and drops its key ownership.
+     * Unmuting does not re-trigger already held keys. */
+    uint32_t mute=0, avail=0;
+    for(unsigned i=0;i<MS_TRACKS;++i) {
+        if(i>=trk_live || trk[i].p[P_MUTE]) mute|=1u<<i;
+        else avail|=1u<<i;
+        if((mute&(1u<<i))&&!(ms_mute_seen&(1u<<i))) ms_fm1_stop(&trk[i]);
+    }
+    ms_mute_seen=(uint8_t)mute;
+    keys_strum(CTL);""")
+replace(seq,"            else if (song.grid)", """            else if (!song.grid) {
+                unsigned mask=ms_local_targets(ms_local_mode,song.sel,avail);
+                /* The SYNTH keybed is chromatic, independent of legacy
+                 * engine key maps. Zone sees untransposed key + octave. */
+                int32_t source=53+(int32_t)k+12*(int32_t)song.octave;
+                kb_note[k]=KB_SILENT;
+                if(source>=0&&source<=127) for(unsigned i=0;i<MS_TRACKS;++i) {
+                    if(!(mask&(1u<<i))||!midi_zone_accept(i,(uint32_t)source,100)) continue;
+                    int32_t pitch=source+midi_transpose[i];
+                    if(pitch<0||pitch>127) continue;
+                    if(ms_local_press(&ms_keybed,k,i,(unsigned)pitch)&&!midi_note_held(&trk[i],(unsigned)pitch))
+                        ms_fm1_on(&trk[i],(unsigned)pitch,midi_sound_velocity(i,100));
+                }
+                continue;
+            }
+            else if (song.grid)""")
+replace(seq,"            if (kb_note[k] == KB_SILENT) {\n                lv.kb", """            for(unsigned i=0;i<MS_TRACKS;++i) {
+                int pitch=ms_local_release(&ms_keybed,k,i);
+                if(pitch>=0&&!midi_note_held(&trk[i],(unsigned)pitch))
+                    ms_fm1_off(&trk[i],(unsigned)pitch);
+            }
+            if (kb_note[k] == KB_SILENT) {
+                lv.kb""")
+inject(SRC/"midi_control.c","static int midi_local_held(const track_t *t, uint32_t note)",
+       "if(ms_local_held(&ms_keybed,trk_index(t),note)) return 1;")
+inject(SRC/"midi_control.c","static int midi_track_held(uint32_t track)",
+       "if(ms_local_track_held(&ms_keybed,track)) return 1;")
+# HOME offers direct K1..K4 track on/off, SELECT chooses local key scope.
+# This is a compile-only prototype; dedicated editor/navigation is pending.
+replace(SRC/"ui_draw.c","    (void)motion_mask(song.sel, card_mot_mask);", """    if(ui.home&&!ui.menu&&!ui.layer&&!gen_on()) {
+        static const char *const names[MS_TRACKS]={"TRACK 1","TRACK 2","TRACK 3","TRACK 4"};
+        for(unsigned i=0;i<MS_TRACKS;++i)
+            draw_column(i,names[i],trk[i].p[P_MUTE]?"OFF":"ON","",VAL(i),-1,ICON_NONE);
+        return;
+    }
+    (void)motion_mask(song.sel, card_mot_mask);""")
+inject(SRC/"ui_draw.c","static void draw_foot(void)", """if(ui.home&&!ui.menu&&!ui.layer&&!gen_on()) {
+        cv_begin(240,18,T_BG);
+        cv_text(4,1,&AF_S,"HOME > LOCAL KEYS",T_VALUE);
+        cv_text_r(236,1,&AF_S,ms_local_mode==MS_LOCAL_ALL?"ALL":"SELECTED",T_VALUE,T_BG);
+        cv_blit(0,222);return;
+    }""")
+replace(SRC/"ui_input.c","        else\n            nav_select(s);", """        else if(ui.home&&!ui.layer&&!gen_on()) {
+            ms_local_mode=s>0?MS_LOCAL_SELECTED:MS_LOCAL_ALL;ui.force=1;
+        }
+        else
+            nav_select(s);""")
+replace(SRC/"ui_input.c","        if (home_macros()) {                            /* (0.8.5) HOME's MACROS / ROUTES:", """        if(ui.home&&!ui.menu&&!ui.layer&&!gen_on()) {
+            trk[k].p[P_MUTE]=(int16_t)(s<0);
+            ui.force=1; continue;
+        }
+        if (home_macros()) {                            /* (0.8.5) HOME's MACROS / ROUTES:""")
 # Keep render serial until event/voice ownership is designed for two cores.
 # Force the old mixer to process blocks even though old voice slots are empty.
 replace(SRC/"fx.c","if (!perf && mix_hush())","if (0 && !perf && mix_hush())")

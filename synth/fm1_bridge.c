@@ -18,6 +18,7 @@
 #include "../../synth/filter_page.c"
 #include "../../synth/pair_page.c"
 #include "../../synth/pcm_page.c"
+#include "../../synth/local_keys.h"
 
 /* Original generated test waves, no proprietary samples. Approx. C4 at FS. */
 static const uint8_t ms_demo_blob[]={
@@ -59,6 +60,9 @@ static const uint8_t ms_demo_blob[]={
 static ms_bank ms_demo_bank;
 static ms_pool ms_fm1_pool;
 static uint8_t ms_fm1_ready;
+static ms_local_keys ms_keybed;
+static uint8_t ms_local_mode=MS_LOCAL_ALL;
+static uint8_t ms_mute_seen;
 /* 24 small simulated sectors, not the physical NOR geometry. */
 enum { MS_DEMO_SECTORS=24, MS_DEMO_SECTOR_FRAMES=128 };
 static int16_t ms_demo_frozen[MS_DEMO_SECTORS*MS_DEMO_SECTOR_FRAMES];
@@ -198,13 +202,20 @@ static void ms_fm1_off(track_t *t,uint32_t note)
 }
 static void ms_fm1_stop(track_t *t)
 {
-    if (ms_fm1_ready) ms_pool_stop_track(&ms_fm1_pool,(unsigned)(t-trk));
+    unsigned i=(unsigned)(t-trk);
+    ms_local_clear_track(&ms_keybed,i);
+    if (ms_fm1_ready) ms_pool_stop_track(&ms_fm1_pool,i);
 }
 static uint32_t ms_fm1_render(track_t *t,int32_t *out,uint32_t n)
 {
     unsigned i=(unsigned)(t-trk);
     if (!ms_fm1_ready || i>=MS_TRACKS) {
         for (unsigned j=0;j<n;++j) out[j]=0;
+        return 0;
+    }
+    if(t->p[P_MUTE]) {
+        ms_fm1_stop(t);
+        for(unsigned j=0;j<n;++j) out[j]=0;
         return 0;
     }
     ms_part *p=&ms_fm1_pool.part[i];
