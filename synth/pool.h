@@ -6,7 +6,7 @@
 /* Engineering limits, not measured hardware polyphony. No dynamic allocation.
  * One shared reader pool: a frozen note uses one reader rather than four.
  * All mutation/render calls must be serialized by the caller. */
-enum { MS_TRACKS=6, MS_NOTES=32, MS_READERS=48, MS_NONE=255 };
+enum { MS_TRACKS=4, MS_NOTES=24, MS_READERS=48, MS_PER_TRACK=6, MS_NONE=255 };
 typedef struct {
     ms_pcm_voice pcm;
     uint16_t gain;
@@ -27,7 +27,7 @@ typedef struct {
     ms_live live;
     uint16_t volume;
     int16_t pan;
-    uint8_t channel, enabled, low, high, vlow, vhigh, configured;
+    uint8_t channel, enabled, low, high, vlow, vhigh, configured, note_limit;
 } ms_part;
 typedef struct {
     const ms_bank *bank;
@@ -54,6 +54,9 @@ unsigned ms_pool_render_track(ms_pool *, unsigned track, int32_t *out, size_t fr
 /* Standalone stereo mix, with saturation at the final output only. */
 void ms_pool_render(ms_pool *, int16_t *stereo, size_t frames);
 unsigned ms_pool_notes(const ms_pool *);
+unsigned ms_pool_track_notes(const ms_pool *,unsigned track);
+/* Set six-note admission ceiling on every track; call with pool stopped. */
+void ms_pool_performance_limits(ms_pool *);
 unsigned ms_pool_readers(const ms_pool *);
 uint32_t ms_midi_pitch(unsigned key); /* root MIDI 60, same sample/output rate */
 #endif

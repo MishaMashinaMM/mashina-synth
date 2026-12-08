@@ -9,3 +9,5 @@ The goal is one configurable synthesis engine, eight replaceable source sample s
 See [architecture and initial milestones](docs/SYNTH_ARCHITECTURE.md). The standalone C prototype in `synth/` is not yet connected to the firmware audio path. No inherited MASHINA binary should be installed as MASHINA SYNTH.
 
 [Development CI](https://github.com/MishaMashinaMM/mashina-synth/actions) imports the pinned foundation and runs native DSP tests and a baseline flash/RAM measurement. The original MASHINA repository remains unchanged.
+
+Current architecture: four independent synthesis tracks, eight shared source slots and four generated sample caches. Target 24-note frozen polyphony (six per track); hardware performance not yet verified. See [four-track performance architecture](docs/FOUR_TRACK_PERFORMANCE.md).

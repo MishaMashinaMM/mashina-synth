@@ -10,6 +10,7 @@
 #include "../../synth/pool.c"
 #include "../../synth/bank.c"
 #include "../../synth/freeze.c"
+#include "../../synth/freeze_slots.c"
 
 /* Original generated test waves, no proprietary samples. Approx. C4 at FS. */
 static const uint8_t ms_demo_blob[]={
@@ -51,14 +52,16 @@ static const uint8_t ms_demo_blob[]={
 static ms_bank ms_demo_bank;
 static ms_pool ms_fm1_pool;
 static uint8_t ms_fm1_ready;
-static int16_t ms_demo_frozen[672];
-static ms_cache ms_demo_cache;
+static int16_t ms_demo_frozen[MS_TRACKS][672];
+static ms_slots ms_fm1_slots;
 static void ms_fm1_init(void)
 {
     if (ms_fm1_ready) return;
-    ms_pool_init(&ms_fm1_pool,16,16);
+    ms_pool_init(&ms_fm1_pool,MS_NOTES,MS_READERS);
+    ms_pool_performance_limits(&ms_fm1_pool);
+    ms_slots_init(&ms_fm1_slots);
     if (!ms_bank_map(&ms_demo_bank,ms_demo_blob,sizeof ms_demo_blob,1)) return;
-    ms_pool_bank(&ms_fm1_pool,&ms_demo_bank);
+    ms_slots_bank(&ms_fm1_slots,&ms_fm1_pool,&ms_demo_bank);
     for (unsigned i=0;i<MS_TRACKS;++i) {
         ms_recipe r={0};
         r.osc[0]=(ms_osc_recipe){1,0,16384,65536};
@@ -70,18 +73,16 @@ static void ms_fm1_init(void)
         r.route[1]=(ms_route){0,MS_MOD_FOLD,0,5000};
         r.route[2]=(ms_route){0,MS_MOD_SCAN,0,8000};
         r.route[3]=(ms_route){MS_SOURCE_OSC+1,MS_MOD_PHASE,0,12000};
-        r.fold=8000;
-        ms_pool_patch(&ms_fm1_pool,i,&r,0);
+        r.fold=(uint16_t)(8000+i*2000);
+        if(!ms_pool_patch(&ms_fm1_pool,i,&r,0)) return;
     }
     /* Boot-time smoke harness: the device generates a new separate sample
      * from the same recipe, before audio starts. No external render required. */
-    ms_freeze_job job;
-    ms_part *t=&ms_fm1_pool.part[1];
-    if(ms_freeze_begin(&job,&t->plan,ms_demo_frozen,672,672,1,168,32)) {
+    for(unsigned i=0;i<MS_TRACKS;++i) {
+        if(!ms_slots_begin(&ms_fm1_slots,&ms_fm1_pool,i,ms_demo_frozen[i],672,672,1,168,32)) return;
         int rc;
-        do { rc=ms_freeze_step(&job,64); } while(!rc);
-        if(rc==1 && ms_freeze_finish(&job,&ms_demo_cache))
-            ms_pool_patch(&ms_fm1_pool,1,&t->recipe,&ms_demo_cache);
+        do { rc=ms_slots_step(&ms_fm1_slots,&ms_fm1_pool,64); } while(!rc);
+        if(rc!=1) return;
     }
     ms_fm1_ready=1;
 }

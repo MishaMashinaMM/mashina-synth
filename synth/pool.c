@@ -65,6 +65,19 @@ unsigned ms_pool_notes(const ms_pool *p)
     for (unsigned i=0;i<MS_NOTES;++i) n+=p->note[i].active!=0;
     return n;
 }
+unsigned ms_pool_track_notes(const ms_pool *p,unsigned track)
+{
+    unsigned n=0;
+    for(unsigned i=0;i<MS_NOTES;++i)
+        n+=p->note[i].active && p->note[i].track==track;
+    return n;
+}
+void ms_pool_performance_limits(ms_pool *p)
+{
+    ms_pool_panic(p);
+    p->note_budget=MS_NOTES; p->reader_budget=MS_READERS;
+    for(unsigned i=0;i<MS_TRACKS;++i) p->part[i].note_limit=MS_PER_TRACK;
+}
 unsigned ms_pool_readers(const ms_pool *p)
 {
     unsigned n=0;
@@ -86,24 +99,28 @@ unsigned ms_pool_note_on(ms_pool *p,unsigned track,unsigned key,unsigned velocit
     /* Retrigger policy: replace the same note; otherwise never steal held
      * notes. Reclaim released tails only, quietest first. */
     unsigned notes=ms_pool_notes(p), readers=ms_pool_readers(p);
+    unsigned track_notes=ms_pool_track_notes(p,track);
+    unsigned limit=t->note_limit?t->note_limit:p->note_budget;
     unsigned victims[MS_NOTES], nv=0;
     uint32_t mask=0;
     for (unsigned i=0;i<MS_NOTES;++i) {
         ms_note *n=&p->note[i];
         if (n->active && n->track==track && n->key==key) {
-            victims[nv++]=i; mask|=UINT32_C(1)<<i; --notes; readers-=n->count;
+            victims[nv++]=i; mask|=UINT32_C(1)<<i; --notes; --track_notes; readers-=n->count;
         }
     }
-    while (notes>=p->note_budget || readers+temp.count>p->reader_budget) {
+    while (track_notes>=limit || notes>=p->note_budget || readers+temp.count>p->reader_budget) {
         unsigned best=MS_NONE;
         for (unsigned i=0;i<MS_NOTES;++i) {
             const ms_note *n=&p->note[i];
             if (!n->active || !n->released || (mask&(UINT32_C(1)<<i))) continue;
+            if(track_notes>=limit && n->track!=track) continue;
             if (best==MS_NONE || n->env<p->note[best].env ||
                 (n->env==p->note[best].env && (uint32_t)(p->age-n->age)>(uint32_t)(p->age-p->note[best].age))) best=i;
         }
         if (best==MS_NONE) return 0; /* admission is atomic on rejection */
         mask|=UINT32_C(1)<<best; victims[nv++]=best; --notes; readers-=p->note[best].count;
+        if(p->note[best].track==track) --track_notes;
     }
     for (unsigned j=0;j<nv;++j) pool_drop(p,victims[j]);
     unsigned i=0;

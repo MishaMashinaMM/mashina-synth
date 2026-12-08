@@ -1,0 +1,9 @@
+# Four-track performance architecture
+
+Four synthesis tracks, eight shared source slots, and one separately generated sample per track. 24 global note slots, 48 shared reader slots, and a six-note per-track admission ceiling in performance mode. No stealing held notes; only released tails or same-key retriggers are reclaimed. Four frozen tracks use 24 readers for 24 notes. Three frozen tracks plus one four-oscillator editable track use 42 readers for 24 notes. Reader counts are allocation, not CPU measurements. Actual target is 24 stable frozen notes with two cores at 320 MHz; the current bridge renders serially.
+
+The four-cache controller uses one bounded render job. It detaches the target track's old cache before writing, refuses overlapping source/other-cache memory, preserves other tracks, and publishes only completed caches matching the current recipe and bank. Unfreeze preserves a valid derived sample for reactivation; bank replacement cancels jobs and invalidates all caches. Caller owns sample buffers, and all operations are serialized. Cancellation leaves the affected track editable.
+
+FM1 compile-only bridge generates four distinct short RAM-resident test samples at boot. No persistent cache partition or flash writes. The inherited UI, mixer and storage structures still have six tracks; the SYNTH engine accepts only tracks 1–4. Do not reduce the inherited ABI blindly; dedicated UI/storage migration and removal of remaining legacy code are outstanding. Production frozen sample lengths and encoding depend on storage and measured CPU. The 672-frame fixture per track is not the planned final capacity.
+
+Native test holds six notes across all four tracks for 16,384 output frames per track, rejects extra held notes, tests mixed mode, independent cache replacement, overlap checks, cancellation and bank/recipe invalidation. Hardware polyphony, physical flash playback and dual-core rendering remain unverified.
