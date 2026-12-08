@@ -76,6 +76,7 @@ void ms_pool_performance_limits(ms_pool *p)
 {
     ms_pool_panic(p);
     p->note_budget=MS_NOTES; p->reader_budget=MS_READERS;
+    p->cost_budget=MS_DEFAULT_COST_BUDGET;
     for(unsigned i=0;i<MS_TRACKS;++i) p->part[i].note_limit=MS_PER_TRACK;
 }
 unsigned ms_pool_readers(const ms_pool *p)
@@ -83,6 +84,40 @@ unsigned ms_pool_readers(const ms_pool *p)
     unsigned n=0;
     for (unsigned i=0;i<MS_READERS;++i) n+=p->reader[i].owner!=MS_NONE;
     return n;
+}
+/* Conservative relative work estimates, NOT measured cycles. Compile-time
+ * shape of the graph; no per-frame bookkeeping or additional readers. */
+unsigned ms_plan_cost(const ms_plan *p)
+{
+    if(!ms_plan_current(p)) return 0;
+    unsigned cost=2;
+    for(unsigned i=0;i<p->count;++i) {
+        unsigned k=p->index[i];
+        cost+=(p->grain_mask&(1u<<k))?6:(p->wave_mask&(1u<<k))?4:2;
+    }
+    const ms_recipe *r=&p->recipe;
+    unsigned routes=0;
+    for(unsigned i=0;i<r->routes;++i) routes+=r->route[i].amount!=0;
+    cost+=(routes+3u)/4u;
+    if(p->lfo_mask) ++cost;
+    if(p->env_mask) ++cost;
+    if(p->audio_mask) ++cost;
+    if(r->fold) ++cost;
+    if(r->interaction==MS_PAIRS) cost+=2;
+    else if(r->interaction==MS_RING) ++cost;
+    if(r->filter.mode!=MS_FILTER_OFF) cost+=4;
+    return cost;
+}
+unsigned ms_pool_cost(const ms_pool *p)
+{
+    unsigned cost=0;
+    for(unsigned i=0;i<MS_NOTES;++i) if(p->note[i].active) cost+=p->note[i].cost;
+    return cost;
+}
+int ms_pool_set_cost_budget(ms_pool *p,unsigned cost)
+{
+    if(!p||cost>65535||ms_pool_notes(p)) return 0;
+    p->cost_budget=(uint16_t)cost;return 1;
 }
 unsigned ms_pool_note_on(ms_pool *p,unsigned track,unsigned key,unsigned velocity,uint32_t pitch)
 {
@@ -95,10 +130,12 @@ unsigned ms_pool_note_on(ms_pool *p,unsigned track,unsigned key,unsigned velocit
     /* Never substitute a live graph silently for a stale frozen cache. */
     int ok=t->cache?ms_voice_start_frozen(&temp,&t->plan,t->cache,pitch,(uint16_t)(velocity*32768u/127u)):
                      ms_voice_start(&temp,&t->plan,pitch,(uint16_t)(velocity*32768u/127u));
-    if (!ok || temp.count>p->reader_budget || !p->note_budget) return 0;
+    unsigned cost=t->cache?MS_FROZEN_COST:ms_plan_cost(&t->plan);
+    if (!ok || !cost || temp.count>p->reader_budget || !p->note_budget ||
+        (p->cost_budget&&cost>p->cost_budget)) return 0;
     /* Retrigger policy: replace the same note; otherwise never steal held
      * notes. Reclaim released tails only, quietest first. */
-    unsigned notes=ms_pool_notes(p), readers=ms_pool_readers(p);
+    unsigned notes=ms_pool_notes(p), readers=ms_pool_readers(p), used=ms_pool_cost(p);
     unsigned track_notes=ms_pool_track_notes(p,track);
     unsigned limit=t->note_limit?t->note_limit:p->note_budget;
     unsigned victims[MS_NOTES], nv=0;
@@ -106,10 +143,11 @@ unsigned ms_pool_note_on(ms_pool *p,unsigned track,unsigned key,unsigned velocit
     for (unsigned i=0;i<MS_NOTES;++i) {
         ms_note *n=&p->note[i];
         if (n->active && n->track==track && n->key==key) {
-            victims[nv++]=i; mask|=UINT32_C(1)<<i; --notes; --track_notes; readers-=n->count;
+            victims[nv++]=i; mask|=UINT32_C(1)<<i; --notes; --track_notes; readers-=n->count; used-=n->cost;
         }
     }
-    while (track_notes>=limit || notes>=p->note_budget || readers+temp.count>p->reader_budget) {
+    while (track_notes>=limit || notes>=p->note_budget || readers+temp.count>p->reader_budget ||
+           (p->cost_budget&&used+cost>p->cost_budget)) {
         unsigned best=MS_NONE;
         for (unsigned i=0;i<MS_NOTES;++i) {
             const ms_note *n=&p->note[i];
@@ -119,7 +157,7 @@ unsigned ms_pool_note_on(ms_pool *p,unsigned track,unsigned key,unsigned velocit
                 (n->env==p->note[best].env && (uint32_t)(p->age-n->age)>(uint32_t)(p->age-p->note[best].age))) best=i;
         }
         if (best==MS_NONE) return 0; /* admission is atomic on rejection */
-        mask|=UINT32_C(1)<<best; victims[nv++]=best; --notes; readers-=p->note[best].count;
+        mask|=UINT32_C(1)<<best; victims[nv++]=best; --notes; readers-=p->note[best].count; used-=p->note[best].cost;
         if(p->note[best].track==track) --track_notes;
     }
     for (unsigned j=0;j<nv;++j) pool_drop(p,victims[j]);
@@ -130,7 +168,7 @@ unsigned ms_pool_note_on(ms_pool *p,unsigned track,unsigned key,unsigned velocit
     *n=(ms_note){0};
     n->track=(uint8_t)track; n->key=(uint8_t)key; n->count=temp.count;
     n->interaction=temp.interaction; n->velocity=temp.velocity; n->age=++p->age;
-    n->frozen=t->cache!=0;
+    n->frozen=t->cache!=0; n->cost=(uint8_t)cost;
     unsigned ri=0;
     for (unsigned j=0;j<n->count;++j) {
         while (p->reader[ri].owner!=MS_NONE) ++ri;
