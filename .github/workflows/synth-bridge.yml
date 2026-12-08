@@ -2,7 +2,7 @@ name: SYNTH FM1 audio bridge compile
 on:
   push:
     branches: [main]
-    paths: ['synth/**', 'tools/synth_bridge_probe.py', '.github/workflows/synth-bridge.yml']
+    paths: ['synth/**', 'firmware/**', 'tools/**', '.github/workflows/synth-bridge.yml']
   workflow_dispatch:
 permissions:
   contents: read
