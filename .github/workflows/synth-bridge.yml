@@ -55,6 +55,14 @@ jobs:
           PY
           python3 tools/build.py --release 1.0 2>&1 | tee bridge-build.log
           python3 tools/synth_engine_removal_probe.py --symbols build/felucca.symbols.txt > bridge-dependencies.json
+          # Verify actual asset elimination, not only that dispatch is gone.
+          python3 - <<'PY'
+          from pathlib import Path
+          symbols=Path('build/felucca.symbols.txt').read_text().splitlines()
+          retained=[line for line in symbols if line.split() and line.split()[-1] in {'LY_EN_DICT','mashina_factory_packed'}]
+          assert not retained, retained
+          print('Old VOICE dictionary and packed factory sounds absent from linked image')
+          PY
           python3 - <<'PY'
           from pathlib import Path
           n=Path('build/felucca.bin').stat().st_size
