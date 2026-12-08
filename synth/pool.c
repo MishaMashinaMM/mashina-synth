@@ -113,6 +113,7 @@ unsigned ms_pool_note_on(ms_pool *p,unsigned track,unsigned key,unsigned velocit
     *n=(ms_note){0};
     n->track=(uint8_t)track; n->key=(uint8_t)key; n->count=temp.count;
     n->interaction=temp.interaction; n->velocity=temp.velocity; n->age=++p->age;
+    n->frozen=t->cache!=0;
     unsigned ri=0;
     for (unsigned j=0;j<n->count;++j) {
         while (p->reader[ri].owner!=MS_NONE) ++ri;
@@ -158,17 +159,15 @@ void ms_pool_midi_off(ms_pool *p,unsigned channel,unsigned key)
 static int32_t pool_next(ms_pool *p,unsigned i)
 {
     ms_note *n=&p->note[i]; const ms_live *l=&p->part[n->track].live;
-    int32_t x[MS_PCM_OSCS]={0}; unsigned sounding=0;
-    for (unsigned j=0;j<n->count;++j) {
+    ms_pcm_voice *osc[MS_PCM_OSCS]; uint16_t gain[MS_PCM_OSCS];
+    for(unsigned j=0;j<n->count;++j) {
         ms_reader *r=&p->reader[n->reader[j]];
-        sounding+=r->pcm.active!=0;
-        x[j]=pool_mul(ms_pcm_next(&r->pcm),r->gain);
+        osc[j]=&r->pcm; gain[j]=r->gain;
     }
+    unsigned sounding;
+    int32_t y=ms_dry_tick(n->frozen?0:&p->part[n->track].plan,&n->mod,
+                          osc,gain,n->count,n->interaction,&sounding);
     if (!sounding) { pool_drop(p,i); return 0; }
-    int32_t y=0;
-    if (n->interaction==MS_RING) y=pool_mul(x[0],x[1]);
-    else for (unsigned j=0;j<n->count;++j) y+=x[j];
-    y=pool_clip(y);
     if (n->released) {
         unsigned s=pool_q15(l->release);
         if (!s || s>=n->env) { pool_drop(p,i); return 0; }

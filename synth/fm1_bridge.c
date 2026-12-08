@@ -9,6 +9,7 @@
 #undef mul
 #include "../../synth/pool.c"
 #include "../../synth/bank.c"
+#include "../../synth/freeze.c"
 
 /* Original generated test waves, no proprietary samples. Approx. C4 at FS. */
 static const uint8_t ms_demo_blob[]={
@@ -50,6 +51,8 @@ static const uint8_t ms_demo_blob[]={
 static ms_bank ms_demo_bank;
 static ms_pool ms_fm1_pool;
 static uint8_t ms_fm1_ready;
+static int16_t ms_demo_frozen[672];
+static ms_cache ms_demo_cache;
 static void ms_fm1_init(void)
 {
     if (ms_fm1_ready) return;
@@ -60,7 +63,22 @@ static void ms_fm1_init(void)
         ms_recipe r={0};
         r.osc[0]=(ms_osc_recipe){1,0,16384,65536};
         r.osc[1]=(ms_osc_recipe){1,1,16384,65536};
+        r.lfo[0]=(ms_lfo){UINT32_C(1)<<24,MS_TRI};
+        r.routes=2;
+        r.route[0]=(ms_route){0,MS_MOD_GAIN,0,8000};
+        r.route[1]=(ms_route){0,MS_MOD_FOLD,0,5000};
+        r.fold=8000;
         ms_pool_patch(&ms_fm1_pool,i,&r,0);
+    }
+    /* Boot-time smoke harness: the device generates a new separate sample
+     * from the same recipe, before audio starts. No external render required. */
+    ms_freeze_job job;
+    ms_part *t=&ms_fm1_pool.part[1];
+    if(ms_freeze_begin(&job,&t->plan,ms_demo_frozen,672,672,1,168,32)) {
+        int rc;
+        do { rc=ms_freeze_step(&job,64); } while(!rc);
+        if(rc==1 && ms_freeze_finish(&job,&ms_demo_cache))
+            ms_pool_patch(&ms_fm1_pool,1,&t->recipe,&ms_demo_cache);
     }
     ms_fm1_ready=1;
 }

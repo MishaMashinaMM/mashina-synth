@@ -8,7 +8,14 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
 {
     if (!p) return 0;
     *p = (ms_plan){0};
-    if (!b || !r || r->interaction > MS_RING) return 0;
+    if (!b || !r || r->interaction > MS_RING || r->routes>MS_ROUTES || r->fold>32768) return 0;
+    for(unsigned i=0;i<r->routes;++i) {
+        const ms_route *m=&r->route[i];
+        if(m->source>=MS_LFOS || m->target>MS_MOD_FOLD ||
+           (m->target!=MS_MOD_FOLD && (m->osc>=MS_PCM_OSCS || !r->osc[m->osc].enabled)) ||
+           r->lfo[m->source].shape>MS_SQUARE) return 0;
+        if(m->amount) p->lfo_mask|=(uint8_t)(1u<<m->source);
+    }
     uint32_t gains = 0;
     for (unsigned i=0; i<MS_PCM_OSCS; ++i) {
         const ms_osc_recipe *o = &r->osc[i];
@@ -29,7 +36,13 @@ int ms_plan_current(const ms_plan *p)
 }
 static int same_recipe(const ms_recipe *a, const ms_recipe *b)
 {
-    if (a->interaction!=b->interaction) return 0;
+    if (a->interaction!=b->interaction || a->routes!=b->routes || a->fold!=b->fold) return 0;
+    for(unsigned i=0;i<MS_LFOS;++i)
+        if(a->lfo[i].increment!=b->lfo[i].increment || a->lfo[i].shape!=b->lfo[i].shape) return 0;
+    for(unsigned i=0;i<a->routes;++i) {
+        const ms_route *x=&a->route[i],*y=&b->route[i];
+        if(x->source!=y->source || x->target!=y->target || x->osc!=y->osc || x->amount!=y->amount) return 0;
+    }
     for (unsigned i=0;i<MS_PCM_OSCS;++i) {
         const ms_osc_recipe *x=&a->osc[i], *y=&b->osc[i];
         if (!!x->enabled != !!y->enabled) return 0;
@@ -54,7 +67,7 @@ int ms_freeze_root(ms_cache *c,const ms_plan *p,int16_t *dst,size_t cap)
 {
     if (!c) return 0;
     *c=(ms_cache){0};
-    if (!dst || !ms_plan_current(p)) return 0;
+    if (!dst || !ms_plan_current(p) || p->recipe.routes || p->recipe.fold) return 0;
     const ms_pcm_sample *s[MS_PCM_OSCS];
     uint16_t g[MS_PCM_OSCS];
     for (unsigned i=0;i<p->count;++i) {
@@ -87,7 +100,7 @@ int ms_voice_start(ms_voice *v,const ms_plan *p,uint32_t pitch,uint16_t velocity
             !ms_pcm_start(&v->osc[i],&p->bank->slot[o->slot],(uint32_t)step)) return 0;
         v->gain[i]=o->gain;
     }
-    v->count=p->count; v->interaction=p->recipe.interaction;
+    v->count=p->count; v->interaction=p->recipe.interaction; v->dry_plan=p;
     v->velocity=clamp_q15(velocity); v->active=1;
     return 1;
 }
@@ -100,19 +113,73 @@ int ms_voice_start_frozen(ms_voice *v,const ms_plan *p,const ms_cache *c,uint32_
     v->velocity=clamp_q15(velocity); v->active=1;
     return 1;
 }
+static int32_t ms_clamp(int32_t x,int32_t lo,int32_t hi)
+{ return x<lo?lo:x>hi?hi:x; }
+static int32_t ms_lfo_value(uint32_t phase,unsigned shape)
+{
+    uint32_t q=phase>>16;
+    if(shape==MS_SAW) return (int32_t)q-32768;
+    if(shape==MS_SQUARE) return q<32768?32767:-32768;
+    return q<32768?(int32_t)(q*2)-32768:98303-(int32_t)(q*2);
+}
+static int32_t ms_fold_sample(int32_t x,int32_t amount)
+{
+    if(!amount) return x;
+    /* Drive to at most 4x, reflect at +/- full scale. */
+    int32_t y=x+mul(x,amount)*3;
+    while(y>32767 || y< -32768) {
+        if(y>32767) y=65534-y;
+        if(y< -32768) y=-65536-y;
+    }
+    return y;
+}
+int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
+                    const uint16_t *gain,unsigned count,unsigned interaction,unsigned *sounding)
+{
+    int32_t x[MS_PCM_OSCS]={0};
+    int32_t g[MS_PCM_OSCS]={0},rate[MS_PCM_OSCS]={0},fold=0;
+    if(p) {
+        const ms_recipe *r=&p->recipe;
+        fold=r->fold;
+        if(p->lfo_mask) {
+            int32_t lfo[MS_LFOS]={0};
+            for(unsigned i=0;i<MS_LFOS;++i) if(p->lfo_mask&(1u<<i)) {
+                lfo[i]=ms_lfo_value(st->phase[i],r->lfo[i].shape);
+                st->phase[i]+=r->lfo[i].increment;
+            }
+            for(unsigned i=0;i<r->routes;++i) {
+                const ms_route *m=&r->route[i];
+                int32_t d=mul(lfo[m->source],m->amount);
+                if(m->target==MS_MOD_FOLD) fold+=d;
+                else if(m->target==MS_MOD_GAIN) g[m->osc]+=d;
+                else rate[m->osc]+=d;
+            }
+        }
+    }
+    *sounding=0;
+    for(unsigned i=0;i<count;++i) {
+        unsigned index=p?p->index[i]:i;
+        ms_pcm_voice *v=osc[i];
+        *sounding+=v->active!=0;
+        uint32_t step=v->step_q16;
+        if(rate[index]) {
+            uint64_t k=(uint64_t)step*(uint32_t)ms_clamp(32768+rate[index],1,65535)>>15;
+            v->step_q16=k>UINT32_MAX?UINT32_MAX:k?(uint32_t)k:1u;
+        }
+        x[i]=mul(ms_pcm_next(v),ms_clamp((int32_t)gain[i]+g[index],0,32768));
+        v->step_q16=step;
+    }
+    return ms_fold_sample(ms_clamp(combine(x,count,interaction),-32768,32767),ms_clamp(fold,0,32768));
+}
 void ms_voice_release(ms_voice *v) { if (v) v->released=1; }
 int32_t ms_voice_next(ms_voice *v,const ms_live *l)
 {
     if (!v || !v->active || !l) return 0;
-    int32_t x[MS_PCM_OSCS];
-    unsigned sounding=0;
-    for (unsigned i=0;i<v->count;++i) {
-        sounding+=v->osc[i].active!=0;
-        x[i]=mul(ms_pcm_next(&v->osc[i]),v->gain[i]);
-    }
+    ms_pcm_voice *osc[MS_PCM_OSCS];
+    for(unsigned i=0;i<v->count;++i) osc[i]=&v->osc[i];
+    unsigned sounding;
+    int32_t y=ms_dry_tick(v->dry_plan,&v->mod,osc,v->gain,v->count,v->interaction,&sounding);
     if (!sounding) { v->active=0; return 0; }
-    int32_t y=combine(x,v->count,v->interaction);
-    if (y>32767) y=32767;
     if (v->released) {
         uint16_t step=clamp_q15(l->release);
         if (!step || step>=v->env) { v->active=0; return 0; }

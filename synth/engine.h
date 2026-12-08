@@ -12,12 +12,24 @@ typedef struct {
     uint16_t gain;
     uint32_t rate_q16;
 } ms_osc_recipe;
-typedef struct { ms_osc_recipe osc[MS_PCM_OSCS]; uint8_t interaction; } ms_recipe;
+enum { MS_LFOS=4, MS_ROUTES=16 };
+enum { MS_TRI, MS_SAW, MS_SQUARE };
+enum { MS_MOD_GAIN, MS_MOD_RATE, MS_MOD_FOLD };
+typedef struct { uint32_t increment; uint8_t shape; } ms_lfo;
+typedef struct { uint8_t source, target, osc; int16_t amount; } ms_route;
+typedef struct {
+    ms_osc_recipe osc[MS_PCM_OSCS];
+    uint8_t interaction, routes;
+    uint16_t fold; /* Q15: zero bypass, max ~4x drive before folding */
+    ms_lfo lfo[MS_LFOS];
+    ms_route route[MS_ROUTES];
+} ms_recipe;
+typedef struct { uint32_t phase[MS_LFOS]; } ms_mod_state;
 typedef struct {
     const ms_bank *bank;
     uint64_t generation;
     ms_recipe recipe;
-    uint8_t count, index[MS_PCM_OSCS];
+    uint8_t count, index[MS_PCM_OSCS], lfo_mask;
 } ms_plan;
 typedef struct {
     const ms_bank *bank;
@@ -31,6 +43,8 @@ typedef struct {
     uint16_t gain[MS_PCM_OSCS], env, velocity;
     int32_t filter;
     uint8_t count, interaction, active, released;
+    const ms_plan *dry_plan; /* NULL for frozen playback */
+    ms_mod_state mod;
 } ms_voice;
 /* Q15 values; attack/release increments per output frame. */
 typedef struct { uint16_t level, cutoff, attack, release; } ms_live;
@@ -43,6 +57,10 @@ int ms_cache_matches(const ms_cache *, const ms_plan *);
 int ms_freeze_root(ms_cache *, const ms_plan *, int16_t *, size_t);
 int ms_voice_start(ms_voice *, const ms_plan *, uint32_t pitch, uint16_t velocity);
 int ms_voice_start_frozen(ms_voice *, const ms_plan *, const ms_cache *, uint32_t pitch, uint16_t velocity);
+/* Shared source DSP for the standalone voice, pool and offline renderer.
+ * The compact reader order must match plan.index. NULL plan is plain PCM. */
+int32_t ms_dry_tick(const ms_plan *,ms_mod_state *,ms_pcm_voice *const *,
+                    const uint16_t *,unsigned count,unsigned interaction,unsigned *sounding);
 void ms_voice_release(ms_voice *);
 int32_t ms_voice_next(ms_voice *, const ms_live *);
 #endif

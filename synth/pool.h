@@ -14,7 +14,8 @@ typedef struct {
 } ms_reader;
 typedef struct {
     uint8_t track, key, count, interaction, reader[MS_PCM_OSCS];
-    uint8_t active, released;
+    uint8_t active, released, frozen;
+    ms_mod_state mod;
     uint16_t env, velocity;
     int32_t filter;
     uint32_t age;

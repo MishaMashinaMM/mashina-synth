@@ -16,8 +16,8 @@ jobs:
       - name: PCM, freeze and shared pool tests
         run: |
           set -eu
-          for t in pcm engine pool; do
-            cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie synth/pcm.c synth/engine.c synth/pool.c synth/test_$t.c -o /tmp/test-$t
+          for t in pcm engine pool freeze; do
+            cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie synth/pcm.c synth/engine.c synth/pool.c synth/freeze.c synth/test_$t.c -o /tmp/test-$t
             /tmp/test-$t
           done
 
