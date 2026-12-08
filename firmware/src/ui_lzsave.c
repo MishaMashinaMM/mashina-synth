@@ -17,7 +17,7 @@
  *            right, a favourite's star.
  * The other projects' sections and names come from their flash headers (project.c lib_scan), one project a frame,
  * cached here until a project is written, loaded or renamed (lib_gen). */
-/* SAVE occupancy is independent of selection: orange means stored, dark gray means
+/* SAVE occupancy is independent of selection: golden yellow means stored, dark gray means
  * empty. The selected section/project is identified by its separate white frame.
  * Keep the old half argument for callers (including ARRANGE), but never dim a
  * stored slot until it becomes indistinguishable from an empty one. */
@@ -39,7 +39,7 @@ static void graph_lib(void)
         uint16_t bg = cur ? RGB(35,35,35) : (i & 1u ? RGB(23,23,23) : RGB(36,36,36));
         char b[4], nm[13];
         cv_rect(x, y, 56, 66, bg);
-        /* Orange outline = stored project, gray outline = empty project.
+        /* Golden-yellow outline = stored project, gray outline = empty project.
          * White overrides the outline only for the currently selected tile. */
         cv_frame(x, y, 56, 66, cur ? T_TEXT : occupied ? T_VALUE : T_MID);
         fmt_int(b, (int32_t)i + 1);

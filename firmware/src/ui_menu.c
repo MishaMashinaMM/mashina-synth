@@ -269,7 +269,7 @@ static int32_t menu_document(int32_t y, int draw)
     y = menu_text("SOUND + PERFORMANCE", y + 12, T_THEME, draw);
     y = menu_text("Multiple melodic synthesis engines, two 12-sound drum engines, effects and three-band global EQ. Not limited to drums.", y, T_TEXT, draw);
     y = menu_text("Live project recall, mixer controls and performance shortcuts are designed for playing, not programming a song.", y, T_TEXT, draw);
-    y = menu_text("The song sequencer is disabled. The streamlined orange, gray and white interface has no animations.", y, T_TEXT, draw);
+    y = menu_text("The song sequencer is disabled. The streamlined golden-yellow, gray and white interface has no animations.", y, T_TEXT, draw);
     y = menu_text("PROJECT + SOURCE", y + 12, T_THEME, draw);
     y = menu_text("Firmware, emulator, installer and documentation:", y, T_TEXT, draw);
     y = menu_text("github.com/MishaMashinaMM/mashina-fm1-fw", y, T_MID, draw);

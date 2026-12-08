@@ -5,7 +5,7 @@
 """Stable palette identities and the monochrome JIANT rendering definition.
 
 Historical indices, tagged settings IDs and the 20-entry migration map are compatibility
-metadata. Only JIANT has rendering colors; the live UI is grayscale. Derived tokens use gfx.c's unchanged RGB565
+metadata. Only JIANT has rendering colors; the live UI uses neutral surfaces with a SYNTH golden-yellow accent. Derived tokens use gfx.c's unchanged RGB565
 integer blends; --report validates the JIANT contrast pairings.
 """
 import argparse
@@ -17,7 +17,7 @@ PALETTE_NAMES = ("GREY", "GREEN", "AMBER", "ICE", "VIOLET", "ROSE", "PAPER",
                  "HI-CON", "NIGHT", "MONO", "JIANT")
 JIANT_INDEX = 10
 # bg, surf, text, theme, accent; preserve the original RGB565 conversion exactly.
-JIANT_COLORS = ((0, 0, 0), (48, 48, 48), (255, 255, 255), (184, 184, 184), (255, 255, 255))
+JIANT_COLORS = ((0, 0, 0), (48, 48, 48), (255, 255, 255), (184, 184, 184), (255, 212, 48))
 JIANT_KNOBS = ((255, 255, 255),) * 4
 JIANT_RAISE_PCT = 0
 # the 20 palettes of the earlier firmware (index order) -> the new palette
@@ -75,7 +75,7 @@ def derive():
     bg, surf, text, theme, accent = map(to565, JIANT_COLORS)
     d = dict(bg=bg, surf=surf, text=text, theme=theme, accent=accent,
              mid=mix(bg, text, PCT["MID"]), dim=mix(bg, text, PCT["DIM"]),
-             line=mix(bg, text, PCT["LINE"]), sel=mix(bg, theme, PCT["SEL"]),
+             line=mix(bg, text, PCT["LINE"]), sel=mix(bg, accent, PCT["SEL"]),
              tint=mix(bg, theme, PCT["TINT"]), raise_=mix(surf, text, JIANT_RAISE_PCT),
              key=mix(bg, text, PCT["KEY"]), ink=bg, rec=to565(REC_DARK))
     d.update({f"k{i}": to565(c) for i, c in enumerate(JIANT_KNOBS)})

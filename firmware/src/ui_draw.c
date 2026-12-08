@@ -484,7 +484,7 @@ static uint16_t gauge_col(int32_t ratio)
 static uint16_t value_col(uint16_t vc, int32_t ratio)
 {
     (void)ratio;
-    return vc == T_DIM ? T_DIM : T_VALUE; /* orange editable values, grayscale gauges */
+    return vc == T_DIM ? T_DIM : T_VALUE; /* golden-yellow editable values, grayscale gauges */
 }
 static uint8_t card_free_next;                          /* (0.8.5) the next draw_column's value is a name: free text */
 static uint8_t card_arm_next;                           /* (0.8.5) the next draw_column is an action armed (OCT+ does it):
