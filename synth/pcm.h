@@ -3,11 +3,15 @@
 #define MASHINA_SYNTH_PCM_H
 #include <stdint.h>
 #include <stddef.h>
+/* Native int16_t arrays and freeze buffers also use little-endian PCM. */
+#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#error "MASHINA SYNTH PCM requires a little-endian host"
+#endif
 enum { MS_PCM_SLOTS = 8, MS_PCM_OSCS = 4, MS_PCM_ONE = 32768 };
 /* Samples are signed PCM16 mono. loop_end is exclusive; zero disables loop.
  * The caller owns immutable sample data for the entire active voice lifetime. */
 typedef struct {
-    const int16_t *data;
+    const void *data; /* bytes of little-endian PCM16; may be unaligned */
     uint32_t frames, loop_start, loop_end;
 } ms_pcm_sample;
 typedef struct {
@@ -16,6 +20,13 @@ typedef struct {
     uint32_t step_q16;
     uint8_t active;
 } ms_pcm_voice;
+/* Read a validated frame; no type punning, aligned loads or RAM copy required. */
+static inline int32_t ms_pcm_at(const ms_pcm_sample *s,uint32_t i)
+{
+    const uint8_t *p=(const uint8_t *)s->data+(size_t)i*2u;
+    uint32_t u=(uint32_t)p[0]|(uint32_t)p[1]<<8;
+    return u>=32768u?(int32_t)u-65536:(int32_t)u;
+}
 int ms_pcm_valid(const ms_pcm_sample *s);
 int ms_pcm_start(ms_pcm_voice *v, const ms_pcm_sample *s, uint32_t step_q16);
 int32_t ms_pcm_next(ms_pcm_voice *v);

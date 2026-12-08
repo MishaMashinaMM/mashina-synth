@@ -3,7 +3,7 @@
 
 int ms_pcm_valid(const ms_pcm_sample *s)
 {
-    if (!s || !s->data || !s->frames) return 0;
+    if (!s || !s->data || !s->frames || s->frames>UINT32_MAX/2u) return 0;
     if (!s->loop_end) return s->loop_start == 0;
     return s->loop_start < s->loop_end && s->loop_end <= s->frames;
 }
@@ -26,7 +26,7 @@ int32_t ms_pcm_next(ms_pcm_voice *v)
     uint32_t j = i + 1;
     if (s->loop_end && j == s->loop_end) j = s->loop_start;
     else if (j >= s->frames) j = i;
-    int32_t a = s->data[i], b = s->data[j];
+    int32_t a = ms_pcm_at(s,i), b = ms_pcm_at(s,j);
     uint32_t frac = (uint32_t)(v->phase_q16 & 65535u);
     /* Weighted sum avoids signed shift and fits int32 even at full scale. */
     int32_t y = (a * (int32_t)(65536u-frac) + b * (int32_t)frac) / 65536;

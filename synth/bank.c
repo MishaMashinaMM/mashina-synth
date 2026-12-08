@@ -57,3 +57,16 @@ int ms_bank_decode(ms_bank *bank,int16_t *pcm,size_t capacity,const uint8_t *dat
     *bank=next;
     return 1;
 }
+
+int ms_bank_map(ms_bank *bank,const uint8_t *data,size_t len,uint64_t generation)
+{
+    ms_bank_info info;
+    if(!bank||!generation||!ms_bank_inspect(&info,data,len)) return 0;
+    ms_bank next={0}; next.generation=generation;
+    for(unsigned i=0;i<MS_PCM_SLOTS;++i) {
+        const ms_bank_entry e=info.slot[i];
+        if(e.frames) next.slot[i]=(ms_pcm_sample){data+e.offset,e.frames,e.loop_start,e.loop_end};
+    }
+    *bank=next;
+    return 1;
+}

@@ -21,6 +21,7 @@ def inject(p,signature,code):
     p.write_text(s)
 
 replace(SRC/"felucca.c",'#include "voice.c"','#include "../../synth/fm1_bridge.c"\n#include "voice.c"')
+replace(SRC/"main.c","    audio_init();","    ms_fm1_init();\n    audio_init();")
 voice=SRC/"voice.c"
 for name in ("trk_note_on","trk_note_on_raw"):
     inject(voice,f"static void {name}(track_t *t, uint32_t note, uint32_t vel)","ms_fm1_on(t,note,vel); return;")
@@ -32,6 +33,5 @@ inject(voice,"static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
 # Force the old mixer to process blocks even though old voice slots are empty.
 replace(SRC/"fx.c","if (!perf && mix_hush())","if (0 && !perf && mix_hush())")
 replace(SRC/"fx.c","if (!mc_off && mc_live()) {","if (0 && !mc_off && mc_live()) {")
-# The inherited hot RAM whitelist expects old render symbols. This is a
-# compile/link experiment; disable that whitelist for this build only.
+# Keep the original hot RAM whitelist and safety checks.
 print("SYNTH note events -> shared pool -> per-track mixer connected for compile-only probe")

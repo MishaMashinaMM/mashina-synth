@@ -17,5 +17,9 @@ int ms_bank_inspect(ms_bank_info *,const uint8_t *,size_t);
 /* Native/offline copy decoder. Caller owns disjoint PCM buffer, immutable
  * until every voice has stopped. On failure bank/storage remain unchanged.
  * generation is assigned by the caller and must change for every load. */
+/* Zero-copy mapping of a validated complete byte range. The backing bytes
+ * must remain readable and immutable until every voice/cache reference is
+ * detached. Call only outside the real-time audio path. */
+int ms_bank_map(ms_bank *,const uint8_t *,size_t,uint64_t generation);
 int ms_bank_decode(ms_bank *,int16_t *,size_t,const uint8_t *,size_t,uint64_t generation);
 #endif

@@ -66,7 +66,7 @@ int ms_freeze_root(ms_cache *c,const ms_plan *p,int16_t *dst,size_t cap)
     if (cap<s[0]->frames) return 0;
     for (uint32_t f=0;f<s[0]->frames;++f) {
         int32_t x[MS_PCM_OSCS];
-        for (unsigned i=0;i<p->count;++i) x[i]=mul(s[i]->data[f],g[i]);
+        for (unsigned i=0;i<p->count;++i) x[i]=mul(ms_pcm_at(s[i],f),g[i]);
         int32_t y=combine(x,p->count,p->recipe.interaction);
         if (y>32767) y=32767; /* ring(-32768,-32768) */
         dst[f]=(int16_t)y;

@@ -22,8 +22,8 @@ int main(int argc,char **argv)
     assert(info.frames==4 && info.slot[0].frames==2 && info.slot[7].offset==148);
     assert(!ms_bank_decode(&b,pcm,3,blob,sizeof blob,1));
     assert(ms_bank_decode(&b,pcm,4,blob,sizeof blob,1));
-    assert(b.slot[0].data[0]==-32768 && b.slot[0].data[1]==32767);
-    assert(b.slot[7].data[0]==1000 && b.slot[7].data[1]==-1000);
+    assert(ms_pcm_at(&b.slot[0],0)==-32768 && ms_pcm_at(&b.slot[0],1)==32767);
+    assert(ms_pcm_at(&b.slot[7],0)==1000 && ms_pcm_at(&b.slot[7],1)==-1000);
     assert(b.slot[7].loop_end==2 && !b.slot[1].data);
     ms_pool pool; ms_pool_init(&pool,16,16); ms_pool_bank(&pool,&b);
     ms_recipe r={0}; r.osc[0]=(ms_osc_recipe){1,7,32768,65536};
@@ -45,6 +45,25 @@ int main(int argc,char **argv)
     ms_pool_bank(&pool,&b);
     assert(!ms_pool_notes(&pool)&&pool.part[0].configured);
     assert(ms_pool_note_on(&pool,0,60,127,65536));
-    puts("MSB1 Python/C interoperability, corruption, bounds and bank replacement passed");
+    /* Deliberately unaligned map: source bytes are never cast to int16_t*. */
+    uint8_t unaligned[153]; memcpy(unaligned+1,blob,sizeof blob);
+    ms_bank mapped={0};
+    assert(ms_bank_map(&mapped,unaligned+1,sizeof blob,3));
+    assert(mapped.slot[7].data==unaligned+149);
+    assert(ms_pcm_at(&mapped.slot[0],0)==-32768);
+    ms_pcm_voice v,w;
+    assert(ms_pcm_start(&v,&mapped.slot[7],32768));
+    assert(ms_pcm_start(&w,&b.slot[7],32768));
+    for(unsigned i=0;i<32;++i) assert(ms_pcm_next(&v)==ms_pcm_next(&w));
+    assert(!ms_bank_map(&mapped,bad,sizeof bad,4));
+    assert(mapped.generation==3);
+    ms_pool_bank(&pool,&mapped);
+    assert(ms_pool_note_on(&pool,0,60,127,65536));
+    int32_t out[8]; assert(ms_pool_render_track(&pool,0,out,8)==1);
+    ms_plan plan; ms_cache cache; int16_t frozen[2];
+    assert(ms_plan_compile(&plan,&mapped,&r));
+    assert(ms_freeze_root(&cache,&plan,frozen,2));
+    assert(frozen[0]==1000 && frozen[1]==-1000);
+    puts("MSB1 validation, unaligned zero-copy playback, freeze and bank replacement passed");
     return 0;
 }
