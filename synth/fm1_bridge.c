@@ -17,6 +17,7 @@
 #include "../../synth/env_page.c"
 #include "../../synth/filter_page.c"
 #include "../../synth/pair_page.c"
+#include "../../synth/pcm_page.c"
 
 /* Original generated test waves, no proprietary samples. Approx. C4 at FS. */
 static const uint8_t ms_demo_blob[]={
@@ -157,6 +158,12 @@ static void ms_fm1_init(void)
         r.route[4]=(ms_route){MS_SOURCE_ENV,MS_MOD_SCAN,0,8000};
         r.route[5]=(ms_route){MS_SOURCE_ENV,MS_MOD_CUTOFF,0,8000};
         r.route[6]=(ms_route){0,MS_MOD_RESONANCE,0,4000};
+        if(!(i&1u)) {
+            ms_pcm_edit_default(&r.pcm[1]);
+            ms_pcm_edit_set(&r.pcm[1],0,4096);
+            ms_pcm_edit_set(&r.pcm[1],2,MS_PCM_REGION_LOOP);
+            ms_pcm_edit_set(&r.pcm[1],3,1);
+        }
         if(i&1u) {
             r.wave[1].mode=MS_MODE_GRAIN;
             ms_grain_default(&r.grain[1]);

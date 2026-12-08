@@ -94,6 +94,7 @@ unsigned ms_plan_cost(const ms_plan *p)
     for(unsigned i=0;i<p->count;++i) {
         unsigned k=p->index[i];
         cost+=(p->grain_mask&(1u<<k))?6:(p->wave_mask&(1u<<k))?4:2;
+        if((p->pcm_edit_mask&(1u<<k))&&p->recipe.pcm[k].reverse) ++cost;
     }
     const ms_recipe *r=&p->recipe;
     unsigned routes=0;

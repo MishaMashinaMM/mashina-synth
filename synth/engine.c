@@ -46,32 +46,55 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
             if(e->decay) p->envelope[k].decay_step=((32768u-e->end)<<16)/e->decay;
         }
     }
-    uint32_t gains = 0;
+    uint32_t gains = 0; unsigned enabled=0;
     for (unsigned i=0; i<MS_PCM_OSCS; ++i) {
         const ms_osc_recipe *o = &r->osc[i];
         if (!o->enabled) continue;
-        if (o->slot >= MS_PCM_SLOTS || !ms_pcm_valid(&b->slot[o->slot]) ||
-            !o->rate_q16 || o->gain > MS_PCM_ONE) return 0;
+        ++enabled; gains+=o->gain;
+        if (o->slot >= MS_PCM_SLOTS || !o->rate_q16 || o->gain > MS_PCM_ONE) return 0;
         const ms_wave *w=&r->wave[i];
+        const ms_pcm_sample *s=&b->slot[o->slot];
+        const ms_pcm_edit *e=&r->pcm[i];
+        unsigned empty=!s->data&&!s->frames&&!s->loop_start&&!s->loop_end;
+        if(!empty&&!ms_pcm_valid(s)) return 0;
         if(w->mode>MS_MODE_GRAIN) return 0;
+        if(w->mode==MS_MODE_PCM) {
+            uint32_t end=e->end?e->end:32768u;
+            if(e->start>=end||end>32768u||e->loop>MS_PCM_REGION_LOOP||e->reverse>1) return 0;
+            if(!empty&&(e->start||e->end||e->loop||e->reverse)) {
+                uint32_t lo=(uint32_t)(((uint64_t)s->frames*e->start)>>15);
+                uint32_t hi=(uint32_t)(((uint64_t)s->frames*end+32767u)>>15);
+                ms_pcm_sample *d=&p->region[i];
+                d->data=(const uint8_t *)s->data+(size_t)lo*2u;
+                d->frames=hi-lo;
+                if(e->loop==MS_PCM_REGION_LOOP) d->loop_end=d->frames;
+                else if(e->loop==MS_PCM_BANK_LOOP&&s->loop_end) {
+                    uint32_t a=s->loop_start>lo?s->loop_start:lo;
+                    uint32_t bnd=s->loop_end<hi?s->loop_end:hi;
+                    if(a<bnd) {d->loop_start=a-lo;d->loop_end=bnd-lo;}
+                }
+                p->pcm_edit_mask|=(uint8_t)(1u<<i);
+            }
+        }
         if(w->mode==MS_MODE_TABLE) {
-            const ms_pcm_sample *s=&b->slot[o->slot];
             if(w->log2_size<4 || w->log2_size>11 || !w->cycles || w->cycles>256 ||
-               w->scan>32768 || w->first>s->frames ||
-               ((uint32_t)w->cycles<<w->log2_size)>s->frames-w->first) return 0;
-            p->wave_mask|=(uint8_t)(1u<<i);
+               w->scan>32768) return 0;
+            if(!empty&&(w->first>s->frames||
+               ((uint32_t)w->cycles<<w->log2_size)>s->frames-w->first)) return 0;
+            if(!empty) p->wave_mask|=(uint8_t)(1u<<i);
         } else if(w->mode==MS_MODE_GRAIN) {
             const ms_grain *g=&r->grain[i];
             if(g->log2_size<6||g->log2_size>12||g->position>32768||g->spread>32768||
                g->density>32768||g->pitch_jitter>16384||g->reverse>32768||g->window>MS_GRAIN_SOFT) return 0;
-            p->grain_mask|=(uint8_t)(1u<<i);
+            if(!empty) p->grain_mask|=(uint8_t)(1u<<i);
         }
-        gains += o->gain;
+        if(empty) {p->missing_mask|=(uint8_t)(1u<<i);continue;}
         p->index[p->count++] = (uint8_t)i;
         p->osc_mask|=(uint8_t)(1u<<i);
     }
-    if (!p->count || (r->interaction==MS_ADD && gains>MS_PCM_ONE) ||
-        (r->interaction==MS_RING && p->count!=2)) return 0;
+    if (!enabled || (r->interaction==MS_ADD && gains>MS_PCM_ONE) ||
+        (r->interaction==MS_RING && enabled!=2)) return 0;
+    p->audio_mask&=p->osc_mask;
     p->bank=b; p->generation=b->generation; p->recipe=*r;
     return 1;
 }
@@ -106,6 +129,10 @@ static int same_recipe(const ms_recipe *a, const ms_recipe *b)
         if(x->enabled) {
             const ms_wave *w=&a->wave[i],*z=&b->wave[i];
             if(w->mode!=z->mode) return 0;
+            if(w->mode==MS_MODE_PCM) {
+                const ms_pcm_edit *q=&a->pcm[i],*t=&b->pcm[i];
+                if(q->start!=t->start||q->end!=t->end||q->loop!=t->loop||q->reverse!=t->reverse) return 0;
+            }
             if(w->mode==MS_MODE_TABLE && (w->first!=z->first || w->cycles!=z->cycles ||
                w->scan!=z->scan || w->log2_size!=z->log2_size)) return 0;
             if(w->mode==MS_MODE_GRAIN) {
@@ -125,7 +152,7 @@ int ms_cache_matches(const ms_cache *c,const ms_plan *p)
 }
 static int32_t combine(const int32_t *x, unsigned n, unsigned mode)
 {
-    if (mode==MS_RING) return mul(x[0],x[1]);
+    if (mode==MS_RING) return n==2?mul(x[0],x[1]):0;
     int32_t y=0;
     for (unsigned i=0;i<n;++i) y+=x[i];
     return y;
@@ -134,7 +161,7 @@ int ms_freeze_root(ms_cache *c,const ms_plan *p,int16_t *dst,size_t cap)
 {
     if (!c) return 0;
     *c=(ms_cache){0};
-    if (!dst || !ms_plan_current(p) || p->recipe.routes || p->recipe.fold || p->wave_mask || p->grain_mask || p->recipe.filter.mode!=MS_FILTER_OFF || p->recipe.interaction==MS_PAIRS) return 0;
+    if (!dst || !ms_plan_current(p) || p->recipe.routes || p->recipe.fold || p->wave_mask || p->grain_mask || p->recipe.filter.mode!=MS_FILTER_OFF || p->recipe.interaction==MS_PAIRS || p->pcm_edit_mask || p->missing_mask) return 0;
     const ms_pcm_sample *s[MS_PCM_OSCS];
     uint16_t g[MS_PCM_OSCS];
     for (unsigned i=0;i<p->count;++i) {
@@ -161,10 +188,13 @@ int ms_voice_start(ms_voice *v,const ms_plan *p,uint32_t pitch,uint16_t velocity
     *v=(ms_voice){0};
     if (!pitch || !ms_plan_current(p)) return 0;
     for (unsigned i=0;i<p->count;++i) {
-        const ms_osc_recipe *o=&p->recipe.osc[p->index[i]];
+        unsigned k=p->index[i];
+        const ms_osc_recipe *o=&p->recipe.osc[k];
+        const ms_pcm_sample *s=(p->pcm_edit_mask&(1u<<k))?&p->region[k]:&p->bank->slot[o->slot];
         uint64_t step=(uint64_t)pitch*o->rate_q16 / 65536;
-        if (!step || step>UINT32_MAX ||
-            !ms_pcm_start(&v->osc[i],&p->bank->slot[o->slot],(uint32_t)step)) return 0;
+        if (!step || step>UINT32_MAX || !ms_pcm_start(&v->osc[i],s,(uint32_t)step)) return 0;
+        if((p->pcm_edit_mask&(1u<<k))&&p->recipe.pcm[k].reverse)
+            v->osc[i].phase_q16=(uint64_t)(s->frames-1u)<<16;
         v->gain[i]=o->gain;
         if(p->grain_mask&(1u<<p->index[i])) v->osc[i].grain.rng=UINT32_C(0x6d2b79f5)^(p->index[i]+1u);
     }
@@ -370,6 +400,28 @@ static int32_t ms_pairs_mix(const ms_plan *p,const int32_t *x,const int32_t *amo
     }
     return y;
 }
+/* Reverse uses the same fractional interpolation as forward PCM.
+ * On looping underflow, wrap within the exclusive loop interval.
+ * Normal playback and frozen playback retain ms_pcm_next unchanged. */
+static int32_t ms_pcm_reverse_next(ms_pcm_voice *v)
+{
+    if(!v->active) return 0;
+    const ms_pcm_sample *s=v->sample;
+    uint64_t p=v->phase_q16;
+    uint32_t i=(uint32_t)(p>>16),j=i+1u,f=(uint32_t)p&65535u;
+    if(s->loop_end&&j==s->loop_end) j=s->loop_start;
+    else if(j>=s->frames) j=i;
+    int32_t y=(ms_pcm_at(s,i)*(int32_t)(65536u-f)+ms_pcm_at(s,j)*(int32_t)f)/65536;
+    uint64_t lo=(uint64_t)s->loop_start<<16;
+    if(s->loop_end&&p>=lo&&(uint64_t)v->step_q16>p-lo) {
+        uint64_t span=(uint64_t)(s->loop_end-s->loop_start)<<16;
+        uint32_t over=(uint32_t)((uint64_t)v->step_q16-(p-lo));
+        uint64_t rem=over<span?over:(uint32_t)over%(uint32_t)span;
+        v->phase_q16=lo+(rem?span-rem:0);
+    } else if(p>=v->step_q16) v->phase_q16=p-v->step_q16;
+    else v->active=0;
+    return y;
+}
 int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
                     const uint16_t *gain,unsigned count,unsigned interaction,unsigned *sounding)
 {
@@ -432,6 +484,8 @@ int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
             raw=ms_table_next(v,w,(int32_t)w->scan+scan[index],pm[index]);
         } else if(p && (p->grain_mask&(1u<<index)))
             raw=grain_next(v,&p->recipe.grain[index],scan[index]);
+        else if(p&&(p->pcm_edit_mask&(1u<<index))&&p->recipe.pcm[index].reverse)
+            raw=ms_pcm_reverse_next(v);
         else raw=ms_pcm_next(v);
         x[interaction==MS_PAIRS?index:i]=mul(raw,ms_clamp((int32_t)gain[i]+g[index],0,32768));
         if(p && (p->audio_mask&(1u<<index))) st->prev[index]=(int16_t)raw;

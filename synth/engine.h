@@ -21,6 +21,10 @@ enum { MS_MOD_GAIN, MS_MOD_RATE, MS_MOD_FOLD, MS_MOD_SCAN, MS_MOD_PHASE,
 /* Sources 0..3 LFO, 4..7 previous-frame OSC, 8..11 timed envelopes. */
 enum { MS_SOURCE_OSC=MS_LFOS, MS_SOURCE_ENV=MS_LFOS+MS_PCM_OSCS, MS_SOURCES=MS_SOURCE_ENV+MS_ENVS };
 enum { MS_MODE_PCM, MS_MODE_TABLE, MS_MODE_GRAIN };
+enum { MS_PCM_BANK_LOOP, MS_PCM_ONESHOT, MS_PCM_REGION_LOOP };
+/* Normalized source region: end=0 is full length (default). Reverse
+ * uses the same region and loop boundaries. No copied PCM. */
+typedef struct { uint16_t start,end; uint8_t loop,reverse; } ms_pcm_edit;
 /* Table consists of adjacent equal power-of-two cycles in a source sample.
  * first is a sample frame, cycles 1..256, log2 size 4..11, scan Q15. */
 typedef struct {
@@ -64,6 +68,7 @@ typedef struct {
     ms_mod_env env[MS_ENVS];
     ms_synth_filter filter;
     ms_pair pair[MS_PAIRS_COUNT];
+    ms_pcm_edit pcm[MS_PCM_OSCS];
 } ms_recipe;
 typedef struct { uint32_t phase[MS_LFOS], age; int16_t prev[MS_PCM_OSCS]; ms_filter_state filter; } ms_mod_state;
 typedef struct {
@@ -71,7 +76,8 @@ typedef struct {
     uint64_t generation;
     ms_recipe recipe;
     ms_env_plan envelope[MS_ENVS];
-    uint8_t count, index[MS_PCM_OSCS], lfo_mask, audio_mask, wave_mask, grain_mask, env_mask, osc_mask;
+    ms_pcm_sample region[MS_PCM_OSCS]; /* immutable trimmed descriptors */
+    uint8_t count, index[MS_PCM_OSCS], lfo_mask, audio_mask, wave_mask, grain_mask, env_mask, osc_mask, missing_mask, pcm_edit_mask;
 } ms_plan;
 typedef struct {
     const ms_bank *bank;
