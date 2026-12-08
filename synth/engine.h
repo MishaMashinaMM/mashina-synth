@@ -2,7 +2,9 @@
 #ifndef MASHINA_SYNTH_ENGINE_H
 #define MASHINA_SYNTH_ENGINE_H
 #include "pcm.h"
-enum { MS_ADD, MS_RING };
+enum { MS_ADD, MS_RING, MS_PAIRS };
+enum { MS_PAIR_ADD, MS_PAIR_RING, MS_PAIR_AM, MS_PAIR_DIFF, MS_PAIR_XFADE };
+enum { MS_PAIRS_COUNT=2 };
 /* Bank and sample memory must remain stable while voices are active.
  * Stop voices before replacing the bank, then advance its generation.
  * Persistent bank content identity is a later storage feature. */
@@ -15,7 +17,7 @@ typedef struct {
 enum { MS_LFOS=4, MS_ENVS=4, MS_ROUTES=16, MS_ENV_MAX_FRAMES=441000 };
 enum { MS_TRI, MS_SAW, MS_SQUARE };
 enum { MS_MOD_GAIN, MS_MOD_RATE, MS_MOD_FOLD, MS_MOD_SCAN, MS_MOD_PHASE,
-       MS_MOD_CUTOFF, MS_MOD_RESONANCE, MS_MOD_DRIVE };
+       MS_MOD_CUTOFF, MS_MOD_RESONANCE, MS_MOD_DRIVE, MS_MOD_PAIR_AMOUNT, MS_MOD_PAIR_LEVEL };
 /* Sources 0..3 LFO, 4..7 previous-frame OSC, 8..11 timed envelopes. */
 enum { MS_SOURCE_OSC=MS_LFOS, MS_SOURCE_ENV=MS_LFOS+MS_PCM_OSCS, MS_SOURCES=MS_SOURCE_ENV+MS_ENVS };
 enum { MS_MODE_PCM, MS_MODE_TABLE, MS_MODE_GRAIN };
@@ -46,6 +48,10 @@ enum { MS_FILTER_OFF, MS_FILTER_LP, MS_FILTER_HP, MS_FILTER_BP, MS_FILTER_NOTCH 
  * Q15 cutoff, resonance, drive; OFF is exact bypass. */
 typedef struct { uint16_t cutoff,resonance,drive; uint8_t mode; } ms_synth_filter;
 typedef struct { int32_t low,band; } ms_filter_state;
+/* Fixed topology OSC1/2 and OSC3/4. No per-voice pair state.
+ * amount and level are Q15. Each pair has an independent output level.
+ * For pair modulation destinations, route.osc addresses pair 0 or 1. */
+typedef struct { uint16_t amount,level; uint8_t mode; } ms_pair;
 typedef struct { uint8_t source, target, osc; int16_t amount; } ms_route;
 typedef struct {
     ms_osc_recipe osc[MS_PCM_OSCS];
@@ -57,6 +63,7 @@ typedef struct {
     ms_grain grain[MS_PCM_OSCS];
     ms_mod_env env[MS_ENVS];
     ms_synth_filter filter;
+    ms_pair pair[MS_PAIRS_COUNT];
 } ms_recipe;
 typedef struct { uint32_t phase[MS_LFOS], age; int16_t prev[MS_PCM_OSCS]; ms_filter_state filter; } ms_mod_state;
 typedef struct {
@@ -64,7 +71,7 @@ typedef struct {
     uint64_t generation;
     ms_recipe recipe;
     ms_env_plan envelope[MS_ENVS];
-    uint8_t count, index[MS_PCM_OSCS], lfo_mask, audio_mask, wave_mask, grain_mask, env_mask;
+    uint8_t count, index[MS_PCM_OSCS], lfo_mask, audio_mask, wave_mask, grain_mask, env_mask, osc_mask;
 } ms_plan;
 typedef struct {
     const ms_bank *bank;
@@ -85,6 +92,7 @@ typedef struct {
 typedef struct { uint16_t level, cutoff, attack, release; } ms_live;
 int ms_plan_compile(ms_plan *, const ms_bank *, const ms_recipe *);
 int ms_plan_current(const ms_plan *);
+int32_t ms_pair_mix(unsigned mode,int32_t a,int32_t b,int32_t amount);
 int32_t ms_filter_tick(ms_filter_state *,unsigned mode,int32_t sample,int32_t cutoff,int32_t resonance,int32_t drive);
 int32_t ms_mod_env_value(const ms_plan *,unsigned env,uint32_t frame);
 int ms_cache_matches(const ms_cache *, const ms_plan *);

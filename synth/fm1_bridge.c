@@ -16,6 +16,7 @@
 #include "../../synth/grain_page.c"
 #include "../../synth/env_page.c"
 #include "../../synth/filter_page.c"
+#include "../../synth/pair_page.c"
 
 /* Original generated test waves, no proprietary samples. Approx. C4 at FS. */
 static const uint8_t ms_demo_blob[]={
@@ -135,7 +136,12 @@ static void ms_fm1_init(void)
         r.osc[1]=(ms_osc_recipe){1,1,16384,65536};
         r.lfo[0]=(ms_lfo){UINT32_C(1)<<24,MS_TRI};
         r.wave[0]=(ms_wave){0,2,8192,MS_MODE_TABLE,6};
-        r.routes=7;
+        r.routes=8;
+        ms_pair_default(&r);
+        ms_pair_set(&r,0,0,i&1u?MS_PAIR_RING:MS_PAIR_XFADE);
+        ms_pair_set(&r,0,1,18000);
+        ms_pair_set(&r,1,0,32768);
+        r.route[7]=(ms_route){MS_SOURCE_ENV,MS_MOD_PAIR_AMOUNT,0,10000};
         ms_filter_default(&r.filter);
         ms_filter_set(&r.filter,0,1+(int32_t)i);
         ms_filter_set(&r.filter,1,14000);

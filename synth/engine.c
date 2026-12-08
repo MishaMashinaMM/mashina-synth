@@ -8,15 +8,21 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
 {
     if (!p) return 0;
     *p = (ms_plan){0};
-    if (!b || !r || r->interaction > MS_RING || r->routes>MS_ROUTES || r->fold>32768) return 0;
+    if (!b || !r || r->interaction > MS_PAIRS || r->routes>MS_ROUTES || r->fold>32768) return 0;
     if(r->filter.mode>MS_FILTER_NOTCH||r->filter.cutoff>32768||
        r->filter.resonance>32768||r->filter.drive>32768) return 0;
+    if(r->interaction==MS_PAIRS) {
+        for(unsigned i=0;i<MS_PAIRS_COUNT;++i)
+            if(r->pair[i].mode>MS_PAIR_XFADE||r->pair[i].amount>32768||r->pair[i].level>32768) return 0;
+    }
     for(unsigned i=0;i<r->routes;++i) {
         const ms_route *m=&r->route[i];
-        if(m->source>=MS_SOURCES || m->target>MS_MOD_DRIVE ||
+        if(m->source>=MS_SOURCES || m->target>MS_MOD_PAIR_LEVEL ||
            ((m->target==MS_MOD_GAIN||m->target==MS_MOD_RATE||m->target==MS_MOD_SCAN||m->target==MS_MOD_PHASE) &&
             (m->osc>=MS_PCM_OSCS || !r->osc[m->osc].enabled))) return 0;
-        if(m->target>=MS_MOD_CUTOFF && r->filter.mode==MS_FILTER_OFF) return 0;
+        if(m->target>=MS_MOD_CUTOFF && m->target<=MS_MOD_DRIVE && r->filter.mode==MS_FILTER_OFF) return 0;
+        if(m->target>=MS_MOD_PAIR_AMOUNT &&
+           (r->interaction!=MS_PAIRS||m->osc>=MS_PAIRS_COUNT)) return 0;
         if(m->target==MS_MOD_PHASE && r->wave[m->osc].mode!=MS_MODE_TABLE) return 0;
         if(m->target==MS_MOD_SCAN && r->wave[m->osc].mode==MS_MODE_PCM) return 0;
         if(m->source<MS_LFOS) {
@@ -62,6 +68,7 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
         }
         gains += o->gain;
         p->index[p->count++] = (uint8_t)i;
+        p->osc_mask|=(uint8_t)(1u<<i);
     }
     if (!p->count || (r->interaction==MS_ADD && gains>MS_PCM_ONE) ||
         (r->interaction==MS_RING && p->count!=2)) return 0;
@@ -77,6 +84,10 @@ static int same_recipe(const ms_recipe *a, const ms_recipe *b)
     if (a->interaction!=b->interaction || a->routes!=b->routes || a->fold!=b->fold) return 0;
     if(a->filter.mode!=b->filter.mode||a->filter.cutoff!=b->filter.cutoff||
        a->filter.resonance!=b->filter.resonance||a->filter.drive!=b->filter.drive) return 0;
+    if(a->interaction==MS_PAIRS)
+        for(unsigned i=0;i<MS_PAIRS_COUNT;++i)
+            if(a->pair[i].mode!=b->pair[i].mode||a->pair[i].amount!=b->pair[i].amount||
+               a->pair[i].level!=b->pair[i].level) return 0;
     for(unsigned i=0;i<MS_LFOS;++i)
         if(a->lfo[i].increment!=b->lfo[i].increment || a->lfo[i].shape!=b->lfo[i].shape) return 0;
     for(unsigned i=0;i<MS_ENVS;++i) {
@@ -123,7 +134,7 @@ int ms_freeze_root(ms_cache *c,const ms_plan *p,int16_t *dst,size_t cap)
 {
     if (!c) return 0;
     *c=(ms_cache){0};
-    if (!dst || !ms_plan_current(p) || p->recipe.routes || p->recipe.fold || p->wave_mask || p->grain_mask || p->recipe.filter.mode!=MS_FILTER_OFF) return 0;
+    if (!dst || !ms_plan_current(p) || p->recipe.routes || p->recipe.fold || p->wave_mask || p->grain_mask || p->recipe.filter.mode!=MS_FILTER_OFF || p->recipe.interaction==MS_PAIRS) return 0;
     const ms_pcm_sample *s[MS_PCM_OSCS];
     uint16_t g[MS_PCM_OSCS];
     for (unsigned i=0;i<p->count;++i) {
@@ -325,6 +336,40 @@ int32_t ms_filter_tick(ms_filter_state *s,unsigned mode,int32_t x,int32_t cutoff
     if(mode==MS_FILTER_BP) return band;
     return ms_clamp(low+high,-32768,32767);
 }
+/* Inputs are weighted oscillator signals. Bound to signed PCM before
+ * multiply: worst-case signed products fit 32 bits. Zero amount means
+ * A only; full amount selects the entire interaction. ADD/DIFF scale B.
+ * AM uses B as a unipolar envelope; RING is bipolar multiplication. */
+int32_t ms_pair_mix(unsigned mode,int32_t a,int32_t b,int32_t amount)
+{
+    a=ms_clamp(a,-32768,32767);b=ms_clamp(b,-32768,32767);
+    amount=ms_clamp(amount,0,32768);
+    if(mode==MS_PAIR_ADD) return ms_clamp(a+mul(b,amount),-32768,32767);
+    if(mode==MS_PAIR_DIFF) return ms_clamp(a-mul(b,amount),-32768,32767);
+    if(mode==MS_PAIR_XFADE) return mul(a,32768-amount)+mul(b,amount);
+    if(mode==MS_PAIR_AM) {
+        int32_t carrier_gain=32768-mul(32768-((b+32768)>>1),amount);
+        return mul(a,carrier_gain);
+    }
+    if(mode==MS_PAIR_RING) {
+        int32_t ring=ms_clamp(mul(a,b),-32768,32767);
+        return mul(a,32768-amount)+mul(ring,amount);
+    }
+    return a;
+}
+static int32_t ms_pairs_mix(const ms_plan *p,const int32_t *x,const int32_t *amount,const int32_t *level)
+{
+    int32_t y=0;
+    for(unsigned i=0;i<MS_PAIRS_COUNT;++i) {
+        unsigned mask=(p->osc_mask>>(2u*i))&3u;
+        if(!mask) continue;
+        int32_t a=x[2*i],b=x[2*i+1];
+        const ms_pair *q=&p->recipe.pair[i];
+        int32_t v=mask==3?ms_pair_mix(q->mode,a,b,(int32_t)q->amount+amount[i]):mask==1?a:b;
+        y+=mul(v,ms_clamp((int32_t)q->level+level[i],0,32768));
+    }
+    return y;
+}
 int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
                     const uint16_t *gain,unsigned count,unsigned interaction,unsigned *sounding)
 {
@@ -337,6 +382,7 @@ int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
     int32_t g[MS_PCM_OSCS]={0},rate[MS_PCM_OSCS]={0},fold=0;
     int32_t scan[MS_PCM_OSCS]={0},pm[MS_PCM_OSCS]={0};
     int32_t cutoff=0,resonance=0,drive=0;
+    int32_t pair_amount[MS_PAIRS_COUNT]={0},pair_level[MS_PAIRS_COUNT]={0};
     if(p) {
         const ms_recipe *r=&p->recipe;
         fold=r->fold;
@@ -353,6 +399,7 @@ int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
             }
             for(unsigned i=0;i<r->routes;++i) {
                 const ms_route *m=&r->route[i];
+                if(!m->amount) continue;
                 int32_t src=m->source<MS_LFOS?lfo[m->source]:
                     m->source<MS_SOURCE_ENV?st->prev[m->source-MS_SOURCE_OSC]:env[m->source-MS_SOURCE_ENV];
                 int32_t d=mul(src,m->amount);
@@ -364,6 +411,8 @@ int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
                 else if(m->target==MS_MOD_CUTOFF) cutoff+=d;
                 else if(m->target==MS_MOD_RESONANCE) resonance+=d;
                 else if(m->target==MS_MOD_DRIVE) drive+=d;
+                else if(m->target==MS_MOD_PAIR_AMOUNT) pair_amount[m->osc]+=d;
+                else if(m->target==MS_MOD_PAIR_LEVEL) pair_level[m->osc]+=d;
             }
         }
     }
@@ -384,11 +433,12 @@ int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
         } else if(p && (p->grain_mask&(1u<<index)))
             raw=grain_next(v,&p->recipe.grain[index],scan[index]);
         else raw=ms_pcm_next(v);
-        x[i]=mul(raw,ms_clamp((int32_t)gain[i]+g[index],0,32768));
+        x[interaction==MS_PAIRS?index:i]=mul(raw,ms_clamp((int32_t)gain[i]+g[index],0,32768));
         if(p && (p->audio_mask&(1u<<index))) st->prev[index]=(int16_t)raw;
         v->step_q16=step;
     }
-    int32_t y=ms_fold_sample(ms_clamp(combine(x,count,interaction),-32768,32767),ms_clamp(fold,0,32768));
+    int32_t sum=p&&interaction==MS_PAIRS?ms_pairs_mix(p,x,pair_amount,pair_level):combine(x,count,interaction);
+    int32_t y=ms_fold_sample(ms_clamp(sum,-32768,32767),ms_clamp(fold,0,32768));
     if(p&&p->recipe.filter.mode!=MS_FILTER_OFF)
         y=ms_filter_tick(&st->filter,p->recipe.filter.mode,y,cutoff,resonance,drive);
     return y;
