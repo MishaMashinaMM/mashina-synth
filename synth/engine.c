@@ -18,10 +18,22 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
         if(m->source<MS_LFOS) {
             if(r->lfo[m->source].shape>MS_SQUARE) return 0;
             if(m->amount) p->lfo_mask|=(uint8_t)(1u<<m->source);
-        } else {
+        } else if(m->source<MS_SOURCE_ENV) {
             unsigned k=m->source-MS_SOURCE_OSC;
             if(!r->osc[k].enabled) return 0;
             if(m->amount) p->audio_mask|=(uint8_t)(1u<<k);
+        } else {
+            unsigned k=m->source-MS_SOURCE_ENV;
+            if(m->amount) p->env_mask|=(uint8_t)(1u<<k);
+        }
+    }
+    for(unsigned k=0;k<MS_ENVS;++k) {
+        const ms_mod_env *e=&r->env[k];
+        if(e->attack>MS_ENV_MAX_FRAMES||e->hold>MS_ENV_MAX_FRAMES||
+           e->decay>MS_ENV_MAX_FRAMES||e->end>32768) return 0;
+        if(p->env_mask&(1u<<k)) {
+            if(e->attack) p->envelope[k].attack_step=UINT32_C(0x80000000)/e->attack;
+            if(e->decay) p->envelope[k].decay_step=((32768u-e->end)<<16)/e->decay;
         }
     }
     uint32_t gains = 0;
@@ -61,6 +73,10 @@ static int same_recipe(const ms_recipe *a, const ms_recipe *b)
     if (a->interaction!=b->interaction || a->routes!=b->routes || a->fold!=b->fold) return 0;
     for(unsigned i=0;i<MS_LFOS;++i)
         if(a->lfo[i].increment!=b->lfo[i].increment || a->lfo[i].shape!=b->lfo[i].shape) return 0;
+    for(unsigned i=0;i<MS_ENVS;++i) {
+        const ms_mod_env *x=&a->env[i],*y=&b->env[i];
+        if(x->attack!=y->attack||x->hold!=y->hold||x->decay!=y->decay||x->end!=y->end) return 0;
+    }
     for(unsigned i=0;i<a->routes;++i) {
         const ms_route *x=&a->route[i],*y=&b->route[i];
         if(x->source!=y->source || x->target!=y->target || x->osc!=y->osc || x->amount!=y->amount) return 0;
@@ -262,6 +278,20 @@ static int32_t grain_next(ms_pcm_voice *v,const ms_grain *r,int32_t modulation)
     }
     return ms_clamp(sum,-32768,32767);
 }
+/* One shared elapsed-frame clock per note, no per-sample divisions.
+ * Stage slopes are compiled in Q16; endpoints are exact, and products
+ * are bounded by 0x80000000 because elapsed is inside the stage. */
+int32_t ms_mod_env_value(const ms_plan *p,unsigned k,uint32_t t)
+{
+    if(!p||k>=MS_ENVS) return 0;
+    const ms_mod_env *e=&p->recipe.env[k];
+    if(t<e->attack) return (int32_t)((t*p->envelope[k].attack_step)>>16);
+    t-=e->attack;
+    if(t<e->hold) return 32768;
+    t-=e->hold;
+    if(t<e->decay) return 32768-(int32_t)((t*p->envelope[k].decay_step)>>16);
+    return e->end;
+}
 int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
                     const uint16_t *gain,unsigned count,unsigned interaction,unsigned *sounding)
 {
@@ -276,15 +306,20 @@ int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
     if(p) {
         const ms_recipe *r=&p->recipe;
         fold=r->fold;
-        if(p->lfo_mask || p->audio_mask) {
-            int32_t lfo[MS_LFOS]={0};
+        if(p->lfo_mask || p->audio_mask || p->env_mask) {
+            int32_t lfo[MS_LFOS]={0}, env[MS_ENVS]={0};
             for(unsigned i=0;i<MS_LFOS;++i) if(p->lfo_mask&(1u<<i)) {
                 lfo[i]=ms_lfo_value(st->phase[i],r->lfo[i].shape);
                 st->phase[i]+=r->lfo[i].increment;
             }
+            if(p->env_mask) {
+                for(unsigned i=0;i<MS_ENVS;++i) if(p->env_mask&(1u<<i)) env[i]=ms_mod_env_value(p,i,st->age);
+                if(st->age<3u*MS_ENV_MAX_FRAMES) ++st->age;
+            }
             for(unsigned i=0;i<r->routes;++i) {
                 const ms_route *m=&r->route[i];
-                int32_t src=m->source<MS_LFOS?lfo[m->source]:st->prev[m->source-MS_SOURCE_OSC];
+                int32_t src=m->source<MS_LFOS?lfo[m->source]:
+                    m->source<MS_SOURCE_ENV?st->prev[m->source-MS_SOURCE_OSC]:env[m->source-MS_SOURCE_ENV];
                 int32_t d=mul(src,m->amount);
                 if(m->target==MS_MOD_FOLD) fold+=d;
                 else if(m->target==MS_MOD_GAIN) g[m->osc]+=d;
