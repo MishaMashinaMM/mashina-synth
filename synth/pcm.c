@@ -37,8 +37,9 @@ int32_t ms_pcm_next(ms_pcm_voice *v)
             uint64_t lo = (uint64_t)s->loop_start << 16;
             uint64_t span = end-lo;
             uint64_t over = p-end;
-            /* Normal loop wrap does not need division. */
-            p = lo + (over < span ? over : over % span);
+            /* Normal wrap does not need division. If over >= span, both fit
+             * in 32 bits because over is less than the 32-bit step. */
+            p = lo + (over < span ? over : (uint32_t)over % (uint32_t)span);
         }
     } else if (p >= ((uint64_t)s->frames << 16)) {
         v->active = 0;
