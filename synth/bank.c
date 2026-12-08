@@ -70,3 +70,14 @@ int ms_bank_map(ms_bank *bank,const uint8_t *data,size_t len,uint64_t generation
     *bank=next;
     return 1;
 }
+
+int ms_bank_usage(ms_source_usage *out,const ms_bank_info *info,uint32_t capacity)
+{
+    if(!out||!info) return 0;
+    *out=(ms_source_usage){0};
+    out->used=info->bytes;
+    for(unsigned i=0;i<MS_PCM_SLOTS;++i) out->samples+=info->slot[i].frames!=0;
+    if(info->bytes>capacity) return 0;
+    out->free_bytes=capacity-info->bytes;
+    return out->samples!=0;
+}

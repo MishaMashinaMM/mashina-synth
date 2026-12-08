@@ -12,6 +12,7 @@
 #include "../../synth/freeze.c"
 #include "../../synth/freeze_slots.c"
 #include "../../synth/freeze_stream.c"
+#include "../../synth/space.c"
 
 /* Original generated test waves, no proprietary samples. Approx. C4 at FS. */
 static const uint8_t ms_demo_blob[]={
@@ -53,7 +54,10 @@ static const uint8_t ms_demo_blob[]={
 static ms_bank ms_demo_bank;
 static ms_pool ms_fm1_pool;
 static uint8_t ms_fm1_ready;
-static int16_t ms_demo_frozen[MS_TRACKS][672];
+/* 24 small simulated sectors, not the physical NOR geometry. */
+enum { MS_DEMO_SECTORS=24, MS_DEMO_SECTOR_FRAMES=128 };
+static int16_t ms_demo_frozen[MS_DEMO_SECTORS*MS_DEMO_SECTOR_FRAMES];
+static ms_space ms_demo_space;
 /* Volatile backend for target compilation only. NOT persistent flash.
  * In production these callbacks must implement the durable contract in
  * freeze_stream.h. Keep the existing no-installation safety boundary. */
@@ -66,44 +70,59 @@ static int ms_demo_save(void *ctx,unsigned t,const ms_recipe *r,const ms_live *l
 }
 static int ms_demo_invalidate(void *ctx,unsigned t)
 {
-    (void)ctx; ms_demo_stage[t]=2; return 1;
+    (void)ctx; ms_demo_stage[t]=2; return ms_space_release(&ms_demo_space,t);
 }
 static int ms_demo_erase(void *ctx,unsigned t)
 {
     (void)ctx;
     if(ms_demo_stage[t]!=2) return 0;
-    memset(ms_demo_frozen[t],255,sizeof ms_demo_frozen[t]);
+    ms_extent e=ms_demo_space.track[t];
+    if(!e.count) return 0;
+    memset(ms_demo_frozen+e.first*MS_DEMO_SECTOR_FRAMES,255,e.count*MS_DEMO_SECTOR_FRAMES*2u);
     ms_demo_stage[t]=3; return 1;
 }
 static int ms_demo_write(void *ctx,unsigned t,uint32_t pos,const int16_t *data,unsigned n)
 {
     (void)ctx;
-    if(ms_demo_stage[t]!=3||pos>672u||n>672u-pos) return 0;
-    memcpy(ms_demo_frozen[t]+pos,data,n*2u); return 1;
+    ms_extent e=ms_demo_space.track[t]; unsigned cap=e.count*MS_DEMO_SECTOR_FRAMES;
+    if(ms_demo_stage[t]!=3||pos>cap||n>cap-pos) return 0;
+    memcpy(ms_demo_frozen+e.first*MS_DEMO_SECTOR_FRAMES+pos,data,n*2u); return 1;
 }
 static int ms_demo_read(void *ctx,unsigned t,uint32_t pos,int16_t *data,unsigned n)
 {
     (void)ctx;
-    if(ms_demo_stage[t]!=3||pos>672u||n>672u-pos) return 0;
-    memcpy(data,ms_demo_frozen[t]+pos,n*2u); return 1;
+    ms_extent e=ms_demo_space.track[t]; unsigned cap=e.count*MS_DEMO_SECTOR_FRAMES;
+    if(ms_demo_stage[t]!=3||pos>cap||n>cap-pos) return 0;
+    memcpy(data,ms_demo_frozen+e.first*MS_DEMO_SECTOR_FRAMES+pos,n*2u); return 1;
 }
 static const void *ms_demo_map(void *ctx,unsigned t)
 {
-    (void)ctx; return ms_demo_frozen[t];
+    (void)ctx; return ms_demo_frozen+ms_demo_space.track[t].first*MS_DEMO_SECTOR_FRAMES;
 }
 static int ms_demo_commit(void *ctx,unsigned t,const ms_recipe *r,uint64_t gen,const ms_render_record *rec)
 {
     (void)ctx; (void)r;
-    if(ms_demo_stage[t]!=3||!gen||rec->frames>672u) return 0;
+    if(ms_demo_stage[t]!=3||!gen||rec->frames>ms_demo_space.track[t].count*MS_DEMO_SECTOR_FRAMES) return 0;
     ms_demo_stage[t]=4; return 1;
+}
+static int ms_demo_fits(void *ctx,unsigned t,uint32_t frames)
+{
+    (void)ctx; ms_space_info info;
+    return frames<=UINT32_MAX/2u&&ms_space_plan(&ms_demo_space,t,frames*2u,&info)==MS_SPACE_OK;
+}
+static int ms_demo_reserve(void *ctx,unsigned t,uint32_t frames)
+{
+    (void)ctx;
+    return ms_demo_stage[t]==2&&frames<=UINT32_MAX/2u&&ms_space_reserve(&ms_demo_space,t,frames*2u,0);
 }
 static void ms_fm1_init(void)
 {
     if (ms_fm1_ready) return;
     ms_pool_init(&ms_fm1_pool,MS_NOTES,MS_READERS);
     ms_pool_performance_limits(&ms_fm1_pool);
+    if(!ms_space_init(&ms_demo_space,MS_DEMO_SECTORS,MS_DEMO_SECTOR_FRAMES*2u)) return;
     const ms_stream_io io={0,ms_demo_save,ms_demo_invalidate,ms_demo_erase,
-        ms_demo_write,ms_demo_read,ms_demo_map,ms_demo_commit,{672,672,672,672}};
+        ms_demo_write,ms_demo_read,ms_demo_map,ms_demo_commit,ms_demo_fits,ms_demo_reserve};
     ms_stream_init(&ms_fm1_stream,&io);
     if (!ms_bank_map(&ms_demo_bank,ms_demo_blob,sizeof ms_demo_blob,1)) return;
     ms_stream_bank(&ms_fm1_stream,&ms_fm1_pool,&ms_demo_bank);
@@ -124,7 +143,7 @@ static void ms_fm1_init(void)
     /* Boot-time smoke harness: the device generates a new separate sample
      * from the same recipe, before audio starts. No external render required. */
     for(unsigned i=0;i<MS_TRACKS;++i) {
-        const ms_render_spec spec={672,168,32,1};
+        const ms_render_spec spec={384u+i*160u,168,32,1};
         if(!ms_stream_begin(&ms_fm1_stream,&ms_fm1_pool,i,&spec,1)) return;
         int rc;
         do { rc=ms_stream_step(&ms_fm1_stream,&ms_fm1_pool); } while(!rc);

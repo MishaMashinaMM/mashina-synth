@@ -48,7 +48,7 @@ void ms_stream_bank(ms_stream *s,ms_pool *p,const ms_bank *b)
 int ms_stream_begin(ms_stream *s,ms_pool *p,unsigned t,const ms_render_spec *spec,unsigned confirmed)
 {
     if(!confirmed||s->busy||t>=MS_TRACKS||!spec||!spec->frames||
-       spec->frames>s->io.capacity[t]||spec->frames>UINT32_MAX/2u||
+       spec->frames>UINT32_MAX/2u||!s->io.fits||!s->io.reserve||
        !s->io.save_recipe||!s->io.invalidate||!s->io.erase||!s->io.write||
        !s->io.read||!s->io.map||!s->io.commit||
        (spec->loop?(spec->loop_start>=spec->frames||spec->crossfade>65535u||
@@ -59,6 +59,7 @@ int ms_stream_begin(ms_stream *s,ms_pool *p,unsigned t,const ms_render_spec *spe
        !ms_plan_current(&part->plan)) return 0;
     for(unsigned i=0;i<MS_TRACKS;++i)
         if(i!=t && p->part[i].cache==&s->cache[t]) return 0;
+    if(!s->io.fits(s->io.ctx,t,spec->frames)) return 0;
     s->plan=part->plan;
     if(!ms_voice_start(&s->voice,&s->plan,65536,32768)) return 0;
     s->spec=*spec;
@@ -66,7 +67,7 @@ int ms_stream_begin(ms_stream *s,ms_pool *p,unsigned t,const ms_render_spec *spe
     /* From here on, the new recipe is durable. Stop before old data changes. */
     s->track=(uint8_t)t; s->was_enabled=part->enabled; s->busy=1;
     ms_pool_stop_track(p,t); part->cache=0; part->enabled=0; s->cache[t].valid=0;
-    if(!s->io.invalidate(s->io.ctx,t)||!s->io.erase(s->io.ctx,t)) {
+    if(!s->io.invalidate(s->io.ctx,t)||!s->io.reserve(s->io.ctx,t,spec->frames)||!s->io.erase(s->io.ctx,t)) {
         ms_stream_cancel(s,p); return 0;
     }
     s->written=s->verified=0; s->crc=s->verify_crc=UINT32_MAX;

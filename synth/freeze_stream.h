@@ -13,7 +13,7 @@ typedef struct {
 } ms_render_record;
 
 /* All storage callbacks return 1 on success, 0 on failure.
- * Four mutually exclusive, fixed-capacity slots, disjoint from source banks,
+ * Four dynamically allocated, mutually exclusive extents, disjoint from source banks,
  * recipe storage and system flash. The backend owns range enforcement.
  * save_recipe and invalidate must be durable before erase begins.
  * commit writes a validity record LAST, after the verified payload. A boot
@@ -29,7 +29,10 @@ typedef struct {
     int (*read)(void *,unsigned,uint32_t frame,int16_t *,unsigned);
     const void *(*map)(void *,unsigned);
     int (*commit)(void *,unsigned,const ms_recipe *,uint64_t bank_generation,const ms_render_record *);
-    uint32_t capacity[MS_TRACKS];
+    /* Side-effect-free preflight including reclaimable target extent.
+     * reserve runs AFTER durable invalidation and BEFORE erase. */
+    int (*fits)(void *,unsigned,uint32_t frames);
+    int (*reserve)(void *,unsigned,uint32_t frames);
 } ms_stream_io;
 
 typedef struct {

@@ -14,6 +14,9 @@ typedef struct {
  * inspect validates the ENTIRE source before returning an index. */
 uint32_t ms_bank_crc32(const uint8_t *,size_t);
 int ms_bank_inspect(ms_bank_info *,const uint8_t *,size_t);
+/* Source pool preflight counts the whole bank including header. */
+typedef struct { uint32_t used,free_bytes; uint8_t samples; } ms_source_usage;
+int ms_bank_usage(ms_source_usage *,const ms_bank_info *,uint32_t capacity);
 /* Native/offline copy decoder. Caller owns disjoint PCM buffer, immutable
  * until every voice has stopped. On failure bank/storage remain unchanged.
  * generation is assigned by the caller and must change for every load. */

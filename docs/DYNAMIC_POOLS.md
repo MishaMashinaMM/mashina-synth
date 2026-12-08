@@ -1,0 +1,9 @@
+# Dynamic source and frozen pools
+
+Source: existing MSB1 bank already packs 1..8 arbitrary-length PCM16 payloads contiguously, including empty slots. New usage helper reports bank bytes (including 144-byte header), free bytes and sample count. Total capacity, not per-slot quota, governs import.
+
+Frozen: four logical caches in one sector-managed pool. Each cache uses one contiguous extent to preserve direct flash playback. Allocation is rounded up to erase sectors. Before a SAVE & FREEZE confirmation, the UI can call ms_space_plan to report required sectors, free now, reclaimable old sample, total available after replacement and largest contiguous extent. Distinguish FULL from FRAGMENTED; both reject before saving/deleting. The streaming transaction checks capacity again before mutation and reserves only after durable invalidation. Best-fit allocation conserves large holes.
+
+Compaction: ms_space_move proposes a disjoint whole-extent relocation to an earlier free hole, without changing anything. The future flash backend must copy, verify, atomically switch durable metadata and stop/detach mapped readers before recycling old sectors. Some fragmented layouts have no safe disjoint move. Do not erase other valid samples automatically: report fragmentation and offer an explicitly confirmed regeneration/compaction strategy. No physical relocation is implemented yet.
+
+The target RAM adapter now exercises unequal allocations in a single simulated pool, with 128-frame simulated sectors; production NOR uses 4096-byte sectors. No flash address chosen. Physical flash backend, persistent directory, UI, alternative PCM rates/compression and hardware performance remain outstanding. Only PCM16 is currently rendered; preflight uses actual payload bytes and rounded sector counts, not synthesis complexity.

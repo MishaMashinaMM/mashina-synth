@@ -50,6 +50,8 @@ static int commit(void *ctx,unsigned t,const ms_recipe *r,uint64_t gen,const ms_
     if(m->fail_commit) return 0;
     m->record[t]=*rec; m->valid[t]=1; m->stage[t]=4; return 1;
 }
+static int fits(void *ctx,unsigned t,uint32_t n) { (void)ctx; (void)t; return n<=CAP; }
+static int reserve(void *ctx,unsigned t,uint32_t n) { mock *m=ctx; return m->stage[t]==2&&n<=CAP; }
 static int run(ms_stream *s,ms_pool *p)
 {
     int rc; do { rc=ms_stream_step(s,p); } while(!rc); return rc;
@@ -57,7 +59,7 @@ static int run(ms_stream *s,ms_pool *p)
 int main(void)
 {
     static mock m;
-    ms_stream_io io={&m,save,invalid,erase,write_frames,read_frames,map,commit,{CAP,CAP,CAP,CAP}};
+    ms_stream_io io={&m,save,invalid,erase,write_frames,read_frames,map,commit,fits,reserve};
     static const int16_t a[]={12000,-8000,4000,-20000,1000,16000};
     ms_bank b={0}; b.generation=1; b.slot[0]=(ms_pcm_sample){a,6,0,6};
     ms_pool p; ms_stream s; ms_pool_init(&p,24,48); ms_stream_init(&s,&io);
@@ -80,6 +82,8 @@ int main(void)
     for(unsigned t=0;t<4;++t) assert(ms_pool_note_on(&p,t,60,127,65536));
     unsigned calls=m.calls;
     assert(!ms_stream_begin(&s,&p,0,&spec,0)&&m.calls==calls&&ms_pool_notes(&p)==4);
+    ms_render_spec huge={CAP+1,0,0,0};
+    assert(!ms_stream_begin(&s,&p,0,&huge,1)&&m.calls==calls&&m.valid[0]);
     m.fail_save=1;
     assert(!ms_stream_begin(&s,&p,0,&spec,1)&&m.valid[0]&&ms_pool_notes(&p)==4);
     m.fail_save=0;
