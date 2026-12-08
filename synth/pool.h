@@ -1,0 +1,58 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#ifndef MASHINA_SYNTH_POOL_H
+#define MASHINA_SYNTH_POOL_H
+#include "engine.h"
+
+/* Engineering limits, not measured hardware polyphony. No dynamic allocation.
+ * One shared reader pool: a frozen note uses one reader rather than four.
+ * All mutation/render calls must be serialized by the caller. */
+enum { MS_TRACKS=6, MS_NOTES=32, MS_READERS=48, MS_NONE=255 };
+typedef struct {
+    ms_pcm_voice pcm;
+    uint16_t gain;
+    uint8_t owner;
+} ms_reader;
+typedef struct {
+    uint8_t track, key, count, interaction, reader[MS_PCM_OSCS];
+    uint8_t active, released;
+    uint16_t env, velocity;
+    int32_t filter;
+    uint32_t age;
+} ms_note;
+typedef struct {
+    ms_recipe recipe;
+    ms_plan plan;
+    const ms_cache *cache;
+    ms_live live;
+    uint16_t volume;
+    int16_t pan;
+    uint8_t channel, enabled, low, high, vlow, vhigh, configured;
+} ms_part;
+typedef struct {
+    const ms_bank *bank;
+    uint64_t generation;
+    ms_part part[MS_TRACKS];
+    ms_note note[MS_NOTES];
+    ms_reader reader[MS_READERS];
+    uint32_t age;
+    uint8_t reader_budget, note_budget;
+} ms_pool;
+void ms_pool_init(ms_pool *, unsigned notes, unsigned readers);
+void ms_pool_panic(ms_pool *);
+/* Call before freeing/mutating old bank or caches. Keeps recipes; recompiles
+ * against the new bank, disables stale caches, stops all sounding notes. */
+void ms_pool_bank(ms_pool *, const ms_bank *);
+int ms_pool_patch(ms_pool *, unsigned track, const ms_recipe *, const ms_cache *);
+void ms_pool_stop_track(ms_pool *, unsigned track);
+unsigned ms_pool_note_on(ms_pool *, unsigned track, unsigned key, unsigned velocity, uint32_t pitch_q16);
+void ms_pool_note_off(ms_pool *, unsigned track, unsigned key);
+unsigned ms_pool_midi_on(ms_pool *, unsigned channel, unsigned key, unsigned velocity);
+void ms_pool_midi_off(ms_pool *, unsigned channel, unsigned key);
+/* Render one mono track, for later integration with inherited mixer/FX. */
+unsigned ms_pool_render_track(ms_pool *, unsigned track, int32_t *out, size_t frames);
+/* Standalone stereo mix, with saturation at the final output only. */
+void ms_pool_render(ms_pool *, int16_t *stereo, size_t frames);
+unsigned ms_pool_notes(const ms_pool *);
+unsigned ms_pool_readers(const ms_pool *);
+uint32_t ms_midi_pitch(unsigned key); /* root MIDI 60, same sample/output rate */
+#endif

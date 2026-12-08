@@ -13,10 +13,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: PCM and unified engine tests
+      - name: PCM, freeze and shared pool tests
         run: |
           set -eu
-          for t in pcm engine; do
-            cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie synth/pcm.c synth/engine.c synth/test_$t.c -o /tmp/test-$t
+          for t in pcm engine pool; do
+            cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie synth/pcm.c synth/engine.c synth/pool.c synth/test_$t.c -o /tmp/test-$t
             /tmp/test-$t
           done
