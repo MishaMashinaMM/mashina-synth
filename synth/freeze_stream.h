@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#ifndef MS_FREEZE_STREAM_H
+#define MS_FREEZE_STREAM_H
+#include "pool.h"
+
+enum { MS_STREAM_FRAMES=128 };
+typedef struct {
+    uint32_t frames, loop_start, crossfade;
+    uint8_t loop;
+} ms_render_spec;
+typedef struct {
+    uint32_t frames, loop_start, loop_end, crc;
+} ms_render_record;
+
+/* All storage callbacks return 1 on success, 0 on failure.
+ * Four mutually exclusive, fixed-capacity slots, disjoint from source banks,
+ * recipe storage and system flash. The backend owns range enforcement.
+ * save_recipe and invalidate must be durable before erase begins.
+ * commit writes a validity record LAST, after the verified payload. A boot
+ * loader must require recipe/bank identity, geometry and CRC before mapping.
+ * map exposes immutable little-endian bytes until invalidate/erase.
+ * No flash driver is supplied by this portable module. */
+typedef struct {
+    void *ctx;
+    int (*save_recipe)(void *,unsigned,const ms_recipe *,const ms_live *,const ms_render_spec *);
+    int (*invalidate)(void *,unsigned);
+    int (*erase)(void *,unsigned);
+    int (*write)(void *,unsigned,uint32_t frame,const int16_t *,unsigned);
+    int (*read)(void *,unsigned,uint32_t frame,int16_t *,unsigned);
+    const void *(*map)(void *,unsigned);
+    int (*commit)(void *,unsigned,const ms_recipe *,uint64_t bank_generation,const ms_render_record *);
+    uint32_t capacity[MS_TRACKS];
+} ms_stream_io;
+
+typedef struct {
+    ms_cache cache[MS_TRACKS];
+    ms_plan plan;
+    ms_voice voice;
+    ms_render_spec spec;
+    ms_stream_io io;
+    int16_t chunk[MS_STREAM_FRAMES];
+    int16_t head[MS_STREAM_FRAMES];
+    uint32_t written, verified, crc, verify_crc;
+    uint8_t busy, track, was_enabled;
+} ms_stream;
+
+void ms_stream_init(ms_stream *,const ms_stream_io *);
+/* confirmed=0 is a side-effect-free rejection. Must be called on the
+ * control path with audio mutation serialized. Save first; mute only target;
+ * invalidate then erase, before generating any waveform frames. */
+int ms_stream_begin(ms_stream *,ms_pool *,unsigned track,const ms_render_spec *,unsigned confirmed);
+/* Each call renders OR verifies at most 128 frames. No full-length RAM
+ * sample. -1 failure/invalidated; 0 pending; 1 verified and activated. */
+int ms_stream_step(ms_stream *,ms_pool *);
+void ms_stream_cancel(ms_stream *,ms_pool *);
+void ms_stream_bank(ms_stream *,ms_pool *,const ms_bank *);
+#endif
