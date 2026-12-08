@@ -1,0 +1,72 @@
+name: SYNTH legacy engine reclamation
+on:
+  push:
+    branches: [main]
+    paths: ['tools/synth_engine_removal_probe.py', '.github/workflows/synth-removal.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git curl xz-utils
+          python3 -m pip install --break-system-packages Pillow fonttools
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.jieli
+            ~/fw-AC79_AIoT_SDK/cpu/wl82/tools
+          key: jieli-ac79-v1.2.1
+      - name: Pinned compiler and SDK
+        run: |
+          retry() { for d in 0 5 15 30; do sleep "$d"; "$@" && return 0; done; return 1; }
+          T=$HOME/fw-AC79_AIoT_SDK/cpu/wl82/tools
+          [ -x "$HOME/.jieli/toolchain/pi32v2/bin/clang" ] || retry sh tools/get_toolchain.sh "$HOME/.jieli"
+          if [ ! -s "$T/uboot.boot" ] || [ ! -s "$T/cfg_tool.bin" ] || [ ! -s "$T/cfg/eq_cfg_hw.bin" ]; then
+            rm -rf "$HOME/fw-AC79_AIoT_SDK"
+            retry git clone --filter=blob:none --no-checkout https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git "$HOME/fw-AC79_AIoT_SDK"
+            git -C "$HOME/fw-AC79_AIoT_SDK" sparse-checkout set --no-cone /cpu/wl82/tools/uboot.boot /cpu/wl82/tools/cfg_tool.bin /cpu/wl82/tools/cfg/eq_cfg_hw.bin
+            retry git -C "$HOME/fw-AC79_AIoT_SDK" checkout d179b4484759423312073f5fbb232501aa491047
+          fi
+      - name: Disconnect engine table and compile only
+        env:
+          JIELI_TOOLCHAIN: /home/runner/.jieli/toolchain
+          AC79_SDK: /home/runner/fw-AC79_AIoT_SDK
+        run: |
+          set -euo pipefail
+          python3 tools/synth_engine_removal_probe.py --sever
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('tools/build.py')
+          s=p.read_text()
+          marker='    errors, notes = check(img, syms, dis, rt)'
+          assert s.count(marker)==1
+          s=s.replace(marker,marker+'\n    for note in notes: print(note)\n    if errors: raise SystemExit("\\n".join(errors))\n    return',1)
+          p.write_text(s)
+          PY
+          python3 tools/build.py --release 1.0 2>&1 | tee removal-build.log
+          python3 tools/synth_engine_removal_probe.py --symbols build/felucca.symbols.txt > removal-dependencies.json
+          python3 - <<'PY'
+          from pathlib import Path
+          n=Path('build/felucca.bin').stat().st_size
+          print(f'Baseline 566948 B; disconnected dispatch {n} B; delta {566948-n} B')
+          Path('removal-size.txt').write_text(f'baseline=566948\nprobe={n}\nreclaimed={566948-n}\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: removal-measurements-not-firmware
+          path: |
+            removal-build.log
+            removal-dependencies.json
+            removal-size.txt
+            build/felucca.symbols.txt
+          if-no-files-found: ignore
