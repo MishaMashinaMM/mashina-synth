@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Build portable MSB1 banks from prepared mono PCM16 WAV files.
+v1 deliberately requires 44100 Hz and MIDI root 60. No resampling here."""
+import argparse
+import struct
+import wave
+import zlib
+from pathlib import Path
+
+HEADER = 144
+
+def pack(slots):
+    if not slots or any(not 1 <= k <= 8 for k in slots):
+        raise ValueError("Specify at least one slot in range 1..8")
+    index = bytearray(128)
+    payload = bytearray()
+    for i in range(1,9):
+        if i not in slots:
+            continue
+        raw,lo,hi = slots[i]
+        if not raw or len(raw)%2:
+            raise ValueError("PCM payload must be nonempty and even-sized")
+        n=len(raw)//2
+        if not (0<=lo<hi<=n or lo==hi==0):
+            raise ValueError(f"Invalid loop in slot {i}")
+        struct.pack_into("<IIII",index,(i-1)*16,HEADER+len(payload),n,lo,hi)
+        payload.extend(raw)
+    body=index+payload
+    return struct.pack("<4sIII",b"MSB1",16+len(body),zlib.crc32(body),0)+body
+
+def read_wav(path):
+    with wave.open(str(path),"rb") as w:
+        if (w.getnchannels(),w.getsampwidth(),w.getframerate(),w.getcomptype())!=(1,2,44100,"NONE"):
+            raise ValueError(f"{path}: requires mono PCM16 44100 Hz")
+        raw=w.readframes(w.getnframes())
+        if len(raw)!=w.getnframes()*2:
+            raise ValueError(f"{path}: truncated PCM")
+        return raw
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("output",type=Path)
+    p.add_argument("--slot",action="append",required=True,metavar="N=FILE")
+    p.add_argument("--loop",action="append",default=[],metavar="N:START:END")
+    a=p.parse_args()
+    try:
+        wavs={}
+        loops={}
+        for spec in a.slot:
+            k,path=spec.split("=",1); k=int(k)
+            if k in wavs or not 1<=k<=8: raise ValueError("Duplicate or invalid slot")
+            wavs[k]=read_wav(Path(path))
+        for spec in a.loop:
+            k,lo,hi=map(int,spec.split(":"))
+            if k not in wavs or k in loops: raise ValueError("Loop must reference a unique loaded slot")
+            loops[k]=(lo,hi)
+        bank=pack({k:(raw,*loops.get(k,(0,0))) for k,raw in wavs.items()})
+    except (ValueError,OSError,wave.Error,struct.error) as exc:
+        p.error(str(exc))
+    a.output.write_bytes(bank)
+    print(f"{len(wavs)} slots, {len(bank)} bytes -> {a.output}")
+
+if __name__=="__main__":
+    main()
