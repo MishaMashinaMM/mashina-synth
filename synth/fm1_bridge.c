@@ -15,6 +15,7 @@
 #include "../../synth/space.c"
 #include "../../synth/grain_page.c"
 #include "../../synth/env_page.c"
+#include "../../synth/filter_page.c"
 
 /* Original generated test waves, no proprietary samples. Approx. C4 at FS. */
 static const uint8_t ms_demo_blob[]={
@@ -134,7 +135,12 @@ static void ms_fm1_init(void)
         r.osc[1]=(ms_osc_recipe){1,1,16384,65536};
         r.lfo[0]=(ms_lfo){UINT32_C(1)<<24,MS_TRI};
         r.wave[0]=(ms_wave){0,2,8192,MS_MODE_TABLE,6};
-        r.routes=5;
+        r.routes=7;
+        ms_filter_default(&r.filter);
+        ms_filter_set(&r.filter,0,1+(int32_t)i);
+        ms_filter_set(&r.filter,1,14000);
+        ms_filter_set(&r.filter,2,16000);
+        ms_filter_set(&r.filter,3,3000);
         ms_env_default(&r.env[0]);
         ms_env_set(&r.env[0],0,2);
         ms_env_set(&r.env[0],2,8);
@@ -143,6 +149,8 @@ static void ms_fm1_init(void)
         r.route[2]=(ms_route){0,MS_MOD_SCAN,0,8000};
         r.route[3]=(ms_route){MS_SOURCE_OSC+1,MS_MOD_PHASE,0,12000};
         r.route[4]=(ms_route){MS_SOURCE_ENV,MS_MOD_SCAN,0,8000};
+        r.route[5]=(ms_route){MS_SOURCE_ENV,MS_MOD_CUTOFF,0,8000};
+        r.route[6]=(ms_route){0,MS_MOD_RESONANCE,0,4000};
         if(i&1u) {
             r.wave[1].mode=MS_MODE_GRAIN;
             ms_grain_default(&r.grain[1]);

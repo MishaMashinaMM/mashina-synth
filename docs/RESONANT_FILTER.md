@@ -1,0 +1,9 @@
+# Resonant synthesis filter
+
+One per-voice post-mix, post-wavefold state-variable filter in the dry synthesis graph, with OFF, low-pass, high-pass, band-pass and notch modes. Two integration steps per audio frame; fixed-point coefficients, bounded states, no runtime floating-point or division by variable. The resonance range is deliberately conservative (not self-oscillating). Drive is saturating pre-filter gain up to 4x. Cutoff is a normalized coefficient, not a calibrated Hz scale; listening/response calibration remains necessary. A one-shot source stops as before; separate filter-tail rendering is not yet implemented.
+
+Four-column page: K1 TYPE (selector), K2 CUTOFF, K3 RESONANCE, K4 DRIVE. Three new matrix destinations CUTOFF, RESONANCE and DRIVE are global to this filter (osc field ignored), with signed depth from LFO, oscillator or envelope. OFF bypasses the filter exactly and rejects filter modulation routes until enabled.
+
+All of this DSP is baked by either FREEZE renderer. Frozen playback takes the existing one-PCM fast path and retains the separate inexpensive live one-pole low-pass plus amplitude attack/release and level. Live cutoff can change without invalidating the frozen waveform. Baked filter settings require regeneration. At transposed pitches, baked filter movement and spectral response transpose with the waveform; the live filter remains independent.
+
+Native tests check DC rejection/pass, high-frequency discrimination, resonance impulse response, extreme modulation with sanitizers, exact root frozen/live waveform equality, and live cutoff independence. FM1 compile-only demo exercises all four filter modes. Dedicated page navigation, cutoff calibration, persistent storage and hardware polyphony remain outstanding.

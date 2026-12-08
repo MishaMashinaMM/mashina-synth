@@ -14,7 +14,8 @@ typedef struct {
 } ms_osc_recipe;
 enum { MS_LFOS=4, MS_ENVS=4, MS_ROUTES=16, MS_ENV_MAX_FRAMES=441000 };
 enum { MS_TRI, MS_SAW, MS_SQUARE };
-enum { MS_MOD_GAIN, MS_MOD_RATE, MS_MOD_FOLD, MS_MOD_SCAN, MS_MOD_PHASE };
+enum { MS_MOD_GAIN, MS_MOD_RATE, MS_MOD_FOLD, MS_MOD_SCAN, MS_MOD_PHASE,
+       MS_MOD_CUTOFF, MS_MOD_RESONANCE, MS_MOD_DRIVE };
 /* Sources 0..3 LFO, 4..7 previous-frame OSC, 8..11 timed envelopes. */
 enum { MS_SOURCE_OSC=MS_LFOS, MS_SOURCE_ENV=MS_LFOS+MS_PCM_OSCS, MS_SOURCES=MS_SOURCE_ENV+MS_ENVS };
 enum { MS_MODE_PCM, MS_MODE_TABLE, MS_MODE_GRAIN };
@@ -40,6 +41,11 @@ typedef struct { uint32_t increment; uint8_t shape; } ms_lfo;
  * Separate live amplitude envelope still controls note release. */
 typedef struct { uint32_t attack,hold,decay; uint16_t end; } ms_mod_env;
 typedef struct { uint32_t attack_step,decay_step; } ms_env_plan;
+enum { MS_FILTER_OFF, MS_FILTER_LP, MS_FILTER_HP, MS_FILTER_BP, MS_FILTER_NOTCH };
+/* One post-oscillator resonant filter in the baked synthesis graph.
+ * Q15 cutoff, resonance, drive; OFF is exact bypass. */
+typedef struct { uint16_t cutoff,resonance,drive; uint8_t mode; } ms_synth_filter;
+typedef struct { int32_t low,band; } ms_filter_state;
 typedef struct { uint8_t source, target, osc; int16_t amount; } ms_route;
 typedef struct {
     ms_osc_recipe osc[MS_PCM_OSCS];
@@ -50,8 +56,9 @@ typedef struct {
     ms_wave wave[MS_PCM_OSCS];
     ms_grain grain[MS_PCM_OSCS];
     ms_mod_env env[MS_ENVS];
+    ms_synth_filter filter;
 } ms_recipe;
-typedef struct { uint32_t phase[MS_LFOS], age; int16_t prev[MS_PCM_OSCS]; } ms_mod_state;
+typedef struct { uint32_t phase[MS_LFOS], age; int16_t prev[MS_PCM_OSCS]; ms_filter_state filter; } ms_mod_state;
 typedef struct {
     const ms_bank *bank;
     uint64_t generation;
@@ -78,6 +85,7 @@ typedef struct {
 typedef struct { uint16_t level, cutoff, attack, release; } ms_live;
 int ms_plan_compile(ms_plan *, const ms_bank *, const ms_recipe *);
 int ms_plan_current(const ms_plan *);
+int32_t ms_filter_tick(ms_filter_state *,unsigned mode,int32_t sample,int32_t cutoff,int32_t resonance,int32_t drive);
 int32_t ms_mod_env_value(const ms_plan *,unsigned env,uint32_t frame);
 int ms_cache_matches(const ms_cache *, const ms_plan *);
 /* Root dry render, equal source lengths/loop geometry and unity rates only.

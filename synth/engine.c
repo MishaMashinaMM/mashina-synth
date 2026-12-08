@@ -9,10 +9,14 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
     if (!p) return 0;
     *p = (ms_plan){0};
     if (!b || !r || r->interaction > MS_RING || r->routes>MS_ROUTES || r->fold>32768) return 0;
+    if(r->filter.mode>MS_FILTER_NOTCH||r->filter.cutoff>32768||
+       r->filter.resonance>32768||r->filter.drive>32768) return 0;
     for(unsigned i=0;i<r->routes;++i) {
         const ms_route *m=&r->route[i];
-        if(m->source>=MS_SOURCES || m->target>MS_MOD_PHASE ||
-           (m->target!=MS_MOD_FOLD && (m->osc>=MS_PCM_OSCS || !r->osc[m->osc].enabled))) return 0;
+        if(m->source>=MS_SOURCES || m->target>MS_MOD_DRIVE ||
+           ((m->target==MS_MOD_GAIN||m->target==MS_MOD_RATE||m->target==MS_MOD_SCAN||m->target==MS_MOD_PHASE) &&
+            (m->osc>=MS_PCM_OSCS || !r->osc[m->osc].enabled))) return 0;
+        if(m->target>=MS_MOD_CUTOFF && r->filter.mode==MS_FILTER_OFF) return 0;
         if(m->target==MS_MOD_PHASE && r->wave[m->osc].mode!=MS_MODE_TABLE) return 0;
         if(m->target==MS_MOD_SCAN && r->wave[m->osc].mode==MS_MODE_PCM) return 0;
         if(m->source<MS_LFOS) {
@@ -71,6 +75,8 @@ int ms_plan_current(const ms_plan *p)
 static int same_recipe(const ms_recipe *a, const ms_recipe *b)
 {
     if (a->interaction!=b->interaction || a->routes!=b->routes || a->fold!=b->fold) return 0;
+    if(a->filter.mode!=b->filter.mode||a->filter.cutoff!=b->filter.cutoff||
+       a->filter.resonance!=b->filter.resonance||a->filter.drive!=b->filter.drive) return 0;
     for(unsigned i=0;i<MS_LFOS;++i)
         if(a->lfo[i].increment!=b->lfo[i].increment || a->lfo[i].shape!=b->lfo[i].shape) return 0;
     for(unsigned i=0;i<MS_ENVS;++i) {
@@ -117,7 +123,7 @@ int ms_freeze_root(ms_cache *c,const ms_plan *p,int16_t *dst,size_t cap)
 {
     if (!c) return 0;
     *c=(ms_cache){0};
-    if (!dst || !ms_plan_current(p) || p->recipe.routes || p->recipe.fold || p->wave_mask || p->grain_mask) return 0;
+    if (!dst || !ms_plan_current(p) || p->recipe.routes || p->recipe.fold || p->wave_mask || p->grain_mask || p->recipe.filter.mode!=MS_FILTER_OFF) return 0;
     const ms_pcm_sample *s[MS_PCM_OSCS];
     uint16_t g[MS_PCM_OSCS];
     for (unsigned i=0;i<p->count;++i) {
@@ -292,6 +298,33 @@ int32_t ms_mod_env_value(const ms_plan *p,unsigned k,uint32_t t)
     if(t<e->decay) return 32768-(int32_t)((t*p->envelope[k].decay_step)>>16);
     return e->end;
 }
+/* Two half-rate integration steps per output frame, state-variable
+ * topology. Coefficient f in [16,24576]/32768, damping in
+ * [16384,49152]/32768. The conservative linear stability condition
+ * f*f + 2*f*d < 4 holds across this rectangle. Bounded integrator
+ * saturation additionally limits driven or audio-rate-modulated states.
+ * Each signed multiply stays below INT32_MAX. */
+int32_t ms_filter_tick(ms_filter_state *s,unsigned mode,int32_t x,int32_t cutoff,int32_t resonance,int32_t drive)
+{
+    x=ms_clamp(x,-32768,32767);
+    if(mode==MS_FILTER_OFF||mode>MS_FILTER_NOTCH||!s) return x;
+    cutoff=ms_clamp(cutoff,0,32768);
+    resonance=ms_clamp(resonance,0,32768);
+    drive=ms_clamp(drive,0,32768);
+    int32_t f=16+mul(24560,cutoff),d=49152-resonance;
+    if(drive) x=ms_clamp(x+mul(x,drive)*3,-32768,32767);
+    int32_t low=ms_clamp(s->low,-32768,32767),band=ms_clamp(s->band,-32768,32767),high=0;
+    for(unsigned i=0;i<2;++i) {
+        low=ms_clamp(low+mul(f,band),-32768,32767);
+        high=ms_clamp(x-low-mul(d,band),-32768,32767);
+        band=ms_clamp(band+mul(f,high),-32768,32767);
+    }
+    s->low=low;s->band=band;
+    if(mode==MS_FILTER_LP) return low;
+    if(mode==MS_FILTER_HP) return high;
+    if(mode==MS_FILTER_BP) return band;
+    return ms_clamp(low+high,-32768,32767);
+}
 int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
                     const uint16_t *gain,unsigned count,unsigned interaction,unsigned *sounding)
 {
@@ -303,9 +336,11 @@ int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
     int32_t x[MS_PCM_OSCS]={0};
     int32_t g[MS_PCM_OSCS]={0},rate[MS_PCM_OSCS]={0},fold=0;
     int32_t scan[MS_PCM_OSCS]={0},pm[MS_PCM_OSCS]={0};
+    int32_t cutoff=0,resonance=0,drive=0;
     if(p) {
         const ms_recipe *r=&p->recipe;
         fold=r->fold;
+        cutoff=r->filter.cutoff;resonance=r->filter.resonance;drive=r->filter.drive;
         if(p->lfo_mask || p->audio_mask || p->env_mask) {
             int32_t lfo[MS_LFOS]={0}, env[MS_ENVS]={0};
             for(unsigned i=0;i<MS_LFOS;++i) if(p->lfo_mask&(1u<<i)) {
@@ -325,7 +360,10 @@ int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
                 else if(m->target==MS_MOD_GAIN) g[m->osc]+=d;
                 else if(m->target==MS_MOD_RATE) rate[m->osc]+=d;
                 else if(m->target==MS_MOD_SCAN) scan[m->osc]+=d;
-                else pm[m->osc]+=d;
+                else if(m->target==MS_MOD_PHASE) pm[m->osc]+=d;
+                else if(m->target==MS_MOD_CUTOFF) cutoff+=d;
+                else if(m->target==MS_MOD_RESONANCE) resonance+=d;
+                else if(m->target==MS_MOD_DRIVE) drive+=d;
             }
         }
     }
@@ -350,7 +388,10 @@ int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
         if(p && (p->audio_mask&(1u<<index))) st->prev[index]=(int16_t)raw;
         v->step_q16=step;
     }
-    return ms_fold_sample(ms_clamp(combine(x,count,interaction),-32768,32767),ms_clamp(fold,0,32768));
+    int32_t y=ms_fold_sample(ms_clamp(combine(x,count,interaction),-32768,32767),ms_clamp(fold,0,32768));
+    if(p&&p->recipe.filter.mode!=MS_FILTER_OFF)
+        y=ms_filter_tick(&st->filter,p->recipe.filter.mode,y,cutoff,resonance,drive);
+    return y;
 }
 void ms_voice_release(ms_voice *v) { if (v) v->released=1; }
 int32_t ms_voice_next(ms_voice *v,const ms_live *l)
