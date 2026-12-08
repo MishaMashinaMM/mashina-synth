@@ -20,6 +20,15 @@ int main(int argc,char **argv)
     int16_t pcm[4]={0};
     assert(ms_bank_inspect(&info,blob,sizeof blob));
     assert(info.frames==4 && info.slot[0].frames==2 && info.slot[7].offset==148);
+    ms_source_usage usage;
+    assert(ms_bank_usage(&usage,&info,200)&&usage.samples==2&&usage.used==152&&usage.free_bytes==48);
+    assert(!ms_bank_usage(&usage,&info,151)&&usage.used==152);
+    /* One source, no quota for empty slots: use the entire test pool. */
+    uint8_t single[152]; memcpy(single,blob,sizeof single);
+    memset(single+16+7*16,0,16); u32(single+20,4); seal(single,sizeof single);
+    ms_bank_info one;
+    assert(ms_bank_inspect(&one,single,sizeof single));
+    assert(ms_bank_usage(&usage,&one,152)&&usage.samples==1&&!usage.free_bytes);
     assert(!ms_bank_decode(&b,pcm,3,blob,sizeof blob,1));
     assert(ms_bank_decode(&b,pcm,4,blob,sizeof blob,1));
     assert(ms_pcm_at(&b.slot[0],0)==-32768 && ms_pcm_at(&b.slot[0],1)==32767);

@@ -33,6 +33,24 @@ int main(void)
     assert(ms_space_release(&s,0)); assert(ms_space_release(&s,1)); assert(ms_space_release(&s,2));
     assert(ms_space_reserve(&s,3,24*4096,&e)&&e.count==24);
     assert(!ms_space_init(&s,UINT32_MAX,4096));
+    assert(ms_space_init(&s,UINT32_MAX,1));
+    assert(ms_space_plan(&s,0,UINT32_MAX,&i)==MS_SPACE_OK&&i.place.count==UINT32_MAX);
+    /* Deterministic stress: repeated varying-length replacements, ensure
+     * rejection is nonmutating and every accepted allocation is disjoint. */
+    assert(ms_space_init(&s,24,4096));
+    uint32_t rnd=17;
+    for(unsigned j=0;j<2000;++j) {
+        rnd=rnd*1664525u+1013904223u;
+        unsigned track=(rnd>>16)%4; uint32_t bytes=((rnd>>8)%100000u)+1u;
+        ms_space prior=s;
+        unsigned rc=ms_space_plan(&s,track,bytes,&i);
+        assert(!memcmp(&s,&prior,sizeof s));
+        if(rc==MS_SPACE_OK) {
+            assert(ms_space_release(&s,track)&&ms_space_reserve(&s,track,bytes,&e));
+            assert(e.count==i.required&&e.first==i.place.first);
+        } else assert(rc==MS_SPACE_FULL||rc==MS_SPACE_FRAGMENTED);
+        assert(ms_space_valid(&s));
+    }
     puts("Dynamic sector pool: unequal extents, exact capacity, reclaim preflight, fragmentation, nonoverlap compaction proposal and full-pool single sample passed");
     return 0;
 }

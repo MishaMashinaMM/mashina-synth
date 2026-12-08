@@ -61,7 +61,7 @@ unsigned ms_space_plan(const ms_space *s,unsigned t,uint32_t bytes,ms_space_info
         uint32_t gap=next-end;
         if(gap>out->largest) out->largest=gap;
         /* Best fit: retain larger holes for future long samples. */
-        if(gap>=out->required&&gap<best) {
+        if(gap>=out->required&&(!out->place.count||gap<best)) {
             best=gap; out->place=(ms_extent){end,out->required};
         }
         if(i<n) end=v[i].first+v[i].count;
