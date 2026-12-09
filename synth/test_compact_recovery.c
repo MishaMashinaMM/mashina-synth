@@ -90,6 +90,9 @@ int main(void)
     memcpy(flash,baseline,F);op=cut=0;deny=1;
     assert(!ms_compact_prepare(&io,e,7,19)&&!op);deny=0;
     assert(!ms_compact_prepare(&io,e,7,20)&&!op);
+    memset(flash+free_off,255,free_bytes);op=0;
+    assert(ms_compact_prepare(&io,e,7,19)&&!op);
+    neighbors();
     printf("Compact C allocator and NOR recovery: %u mutation cuts, %u repeated recovery cuts passed\n",cases,rcases);
     return 0;
 }
