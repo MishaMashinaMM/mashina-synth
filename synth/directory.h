@@ -28,4 +28,9 @@ int ms_directory_load(const ms_dir_io *,ms_directory *,uint32_t *seq);
  * empty/new directory when neither copy is valid. Old data is not erased.
  * All writes must be serialized with audio and other flash operations. */
 int ms_directory_commit(const ms_dir_io *,const ms_directory *,unsigned initialize,uint32_t *seq);
+/* MSD5: first/count expressed in 16-byte allocation units.
+ * Separate entry points deliberately reject MSD4 records. */
+int ms_directory_valid_compact(const ms_directory *);
+int ms_directory_load_compact(const ms_dir_io *,ms_directory *,uint32_t *);
+int ms_directory_commit_compact(const ms_dir_io *,const ms_directory *,unsigned initialize,uint32_t *);
 #endif
