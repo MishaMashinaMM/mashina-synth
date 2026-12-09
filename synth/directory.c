@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "directory.h"
-enum { MD_HEADER=32, MD_RECORD=24, MD_BODY=MS_SAMPLE_SLOTS*MD_RECORD };
-#define MD_MAGIC UINT32_C(0x3144534d) /* MSD1 */
+enum { MD_HEADER=32, MD_RECORD=24+MS_SAMPLE_NAME, MD_BODY=MS_SAMPLE_SLOTS*MD_RECORD };
+#define MD_MAGIC UINT32_C(0x3244534d) /* MSD2: names */
 _Static_assert(MD_HEADER+MD_BODY<=MS_FLASH_SECTOR,"directory sector overflow");
 static uint32_t md_get(const uint8_t *p)
 { return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24; }
@@ -43,7 +43,7 @@ int ms_directory_valid(const ms_directory *d)
 {
     ms_space s;
     if(!d||!ms_space_init(&s,MS_WAVE_SECTORS,MS_FLASH_SECTOR))return 0;
-    for(unsigned k=0;k<MS_SAMPLE_SLOTS;++k)if(!md_add(&s,k,&d->slot[k]))return 0;
+    for(unsigned k=0;k<MS_SAMPLE_SLOTS;++k)if(!md_add(&s,k,&d->slot[k])||!ms_name_valid(d->name[k])||(!d->slot[k].count&&d->name[k][0]))return 0;
     return 1;
 }
 /* Validate geometry and checksum without retaining two copies in RAM. */
@@ -62,7 +62,9 @@ static int md_scan(const ms_dir_io *io,uint32_t base,uint32_t *seq,ms_directory 
         if(!io->read(io->ctx,base+MD_HEADER+k*MD_RECORD,b,sizeof b))return -1;
         crc=md_crc(crc,b,sizeof b);
         if(!md_decode(&e,b)||!md_add(&space,k,&e))return 0;
-        if(out)out->slot[k]=e;
+        const char *name=(const char *)(b+24);
+        if(!ms_name_valid(name)||(!e.count&&name[0]))return 0;
+        if(out){out->slot[k]=e;ms_name_copy(out->name[k],name);}
     }
     if(~crc!=md_get(h+20))return 0;
     *seq=md_get(h+4);return 1;
@@ -100,7 +102,7 @@ int ms_directory_commit(const ms_dir_io *io,const ms_directory *d,unsigned initi
     if(!io->erase(io->ctx,dest))return 0;
     for(unsigned k=0;k<MS_SAMPLE_SLOTS;++k) {
         uint32_t off=dest+MD_HEADER+k*MD_RECORD;
-        md_encode(b,&d->slot[k]);crc=md_crc(crc,b,sizeof b);
+        md_encode(b,&d->slot[k]);for(unsigned j=0;j<MS_SAMPLE_NAME;++j)b[24+j]=(uint8_t)d->name[k][j];crc=md_crc(crc,b,sizeof b);
         /* Records can straddle NOR page boundaries; physical callback
          * must split writes accordingly (the established driver does). */
         if(!io->program(io->ctx,off,b,sizeof b)||!io->read(io->ctx,off,verify,sizeof verify))return 0;

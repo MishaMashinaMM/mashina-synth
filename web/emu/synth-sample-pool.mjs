@@ -72,8 +72,8 @@ export function createSynthPool(root){
   function render(){
     const used=slots.reduce((n,s)=>n+s[4],0);q("progress").value=used;
     cap.textContent=port?`${used*4} / 268 KiB allocated · ${(67-used)*4} KiB free · ${slots.filter(s=>s[0]).length}/64 populated`:"Switch on to inspect the pool.";
-    slots.forEach((s,k)=>{buttons[k].textContent=label(k)+(s[0]?` · ${Math.round(s[0]/s[1]*1000)} ms · ${s[1]} Hz`:" · EMPTY");buttons[k].classList.toggle("selected",k===selected);buttons[k].disabled=!port||busy;});
-    const s=slots[selected];detail.textContent=s[0]?`${label(selected)} · ${s[0]} frames · ${s[1]} Hz · ${s[4]*4} KiB · ${s[3]?("loop "+s[2]+"–"+s[3]+" (end exclusive)"):"one-shot"}${s[5]?" · IN USE":""}`:`${label(selected)} · EMPTY`;
+    slots.forEach((s,k)=>{buttons[k].textContent=label(k)+(s[0]?` · ${s[6]||"SAMPLE"} · ${Math.round(s[0]/s[1]*1000)} ms · ${s[1]} Hz`:" · EMPTY");buttons[k].classList.toggle("selected",k===selected);buttons[k].disabled=!port||busy;});
+    const s=slots[selected];detail.textContent=s[0]?`${label(selected)} · ${s[6]||"SAMPLE"} · ${s[0]} frames · ${s[1]} Hz · ${s[4]*4} KiB · ${s[3]?("loop "+s[2]+"–"+s[3]+" (end exclusive)"):"one-shot"}${s[5]?" · IN USE":""}`:`${label(selected)} · EMPTY`;
     root.querySelectorAll("[data-a]").forEach(b=>{let a=b.dataset.a;b.disabled=!port||busy||((a==="audition"||a==="delete")&&!s[0])||(a==="export"&&!used);});
   }
   function request(action,extra={}){
@@ -88,11 +88,11 @@ export function createSynthPool(root){
   });
   q(".sp-wav").addEventListener("change",async e=>{
     const f=e.target.files[0];e.target.value="";if(!f)return;
-    try{const sample=await prepareWav(f,q(".sp-rate").value);if(busy)throw Error("Another operation is active");if(slots[selectionAtPicker][0]&&!confirm("Replace "+label(selectionAtPicker)+"?"))return;request("import",{slot:selectionAtPicker,...sample});}
+    try{const sample=await prepareWav(f,q(".sp-rate").value);if(busy)throw Error("Another operation is active");if(slots[selectionAtPicker][0]&&!confirm("Replace "+label(selectionAtPicker)+"?"))return;request("import",{slot:selectionAtPicker,name:f.name.replace(/\.wav$/i,""),...sample});}
     catch(err){status.textContent=err.message;}
   });
   q(".sp-bank").addEventListener("change",async e=>{
-    const f=e.target.files[0];e.target.value="";if(!f||!confirm("Merge this MSU2 bank into the sample pool? Listed slots may be replaced."))return;
+    const f=e.target.files[0];e.target.value="";if(!f||!confirm("Merge this sample bank into the sample pool? Listed slots may be replaced."))return;
     try{const bytes=new Uint8Array(await f.arrayBuffer());if(busy)throw Error("Another operation is active");request("bank",{bytes});}catch(err){status.textContent=err.message;}
   });
   render();

@@ -2,6 +2,8 @@
 #ifndef MASHINA_SYNTH_BANK_H
 #define MASHINA_SYNTH_BANK_H
 #include "engine.h"
+#include "sample_name.h"
+static inline unsigned ms_universal_stride(const uint8_t *p){return p[3]=='3'?32u:16u;}
 enum { MS_BANK_HEADER=144, MS_FROZEN_HEADER=80 };
 typedef struct {
     uint32_t offset,frames,loop_start,loop_end;

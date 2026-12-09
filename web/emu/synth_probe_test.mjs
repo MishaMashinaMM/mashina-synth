@@ -174,7 +174,7 @@ assert.equal(ex.web_synth_import(63,2049,22050,0,0),1);
 const bankLen=ex.web_synth_export();
 assert.ok(bankLen>0);
 const bank=buf.slice(0,bankLen);
-assert.equal(String.fromCharCode(...bank.subarray(0,4)),"MSU2");
+assert.equal(String.fromCharCode(...bank.subarray(0,4)),"MSU3");
 const saved=new Uint8Array(ex.memory.buffer,ex.web_nor(),ex.web_nor_size()).slice();
 const fresh=(await WebAssembly.instantiate(fs.readFileSync("build/emu/felucca.wasm"),{})).instance.exports;
 fresh._initialize();fresh.web_nor_erase();

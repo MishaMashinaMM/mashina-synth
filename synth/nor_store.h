@@ -15,6 +15,7 @@ typedef struct {
 typedef struct {
     ms_nor_io hal;
     ms_directory directory;
+    ms_catalog *catalog;
     uint32_t sequence;
     ms_extent pending;
     uint32_t written;

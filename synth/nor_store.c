@@ -26,7 +26,7 @@ static int ns_fail(ms_nor_store *s)
 int ms_nor_mount(ms_nor_store *s,ms_catalog *c,uint64_t gen,unsigned auth)
 {
     if(!s||!c||!s->hal.map||!gen)return 0;
-    s->mounted=s->writable=0;s->slot=MS_NONE;
+    s->mounted=s->writable=0;s->slot=MS_NONE;s->catalog=c;
     if(!ms_catalog_init(c,MS_WAVE_SECTORS,MS_FLASH_SECTOR,gen))return 0;
     ms_dir_io io=ns_dir_io(s);
     if(ms_directory_load(&io,&s->directory,&s->sequence)!=1)return ns_fail(s);
@@ -36,6 +36,7 @@ int ms_nor_mount(ms_nor_store *s,ms_catalog *c,uint64_t gen,unsigned auth)
         if(!ns_extent(e,&off,&n))goto fail;
         const void *data=s->hal.map(s->hal.ctx,off,a->frames*2u);
         ms_pcm_sample pcm={data,a->frames,a->loop_start,a->loop_end};
+        ms_name_copy(c->name[k],s->directory.name[k]);
         if(!ms_pcm_valid(&pcm)||ms_bank_crc32(data,(size_t)a->frames*2u)!=a->crc||
            !ms_catalog_publish(c,k,e,&pcm,a->rate))goto fail;
     }
@@ -68,7 +69,7 @@ static int ns_invalidate(void *x,unsigned k)
     ms_nor_store *s=x;if(!ns_ready(s)||k>=MS_SAMPLE_SLOTS)return 0;
     /* Empty is already durable; skip flash wear. */
     if(s->directory.slot[k].count) {
-        s->directory.slot[k]=(ms_dir_entry){0};
+        s->directory.slot[k]=(ms_dir_entry){0};ms_name_copy(s->directory.name[k],0);
         ms_dir_io io=ns_dir_io(s);
         if(!ms_directory_commit(&io,&s->directory,0,&s->sequence))return ns_fail(s);
     }
@@ -127,8 +128,11 @@ static int ns_commit(void *x,unsigned k,ms_extent e,const ms_render_record *r)
     if(!ms_pcm_valid(&a)||ms_bank_crc32(p,(size_t)r->frames*2u)!=r->crc)return 0;
     s->directory.slot[k]=(ms_dir_entry){(uint16_t)e.first,(uint16_t)e.count,(uint16_t)ms_rate_hz(r->sample_rate),
         r->frames,r->loop_start,r->loop_end,r->crc};
+    if(s->catalog&&s->catalog->next_name[0])ms_name_copy(s->directory.name[k],s->catalog->next_name);
+    else ms_name_default(s->directory.name[k],k);
     ms_dir_io io=ns_dir_io(s);
     if(!ms_directory_commit(&io,&s->directory,0,&s->sequence))return ns_fail(s);
+    if(s->catalog)ms_name_copy(s->catalog->name[k],s->directory.name[k]);
     s->slot=MS_NONE;s->pending=(ms_extent){0};s->written=0;return 1;
 }
 ms_catalog_io ms_nor_catalog_io(ms_nor_store *s)

@@ -3,13 +3,14 @@
 #define MS_DIRECTORY_H
 #include "flash_layout.h"
 #include "space.h"
+#include "sample_name.h"
 /* Stable on-flash encoding, not native struct bytes. A directory contains
  * only committed samples. Wave bytes are verified separately before mapping. */
 typedef struct {
     uint16_t first,count,rate;
     uint32_t frames,loop_start,loop_end,crc;
 } ms_dir_entry;
-typedef struct { ms_dir_entry slot[MS_SAMPLE_SLOTS]; } ms_directory;
+typedef struct { ms_dir_entry slot[MS_SAMPLE_SLOTS]; char name[MS_SAMPLE_SLOTS][MS_SAMPLE_NAME]; } ms_directory;
 typedef struct {
     void *ctx;
     /* 1 = success. read/program are bounded to directory sectors;

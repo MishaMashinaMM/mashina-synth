@@ -22,10 +22,11 @@ int main(void)
     assert(!ms_directory_commit(&io,&d,0,&seq)&&!m.calls);
     d.slot[0]=(ms_dir_entry){0,2,16000,3000,100,2900,123};
     d.slot[63]=(ms_dir_entry){66,1,8000,100,0,0,456};
+    ms_name_copy(d.name[0],"NAMED WAVE");
     assert(ms_directory_valid(&d)&&ms_directory_commit(&io,&d,1,&seq)&&seq==1);
     assert(ms_directory_load(&io,&got,&seq)==1&&got.slot[63].rate==8000&&got.slot[0].frames==3000);
-    initial=m;
-    d.slot[0]=(ms_dir_entry){0};
+    assert(!strcmp(got.name[0],"NAMED WAVE"));initial=m;
+    d.slot[0]=(ms_dir_entry){0};ms_name_copy(d.name[0],0);
     /* Exhaustively interrupt each erase/program, including a torn header. */
     for(unsigned fail=1;fail<=66;++fail) {
         m=initial;m.calls=0;m.fail=fail;
