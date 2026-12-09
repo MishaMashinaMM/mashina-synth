@@ -5,6 +5,8 @@ unsigned ms_control_rate_centi_hz(unsigned k)
 {return k<=100?(unsigned)(((uint64_t)ms_ui_rates[k]*4410000u+UINT64_C(2147483648))>>32):0;}
 static const char *const ms_ui_shapes[]={"TRI","SAW","SQUARE"};
 static const char *const ms_ui_types[]={"PCM","TABLE","GRAIN"};
+/* Shared traversal and gauge ordering, not the serialized source IDs. */
+static const uint8_t ms_ui_source_order[]={MS_ROUTE_OFF,0,1,2,3,8,9,10,11,4,5,6,7};
 static const char *const ms_ui_src[]={"LFO 1","LFO 2","LFO 3","LFO 4","OSC 1","OSC 2","OSC 3","OSC 4","ENV 1","ENV 2","ENV 3","ENV 4"};
 static const char *const ms_ui_dst[]={"LEVEL","PITCH","FOLD","SCAN","PHASE","CUTOFF","RES","DRIVE","AMOUNT","LEVEL"};
 static const char *const ms_ui_units[]={"OSC 1","OSC 2","OSC 3","OSC 4"};
@@ -83,6 +85,52 @@ int ms_control_get(const ms_pool *p,unsigned t,unsigned s,unsigned page,unsigned
     }
     return 1;
 }
+/* A selector's position is its rank among reachable choices. Keep this
+ * entirely separate from the displayed value and stored enum/sample ID. */
+static int32_t ms_ui_rank(const uint8_t *choices,unsigned count,unsigned value)
+{
+    if(count<2)return -1; /* fixed/unavailable: no misleading position bar */
+    for(unsigned i=0;i<count;++i)
+        if(choices[i]==value)return (int32_t)((i*1000u+(count-1)/2)/(count-1));
+    return -1; /* e.g. a saved reference which is no longer selectable */
+}
+int32_t ms_control_ratio(const ms_pool *p,unsigned t,unsigned s,unsigned page,unsigned route,unsigned k)
+{
+    ms_control_cell c;
+    if(!ms_control_get(p,t,s,page,route,k,&c)||!c.active)return -1;
+    if(c.kind==MS_BAR_BIPOLAR&&c.value==0)return 500;
+    const ms_part *a=&p->part[t];const ms_recipe *r=&a->recipe;
+    uint8_t choices[MS_SAMPLE_SLOTS+1];unsigned count=0,value=0;
+    if(s==MS_UI_SEL&&(!page||k==1)) {
+        /* OFF is a choice for PATCH oscillators, never for DIRECT. */
+        if(!page)choices[count++]=MS_NONE;
+        for(unsigned i=0;i<MS_SAMPLE_SLOTS;++i)
+            if(ms_ui_slot(p->bank,i))choices[count++]=(uint8_t)i;
+        value=!page?(r->osc[k].enabled?r->osc[k].slot:MS_NONE):a->direct_choice;
+        return ms_ui_rank(choices,count,value);
+    }
+    if(s==MS_UI_LFO&&page==2&&k<3) {
+        ms_route m=ms_ui_route(r,route);
+        if(!k) {
+            for(unsigned i=0;i<sizeof ms_ui_source_order;++i) {
+                unsigned v=ms_ui_source_order[i];
+                if(v==MS_ROUTE_OFF||ms_ui_source_ok(r,v))choices[count++]=(uint8_t)v;
+            }
+            value=m.source;
+        } else if(k==1) {
+            for(unsigned i=0;i<=MS_MOD_PAIR_LEVEL;++i)
+                if(ms_ui_first_unit(r,i)!=MS_NONE)choices[count++]=(uint8_t)i;
+            value=m.target;
+        } else {
+            for(unsigned i=0;i<ms_ui_units_count(r,m.target);++i)
+                if(ms_ui_unit_ok(r,m.target,i))choices[count++]=(uint8_t)i;
+            value=m.osc;
+        }
+        return ms_ui_rank(choices,count,value);
+    }
+    if(c.max<=c.min)return -1;
+    return ms_ui_limit((c.value-c.min)*1000/(c.max-c.min),0,1000);
+}
 int ms_control_turn(ms_pool *p,unsigned t,unsigned s,unsigned page,unsigned route,unsigned k,int32_t delta)
 {
     ms_control_cell c;if(!delta||!ms_control_get(p,t,s,page,route,k,&c)||!c.active)return 0;
@@ -113,7 +161,7 @@ int ms_control_turn(ms_pool *p,unsigned t,unsigned s,unsigned page,unsigned rout
         else {ms_route m=ms_ui_route(&r,route);
             if(!k) {
                 /* UI order OFF, LFO1..4, ENV1..4, OSC1..4. */
-                static const uint8_t order[]={MS_ROUTE_OFF,0,1,2,3,8,9,10,11,4,5,6,7};
+                const uint8_t *order=ms_ui_source_order;
                 int i=0;while(i<12&&order[i]!=m.source)++i;
                 int j=i+dir;while(j>=0&&j<=12&&order[j]!=MS_ROUTE_OFF&&!ms_ui_source_ok(&r,order[j]))j+=dir;
                 if(j<0||j>12)return 0;

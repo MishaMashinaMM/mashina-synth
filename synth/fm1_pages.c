@@ -40,8 +40,7 @@ static void ms_ui_draw_pages(unsigned section)
             else fmt_int(val,c.value);
             v=val;
         }
-        int32_t ratio=c.max>c.min?(c.value-c.min)*1000/(c.max-c.min):-1;
-        if(c.kind==MS_BAR_BIPOLAR&&c.value==0)ratio=500;
+        int32_t ratio=ms_control_ratio(&ms_fm1_pool,t,section,page,route,k);
         card_bip=c.kind==MS_BAR_BIPOLAR;
         draw_engine_grid_cell(k,c.label,v,c.unit,c.active?T_VALUE:T_DIM,ratio,k==ui.hot_col&&ui.hot_t,c.kind==MS_BAR_SELECTOR);
     }

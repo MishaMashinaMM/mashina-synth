@@ -29,6 +29,43 @@ int main(void)
     ms_pool_render_track(&p,0,out,44);assert(out[43]==6000);
     ms_pool_note_off(&p,0,60);ms_pool_render_track(&p,0,out,88);assert(!ms_pool_notes(&p));
     assert(ms_control_rate_centi_hz(0)==1&&ms_control_rate_centi_hz(100)==5000);
-    puts("SEL sparse sources, retained DIRECT/PATCH, 16 route positions, ENV/LFO control model and live ADSR passed");
+    ms_pool q;ms_pool_init(&q,24,48);ms_pool_bank(&q,&b);
+    assert(ms_control_ratio(&q,0,MS_UI_SEL,0,0,1)==0); /* OFF */
+    assert(ms_control_turn(&q,0,MS_UI_SEL,0,0,1,1));
+    assert(ms_control_ratio(&q,0,MS_UI_SEL,0,0,1)==500); /* S04 */
+    assert(ms_control_turn(&q,0,MS_UI_SEL,0,0,1,1));
+    assert(ms_control_ratio(&q,0,MS_UI_SEL,0,0,1)==1000); /* S64 */
+    assert(ms_control_turn(&q,0,MS_UI_SEL,0,0,3,1));
+    assert(ms_control_turn(&q,0,MS_UI_SEL,1,0,0,1));
+    assert(ms_control_ratio(&q,0,MS_UI_SEL,1,0,1)==0); /* first populated */
+    assert(ms_control_turn(&q,0,MS_UI_SEL,1,0,1,1));
+    assert(ms_control_ratio(&q,0,MS_UI_SEL,1,0,1)==1000);
+    assert(ms_control_turn(&q,0,MS_UI_SEL,1,0,0,-1));
+    /* SOURCE order is OFF, four LFOs, four ENVs, OSC2, OSC4. */
+    assert(ms_control_ratio(&q,0,MS_UI_LFO,2,0,0)==0);
+    for(unsigned i=1;i<=10;++i) {
+        assert(ms_control_turn(&q,0,MS_UI_LFO,2,0,0,1));
+        assert(ms_control_ratio(&q,0,MS_UI_LFO,2,0,0)==(int32_t)i*100);
+    }
+    assert(q.part[0].recipe.route[0].source==7);
+    assert(!ms_control_turn(&q,0,MS_UI_LFO,2,0,0,1));
+    /* Only LEVEL, PITCH and FOLD are reachable in this PCM patch. */
+    assert(q.part[0].recipe.route[0].target==MS_MOD_FOLD);
+    assert(ms_control_ratio(&q,0,MS_UI_LFO,2,0,1)==1000);
+    assert(ms_control_ratio(&q,0,MS_UI_LFO,2,0,2)==-1); /* PATCH fixed */
+    assert(ms_control_turn(&q,0,MS_UI_LFO,2,0,1,-1));
+    assert(ms_control_ratio(&q,0,MS_UI_LFO,2,0,1)==500);
+    assert(ms_control_ratio(&q,0,MS_UI_LFO,2,0,2)==0); /* OSC2 */
+    assert(ms_control_turn(&q,0,MS_UI_LFO,2,0,2,1));
+    assert(ms_control_ratio(&q,0,MS_UI_LFO,2,0,2)==1000); /* OSC4 */
+    assert(ms_control_turn(&q,0,MS_UI_LFO,2,0,1,-1));
+    assert(ms_control_ratio(&q,0,MS_UI_LFO,2,0,1)==0);
+    assert(ms_control_ratio(&q,0,MS_UI_LFO,2,0,3)==500);
+    assert(ms_control_ratio(&q,0,MS_UI_LFO,0,0,0)==0);
+    assert(ms_control_turn(&q,0,MS_UI_LFO,0,0,0,1));
+    assert(ms_control_ratio(&q,0,MS_UI_LFO,0,0,0)==500);
+    assert(ms_control_turn(&q,0,MS_UI_LFO,0,0,0,1));
+    assert(ms_control_ratio(&q,0,MS_UI_LFO,0,0,0)==1000);
+    puts("SEL sparse sources, retained DIRECT/PATCH, 16 route positions, ENV/LFO control model, live ADSR and full-span dynamic selector ranks passed");
     return 0;
 }

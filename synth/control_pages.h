@@ -10,5 +10,7 @@ unsigned ms_control_rate_centi_hz(unsigned position);
 unsigned ms_control_count(unsigned section);
 const char *ms_control_title(unsigned section,unsigned page);
 int ms_control_get(const ms_pool *,unsigned track,unsigned section,unsigned page,unsigned route,unsigned knob,ms_control_cell *);
+/* 0..1000 over reachable choices; -1 for a fixed/unavailable control. */
+int32_t ms_control_ratio(const ms_pool *,unsigned track,unsigned section,unsigned page,unsigned route,unsigned knob);
 int ms_control_turn(ms_pool *,unsigned track,unsigned section,unsigned page,unsigned route,unsigned knob,int32_t delta);
 #endif
