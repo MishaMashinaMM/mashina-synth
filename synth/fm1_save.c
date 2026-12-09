@@ -103,6 +103,7 @@ static void ms_save_cancel(void){ms_save_action=SA_NONE;ms_save_notice="";ms_sav
 static void ms_save_turn(unsigned k,int32_t delta)
 {
     if(!delta||k>=4)return;
+    if(ms_save_action>=SA_TRACK&&ms_save_src!=song.sel)ms_save_action=SA_NONE;
     ms_save_notice="";ms_save_src=song.sel;
     if(!ms_save_tools()) {
         if(!k){ms_save_slot=(uint8_t)clamp((int32_t)ms_save_slot+delta,0,3);ms_save_action=SA_NONE;}

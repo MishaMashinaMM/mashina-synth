@@ -165,7 +165,7 @@ replace(SRC/"ui_input.c","        if (home_macros()) {                          
         if (home_macros()) {                            /* (0.8.5) HOME's MACROS / ROUTES:""")
 # SAVE owns OCT confirmation and never invokes inherited project actions.
 replace(SRC/"ui_input.c","oct = oct_taps(pressed, ui.menu || ui.confirm || act_cols() || name_on() || layer_set_open());",
-        "oct = oct_taps(pressed, ms_save_on() || ui.menu || ui.confirm || act_cols() || name_on() || layer_set_open());")
+        "if(!ms_save_on()&&ms_save_action)ms_save_cancel();\n    oct = oct_taps(pressed, ms_save_on() || ui.menu || ui.confirm || act_cols() || name_on() || layer_set_open());")
 replace(SRC/"ui_input.c","if (act_cols() || layer_set_open() || gen_on())",
         "if (ms_save_on() || act_cols() || layer_set_open() || gen_on())")
 replace(SRC/"ui_input.c","if (gen_on() && (oct & 2u)) {",

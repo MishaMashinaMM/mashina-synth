@@ -85,11 +85,23 @@ turn(3,-1);
 turn(0,-1);tap(4);tap(5);assert.equal(ex.web_synth_glo_page(),6,"GLO remembers last page");
 console.log("GLO four-track mixer, zones, tuning, sends, EQ, performance, system, simulated Bluetooth and page memory passed");
 // SAVE page: action knob arms; no write until OCT+.
+// Leave meaningful project settings and a separate device preference to test persistence.
+turn(0,-2);assert.equal(ex.web_synth_glo_page(),4);turn(3,3);const eqSaved=gv(4,0,0);
+turn(0,-2);assert.equal(ex.web_synth_glo_page(),2);turn(4,5);const fineSaved=gv(2,0,1);
+turn(0,4);assert.equal(ex.web_synth_glo_page(),6);turn(4,1);
 tap(7);
 turn(6,1);assert.equal(ex.web_synth_save_state(),3);assert.equal(ex.web_synth_project_mask(),0);
 tap(13);assert.equal(ex.web_synth_project_mask(),1);assert.equal(ex.web_synth_active_project(),0);
 turn(0,1);const tools=screen();turn(6,1);assert.equal(ex.web_synth_save_state(),7);
 tap(13);assert.equal(ex.web_synth_osc_slot(1,0),0,"copy track retains source slot reference");
+assert.equal(gv(2,1,1),fineSaved,"copy track retains track tuning");
+turn(4,1);tap(13);assert.equal(ex.web_synth_osc_slot(0,0),255,"INIT PATCH resets oscillator");
+assert.equal(gv(2,0,1),fineSaved,"INIT PATCH preserves tuning");
+turn(5,1);tap(13);assert.equal(ex.web_synth_osc_slot(1,0),255,"INIT PROJECT resets copied track");
+assert.equal(ex.web_synth_project_mask(),1,"INIT PROJECT leaves saved slot");
+assert.equal(gv(4,0,0),0);assert.equal(gv(6,0,1),1,"INIT PROJECT preserves device preferences");
+turn(0,-1);turn(4,1);tap(13);assert.equal(gv(4,0,0),eqSaved);assert.equal(gv(2,0,1),fineSaved);
+turn(0,1);
 turn(3,1);tap(12);assert.equal(ex.web_synth_osc_slot(0,0),0,"cancel init");
 turn(3,1);tap(13);assert.equal(ex.web_synth_osc_slot(0,0),255);
 turn(0,-1);turn(4,1);tap(13);assert.equal(ex.web_synth_osc_slot(0,0),0);assert.equal(ex.web_synth_osc_slot(1,0),255);
@@ -119,6 +131,13 @@ const fresh=(await WebAssembly.instantiate(fs.readFileSync("build/emu/felucca.wa
 fresh._initialize();fresh.web_nor_erase();
 new Uint8Array(fresh.memory.buffer,fresh.web_nor(),fresh.web_nor_size()).set(saved);
 fresh.web_boot();assert.equal(fresh.web_synth_ready(),1);assert.equal(fresh.web_synth_slot(63,0),2049);
+assert.equal(fresh.web_synth_project_mask(),1);
+assert.equal(fresh.web_synth_active_project(),0);
+assert.equal(fresh.web_synth_osc_slot(0,0),0);
+assert.equal(fresh.web_synth_glo_value(4,0,0),eqSaved);
+assert.equal(fresh.web_synth_glo_value(2,0,1),fineSaved);
+assert.equal(fresh.web_synth_glo_value(6,0,1),1);
+console.log("MSP4 project and independent device preferences restored from NOR");
 assert.equal(fresh.web_synth_slot(63,4),2);
 assert.equal(fresh.web_synth_slot(16,0),0);
 assert.equal(fresh.web_synth_export(),bankLen);
