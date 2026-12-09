@@ -1,5 +1,19 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "nor_store.h"
+/* Opt-in host probe only. Device builds keep MSD4 until all HAL, UI,
+ * installer and native budget checks have passed. */
+#ifdef MS_ENABLE_COMPACT_POOL_PROBE
+#include "compact_recovery.h"
+#define NS_UNITS MS_COMPACT_UNITS
+#define NS_UNIT_BYTES MS_COMPACT_UNIT
+#define ns_directory_load ms_directory_load_compact
+#define ns_directory_commit ms_directory_commit_compact
+#else
+#define NS_UNITS MS_WAVE_SECTORS
+#define NS_UNIT_BYTES MS_FLASH_SECTOR
+#define ns_directory_load ms_directory_load
+#define ns_directory_commit ms_directory_commit
+#endif
 static int ns_dir_read(void *x,uint32_t off,void *p,unsigned n)
 {ms_nor_store *s=x;return ms_flash_dir_range(off,n)&&s->hal.read(s->hal.ctx,off,p,n);}
 static int ns_dir_erase(void *x,uint32_t off)
@@ -15,10 +29,37 @@ int ms_nor_init(ms_nor_store *s,const ms_nor_io *io)
 }
 static int ns_extent(ms_extent e,uint32_t *base,uint32_t *bytes)
 {
+#ifdef MS_ENABLE_COMPACT_POOL_PROBE
+    return ms_compact_extent(e,base,bytes);
+#else
     if(!e.count||e.first>=MS_WAVE_SECTORS||e.count>MS_WAVE_SECTORS-e.first)return 0;
     *base=ms_flash_wave_address(e.first);*bytes=e.count*MS_FLASH_SECTOR;
     return ms_flash_wave_range(*base,*bytes);
+#endif
 }
+#ifdef MS_ENABLE_COMPACT_POOL_PROBE
+static int ns_cr_read(void *x,uint32_t off,void *p,unsigned n)
+{ms_nor_store *s=x;return s->hal.read(s->hal.ctx,off,p,n);}
+static int ns_cr_erase(void *x,uint32_t off)
+{ms_nor_store *s=x;return s->hal.erase(s->hal.ctx,off);}
+static int ns_cr_program(void *x,uint32_t off,const void *p,unsigned n)
+{ms_nor_store *s=x;return s->hal.program(s->hal.ctx,off,p,n);}
+static int ns_cr_allow(void *x,uint32_t seq,unsigned slot,uint32_t off,uint32_t n)
+{
+    ms_nor_store *s=x;
+    if(seq!=s->sequence||slot>=MS_SAMPLE_SLOTS||s->directory.slot[slot].count||
+       !ms_compact_range(off,n))return 0;
+    for(unsigned i=0;i<MS_SAMPLE_SLOTS;++i){
+        const ms_dir_entry *a=&s->directory.slot[i];uint32_t base,bytes;
+        if(!a->count)continue;
+        if(!ns_extent((ms_extent){a->first,a->count},&base,&bytes)||
+           (off<base+bytes&&base<off+n))return 0;
+    }
+    return 1;
+}
+static ms_compact_io ns_cr_io(ms_nor_store *s)
+{return (ms_compact_io){s,ns_cr_read,ns_cr_erase,ns_cr_program,ns_cr_allow};}
+#endif
 static int ns_ready(const ms_nor_store *s)
 {return s&&s->mounted&&s->writable&&!s->fault;}
 static int ns_fail(ms_nor_store *s)
@@ -27,9 +68,15 @@ int ms_nor_mount(ms_nor_store *s,ms_catalog *c,uint64_t gen,unsigned auth)
 {
     if(!s||!c||!s->hal.map||!gen)return 0;
     s->mounted=s->writable=0;s->slot=MS_NONE;s->catalog=c;
-    if(!ms_catalog_init(c,MS_WAVE_SECTORS,MS_FLASH_SECTOR,gen))return 0;
+    if(!ms_catalog_init(c,NS_UNITS,NS_UNIT_BYTES,gen))return 0;
     ms_dir_io io=ns_dir_io(s);
-    if(ms_directory_load(&io,&s->directory,&s->sequence)!=1)return ns_fail(s);
+    if(ns_directory_load(&io,&s->directory,&s->sequence)!=1)return ns_fail(s);
+#ifdef MS_ENABLE_COMPACT_POOL_PROBE
+    ms_compact_io cr=ns_cr_io(s);
+    int recovery=ms_compact_recover(&cr,auth);
+    if(recovery!=MS_COMPACT_READY&&recovery!=MS_COMPACT_AMBIGUOUS)return ns_fail(s);
+    if(recovery==MS_COMPACT_AMBIGUOUS&&!auth)return ns_fail(s);
+#endif
     for(unsigned k=0;k<MS_SAMPLE_SLOTS;++k) {
         const ms_dir_entry *a=&s->directory.slot[k];if(!a->count)continue;
         ms_extent e={a->first,a->count};uint32_t off,n;
@@ -40,10 +87,15 @@ int ms_nor_mount(ms_nor_store *s,ms_catalog *c,uint64_t gen,unsigned auth)
         if(!ms_pcm_valid(&pcm)||ms_bank_crc32(data,ms_pcm_bytes(&pcm))!=a->crc||
            !ms_catalog_publish(c,k,e,&pcm,a->rate))goto fail;
     }
+#ifdef MS_ENABLE_COMPACT_POOL_PROBE
+    /* Only a successful CRC audit of every committed waveform makes
+     * clearing an ambiguous journal safe. No audio sees partial mappings. */
+    if(recovery==MS_COMPACT_AMBIGUOUS&&!ms_compact_clear_verified(&cr,auth))goto fail;
+#endif
     s->fault=0;s->mounted=1;s->writable=(uint8_t)!!auth;return 1;
 fail:
     /* No partial mapping survives a damaged payload. */
-    ms_catalog_init(c,MS_WAVE_SECTORS,MS_FLASH_SECTOR,gen);return ns_fail(s);
+    ms_catalog_init(c,NS_UNITS,NS_UNIT_BYTES,gen);return ns_fail(s);
 }
 int ms_nor_clean_install(ms_nor_store *s,unsigned confirmed)
 {
@@ -59,9 +111,13 @@ int ms_nor_clean_install(ms_nor_store *s,unsigned confirmed)
             for(unsigned j=0;j<sizeof page;++j)if(page[j]!=255)return 0;
         }
     }
+#ifdef MS_ENABLE_COMPACT_POOL_PROBE
+    ms_compact_io cr=ns_cr_io(s);
+    if(!ms_compact_clear_verified(&cr,1))return 0;
+#endif
     s->directory=(ms_directory){0};s->sequence=0;
     ms_dir_io io=ns_dir_io(s);
-    if(!ms_directory_commit(&io,&s->directory,1,&s->sequence))return 0;
+    if(!ns_directory_commit(&io,&s->directory,1,&s->sequence))return 0;
     s->fault=0;return 1; /* explicit mount required */
 }
 static int ns_invalidate(void *x,unsigned k)
@@ -71,7 +127,7 @@ static int ns_invalidate(void *x,unsigned k)
     if(s->directory.slot[k].count) {
         s->directory.slot[k]=(ms_dir_entry){0};ms_name_copy(s->directory.name[k],0);
         ms_dir_io io=ns_dir_io(s);
-        if(!ms_directory_commit(&io,&s->directory,0,&s->sequence))return ns_fail(s);
+        if(!ns_directory_commit(&io,&s->directory,0,&s->sequence))return ns_fail(s);
     }
     s->slot=(uint8_t)k;s->pending=(ms_extent){0};s->written=0;return 1;
 }
@@ -84,7 +140,12 @@ static int ns_erase(void *x,unsigned k,ms_extent e)
         const ms_dir_entry *a=&s->directory.slot[i];
         if(a->count&&e.first<a->first+a->count&&a->first<e.first+e.count)return 0;
     }
+#ifdef MS_ENABLE_COMPACT_POOL_PROBE
+    ms_compact_io cr=ns_cr_io(s);
+    if(!ms_compact_prepare(&cr,e,k,s->sequence))return ns_fail(s);
+#else
     for(uint32_t i=0;i<n;i+=MS_FLASH_SECTOR)if(!s->hal.erase(s->hal.ctx,off+i))return ns_fail(s);
+#endif
     s->pending=e;s->written=0;s->pcm8=s->catalog?s->catalog->next_pcm8:0;return 1;
 }
 static int ns_pending(ms_nor_store *s,unsigned k,ms_extent e,uint32_t *base,uint32_t *bytes)
@@ -133,7 +194,7 @@ static int ns_commit(void *x,unsigned k,ms_extent e,const ms_render_record *r)
     if(s->catalog&&s->catalog->next_name[0])ms_name_copy(s->directory.name[k],s->catalog->next_name);
     else ms_name_default(s->directory.name[k],k);
     ms_dir_io io=ns_dir_io(s);
-    if(!ms_directory_commit(&io,&s->directory,0,&s->sequence))return ns_fail(s);
+    if(!ns_directory_commit(&io,&s->directory,0,&s->sequence))return ns_fail(s);
     if(s->catalog)ms_name_copy(s->catalog->name[k],s->directory.name[k]);
     s->slot=MS_NONE;s->pending=(ms_extent){0};s->written=0;return 1;
 }
