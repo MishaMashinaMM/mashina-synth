@@ -718,11 +718,13 @@ static void synth_label_vertical(const char *label,int32_t x,int32_t top,int32_t
     }
 }
 static void draw_engine_grid_cell(uint32_t c,const char *label,const char *val,const char *unit,
-                                  uint16_t vc,int32_t ratio,int hot,int named)
+                                  uint16_t vc,int32_t ratio,int hot,int named,int explicit_selector)
 {
     if(c>=4u) return;
     unsigned kind=card_bip?MS_BAR_BIPOLAR:named?MS_BAR_SELECTOR:MS_BAR_UNIPOLAR;
-    if(str_eq(val,"ON")||str_eq(val,"OFF")) {
+    /* OFF is one position in multi-choice SYNTH selectors, not a binary
+     * toggle. Retain the old toggle rendering for inherited controls. */
+    if(!explicit_selector&&(str_eq(val,"ON")||str_eq(val,"OFF"))) {
         kind=MS_BAR_TOGGLE; ratio=str_eq(val,"ON")?1000:0;
     } else if(ratio<0) kind=MS_BAR_TEXT;
     uint32_t sig=str_hash(str_hash(str_hash(2166136261u,label),val),unit);
@@ -809,7 +811,7 @@ static void draw_column(uint32_t c, const char *label, const char *val, const ch
         card_mot_next = 0;
         card_arm_next = card_free_next = 0;
         card_curve_next = 0;
-        draw_engine_grid_cell(c, label, val, unit, vc, ratio, hot, named);
+        draw_engine_grid_cell(c, label, val, unit, vc, ratio, hot, named, 0);
         return;
     }
     fmt_named = 0;                                      /* (params.c: a name, for this card only) */

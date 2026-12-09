@@ -42,7 +42,7 @@ static void ms_ui_draw_pages(unsigned section)
         }
         int32_t ratio=ms_control_ratio(&ms_fm1_pool,t,section,page,route,k);
         card_bip=c.kind==MS_BAR_BIPOLAR;
-        draw_engine_grid_cell(k,c.label,v,c.unit,c.active?T_VALUE:T_DIM,ratio,k==ui.hot_col&&ui.hot_t,c.kind==MS_BAR_SELECTOR);
+        draw_engine_grid_cell(k,c.label,v,c.unit,c.active?T_VALUE:T_DIM,ratio,k==ui.hot_col&&ui.hot_t,c.kind==MS_BAR_SELECTOR,c.kind==MS_BAR_SELECTOR);
     }
     /* Only redraw the footer for a route change, not the whole screen. */
     unsigned matrix=section==MS_UI_LFO&&page==2;
