@@ -107,3 +107,79 @@ fail:
     if(io->invalidate(io->ctx,k)) ms_space_release(&c->space,k);
     return 0;
 }
+
+static int catalog_freeze_fits(void *x,unsigned t,uint32_t frames)
+{
+    ms_catalog_freezer *f=x;ms_catalog *c=f->catalog;ms_pool *p=f->pool;
+    if(t>=MS_TRACKS||!frames||frames>UINT32_MAX/2u||p->bank!=&c->bank) return 0;
+    unsigned k=MS_PCM_SLOTS+t;
+    const ms_pcm_sample *a=&c->bank.slot[k];
+    for(unsigned i=0;i<MS_TRACKS;++i) {
+        const ms_part *part=&p->part[i];
+        if(part->configured&&ms_recipe_uses_slot(&part->recipe,k)) return 0;
+        const ms_cache *cache=part->cache;
+        if(i!=t&&cache&&cache->valid&&catalog_overlap(a->data,(size_t)a->frames*2u,
+            cache->sample.data,(size_t)cache->sample.frames*2u)) return 0;
+    }
+    ms_space_info info;return ms_space_plan(&c->space,k,frames*2u,&info)==MS_SPACE_OK;
+}
+static int catalog_freeze_save(void *x,unsigned t,const ms_recipe *r,const ms_live *l,const ms_render_spec *spec)
+{
+    ms_catalog_freezer *f=x;return f->save_recipe(f->io.ctx,t,r,l,spec);
+}
+static int catalog_freeze_invalidate(void *x,unsigned t)
+{
+    ms_catalog_freezer *f=x;unsigned k=MS_PCM_SLOTS+t;
+    /* A failed durable invalidation leaves allocation quarantined. Do not
+     * expose a descriptor again until recovery has verified the record. */
+    f->catalog->bank.slot[k]=(ms_pcm_sample){0};
+    if(!f->io.invalidate(f->io.ctx,k)) return 0;
+    return ms_space_release(&f->catalog->space,k);
+}
+static int catalog_freeze_reserve(void *x,unsigned t,uint32_t frames)
+{
+    ms_catalog_freezer *f=x;
+    return frames<=UINT32_MAX/2u&&ms_space_reserve(&f->catalog->space,MS_PCM_SLOTS+t,frames*2u,0);
+}
+static int catalog_freeze_erase(void *x,unsigned t)
+{
+    ms_catalog_freezer *f=x;unsigned k=MS_PCM_SLOTS+t;
+    return f->io.erase(f->io.ctx,k,f->catalog->space.track[k]);
+}
+static int catalog_freeze_write(void *x,unsigned t,uint32_t pos,const int16_t *data,unsigned n)
+{
+    ms_catalog_freezer *f=x;unsigned k=MS_PCM_SLOTS+t;
+    return f->io.write(f->io.ctx,k,f->catalog->space.track[k],pos,data,n);
+}
+static int catalog_freeze_read(void *x,unsigned t,uint32_t pos,int16_t *data,unsigned n)
+{
+    ms_catalog_freezer *f=x;unsigned k=MS_PCM_SLOTS+t;
+    return f->io.read(f->io.ctx,k,f->catalog->space.track[k],pos,data,n);
+}
+static const void *catalog_freeze_map(void *x,unsigned t)
+{
+    ms_catalog_freezer *f=x;unsigned k=MS_PCM_SLOTS+t;
+    return f->io.map(f->io.ctx,k,f->catalog->space.track[k]);
+}
+static int catalog_freeze_commit(void *x,unsigned t,const ms_recipe *r,uint64_t gen,const ms_render_record *record)
+{
+    ms_catalog_freezer *f=x;unsigned k=MS_PCM_SLOTS+t;ms_extent e=f->catalog->space.track[k];
+    (void)r;
+    if(gen!=f->catalog->bank.generation) return 0;
+    const void *data=f->io.map(f->io.ctx,k,e);
+    ms_pcm_sample a={data,record->frames,record->loop_start,record->loop_end};
+    if(!ms_pcm_valid(&a)||ms_bank_crc32(data,(size_t)a.frames*2u)!=record->crc) return 0;
+    return f->io.commit(f->io.ctx,k,e,record)&&ms_catalog_publish(f->catalog,k,e,&a);
+}
+int ms_catalog_connect_freezer(ms_catalog_freezer *f,ms_catalog *c,ms_pool *p,ms_stream *s,const ms_catalog_io *io,
+    int (*save)(void *,unsigned,const ms_recipe *,const ms_live *,const ms_render_spec *))
+{
+    if(!f||!c||!p||!s||!io||!save||!io->invalidate||!io->erase||!io->write||!io->read||!io->map||!io->commit||
+       !ms_space_valid(&c->space)||!c->bank.generation) return 0;
+    *f=(ms_catalog_freezer){c,p,s,*io,save};
+    const ms_stream_io bridge={f,catalog_freeze_save,catalog_freeze_invalidate,catalog_freeze_erase,
+       catalog_freeze_write,catalog_freeze_read,catalog_freeze_map,catalog_freeze_commit,catalog_freeze_fits,catalog_freeze_reserve};
+    ms_stream_init(s,&bridge);
+    ms_stream_bank(s,p,&c->bank);
+    return 1;
+}

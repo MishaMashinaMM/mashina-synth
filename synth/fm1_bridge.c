@@ -13,6 +13,7 @@
 #include "../../synth/freeze_slots.c"
 #include "../../synth/freeze_stream.c"
 #include "../../synth/space.c"
+#include "../../synth/catalog.c"
 #include "../../synth/grain_page.c"
 #include "../../synth/env_page.c"
 #include "../../synth/filter_page.c"
@@ -57,84 +58,55 @@ static const uint8_t ms_demo_blob[]={
     51,179,55,179,129,179,21,180,245,180,34,182,160,183,110,185,141,187,253,189,188,192,201,195,
     34,199,196,202,171,206,210,210,55,215,210,219,158,224,149,229,177,234,235,239,59,245,153,250,
 };
-static ms_bank ms_demo_bank;
+static ms_catalog ms_demo_catalog;
+static ms_catalog_freezer ms_demo_freezer;
 static ms_pool ms_fm1_pool;
 static uint8_t ms_fm1_ready;
 static ms_local_keys ms_keybed;
 static uint8_t ms_local_mode=MS_LOCAL_ALL;
 static uint8_t ms_mute_seen;
-/* 24 small simulated sectors, not the physical NOR geometry. */
-enum { MS_DEMO_SECTORS=24, MS_DEMO_SECTOR_FRAMES=128 };
-static int16_t ms_demo_frozen[MS_DEMO_SECTORS*MS_DEMO_SECTOR_FRAMES];
-static ms_space ms_demo_space;
-/* Volatile backend for target compilation only. NOT persistent flash.
- * In production these callbacks must implement the durable contract in
- * freeze_stream.h. Keep the existing no-installation safety boundary. */
+/* Shared RAM mock only; the eventual NOR layout must be audited. */
+enum { MS_DEMO_SECTORS=32, MS_DEMO_SECTOR_FRAMES=128 };
+static int16_t ms_demo_samples[MS_DEMO_SECTORS*MS_DEMO_SECTOR_FRAMES];
 static ms_stream ms_fm1_stream;
-static uint8_t ms_demo_stage[MS_TRACKS];
 static int ms_demo_save(void *ctx,unsigned t,const ms_recipe *r,const ms_live *l,const ms_render_spec *spec)
+{ (void)ctx;(void)t;(void)r;(void)l;(void)spec;return 1; }
+static int ms_demo_invalidate(void *ctx,unsigned k)
+{ (void)ctx;return k<MS_SAMPLE_SLOTS; }
+static int ms_demo_erase(void *ctx,unsigned k,ms_extent e)
 {
-    (void)ctx; (void)r; (void)l; (void)spec;
-    ms_demo_stage[t]=1; return 1;
+    (void)ctx;(void)k;
+    if(!e.count||e.first>=MS_DEMO_SECTORS||e.count>MS_DEMO_SECTORS-e.first) return 0;
+    memset(ms_demo_samples+e.first*MS_DEMO_SECTOR_FRAMES,255,e.count*MS_DEMO_SECTOR_FRAMES*2u);return 1;
 }
-static int ms_demo_invalidate(void *ctx,unsigned t)
+static int ms_demo_write(void *ctx,unsigned k,ms_extent e,uint32_t pos,const int16_t *data,unsigned n)
 {
-    (void)ctx; ms_demo_stage[t]=2; return ms_space_release(&ms_demo_space,t);
+    (void)ctx;(void)k;unsigned cap=e.count*MS_DEMO_SECTOR_FRAMES;
+    if(pos>cap||n>cap-pos) return 0;
+    memcpy(ms_demo_samples+e.first*MS_DEMO_SECTOR_FRAMES+pos,data,n*2u);return 1;
 }
-static int ms_demo_erase(void *ctx,unsigned t)
+static int ms_demo_read(void *ctx,unsigned k,ms_extent e,uint32_t pos,int16_t *data,unsigned n)
 {
-    (void)ctx;
-    if(ms_demo_stage[t]!=2) return 0;
-    ms_extent e=ms_demo_space.track[t];
-    if(!e.count) return 0;
-    memset(ms_demo_frozen+e.first*MS_DEMO_SECTOR_FRAMES,255,e.count*MS_DEMO_SECTOR_FRAMES*2u);
-    ms_demo_stage[t]=3; return 1;
+    (void)ctx;(void)k;unsigned cap=e.count*MS_DEMO_SECTOR_FRAMES;
+    if(pos>cap||n>cap-pos) return 0;
+    memcpy(data,ms_demo_samples+e.first*MS_DEMO_SECTOR_FRAMES+pos,n*2u);return 1;
 }
-static int ms_demo_write(void *ctx,unsigned t,uint32_t pos,const int16_t *data,unsigned n)
-{
-    (void)ctx;
-    ms_extent e=ms_demo_space.track[t]; unsigned cap=e.count*MS_DEMO_SECTOR_FRAMES;
-    if(ms_demo_stage[t]!=3||pos>cap||n>cap-pos) return 0;
-    memcpy(ms_demo_frozen+e.first*MS_DEMO_SECTOR_FRAMES+pos,data,n*2u); return 1;
-}
-static int ms_demo_read(void *ctx,unsigned t,uint32_t pos,int16_t *data,unsigned n)
-{
-    (void)ctx;
-    ms_extent e=ms_demo_space.track[t]; unsigned cap=e.count*MS_DEMO_SECTOR_FRAMES;
-    if(ms_demo_stage[t]!=3||pos>cap||n>cap-pos) return 0;
-    memcpy(data,ms_demo_frozen+e.first*MS_DEMO_SECTOR_FRAMES+pos,n*2u); return 1;
-}
-static const void *ms_demo_map(void *ctx,unsigned t)
-{
-    (void)ctx; return ms_demo_frozen+ms_demo_space.track[t].first*MS_DEMO_SECTOR_FRAMES;
-}
-static int ms_demo_commit(void *ctx,unsigned t,const ms_recipe *r,uint64_t gen,const ms_render_record *rec)
-{
-    (void)ctx; (void)r;
-    if(ms_demo_stage[t]!=3||!gen||rec->frames>ms_demo_space.track[t].count*MS_DEMO_SECTOR_FRAMES) return 0;
-    ms_demo_stage[t]=4; return 1;
-}
-static int ms_demo_fits(void *ctx,unsigned t,uint32_t frames)
-{
-    (void)ctx; ms_space_info info;
-    return frames<=UINT32_MAX/2u&&ms_space_plan(&ms_demo_space,t,frames*2u,&info)==MS_SPACE_OK;
-}
-static int ms_demo_reserve(void *ctx,unsigned t,uint32_t frames)
-{
-    (void)ctx;
-    return ms_demo_stage[t]==2&&frames<=UINT32_MAX/2u&&ms_space_reserve(&ms_demo_space,t,frames*2u,0);
-}
+static const void *ms_demo_map(void *ctx,unsigned k,ms_extent e)
+{ (void)ctx;(void)k;return ms_demo_samples+e.first*MS_DEMO_SECTOR_FRAMES; }
+static int ms_demo_commit(void *ctx,unsigned k,ms_extent e,const ms_render_record *rec)
+{ (void)ctx;(void)k;return rec->frames<=e.count*MS_DEMO_SECTOR_FRAMES; }
 static void ms_fm1_init(void)
 {
     if (ms_fm1_ready) return;
     ms_pool_init(&ms_fm1_pool,MS_NOTES,MS_READERS);
     ms_pool_performance_limits(&ms_fm1_pool);
-    if(!ms_space_init(&ms_demo_space,MS_DEMO_SECTORS,MS_DEMO_SECTOR_FRAMES*2u)) return;
-    const ms_stream_io io={0,ms_demo_save,ms_demo_invalidate,ms_demo_erase,
-        ms_demo_write,ms_demo_read,ms_demo_map,ms_demo_commit,ms_demo_fits,ms_demo_reserve};
-    ms_stream_init(&ms_fm1_stream,&io);
-    if (!ms_bank_map(&ms_demo_bank,ms_demo_blob,sizeof ms_demo_blob,1)) return;
-    ms_stream_bank(&ms_fm1_stream,&ms_fm1_pool,&ms_demo_bank);
+    if(!ms_catalog_init(&ms_demo_catalog,MS_DEMO_SECTORS,MS_DEMO_SECTOR_FRAMES*2u,1)) return;
+    const ms_catalog_io io={0,ms_demo_invalidate,ms_demo_erase,ms_demo_write,ms_demo_read,ms_demo_map,ms_demo_commit};
+    if(!ms_catalog_connect_freezer(&ms_demo_freezer,&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,&io,ms_demo_save)) return;
+    ms_bank source;
+    if(!ms_bank_map(&source,ms_demo_blob,sizeof ms_demo_blob,1)) return;
+    for(unsigned i=0;i<MS_PCM_SLOTS;++i) if(source.slot[i].data)
+        if(!ms_catalog_import(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,i,&source.slot[i],&io,1)) return;
     for (unsigned i=0;i<MS_TRACKS;++i) {
         ms_recipe r={0};
         r.osc[0]=(ms_osc_recipe){1,0,16384,65536};

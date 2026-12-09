@@ -11,6 +11,9 @@ static int write_chunk(void *x,unsigned k,ms_extent e,uint32_t pos,const int16_t
 static int read_chunk(void *x,unsigned k,ms_extent e,uint32_t pos,int16_t *v,unsigned n){mock_catalog *m=x;(void)k;assert(pos+n<=e.count*FRAMES);memcpy(v,m->pcm+e.first*FRAMES+pos,n*2u);if(m->fail)v[0]^=1;return 1;}
 static const void *map_chunk(void *x,unsigned k,ms_extent e){mock_catalog *m=x;(void)k;return m->pcm+e.first*FRAMES;}
 static int commit(void *x,unsigned k,ms_extent e,const ms_render_record *r){mock_catalog *m=x;assert(!m->valid[k]&&r->frames<=e.count*FRAMES);m->valid[k]=1;return 1;}
+static int save(void *x,unsigned t,const ms_recipe *r,const ms_live *l,const ms_render_spec *spec)
+{ (void)x;(void)t;(void)r;(void)l;(void)spec;return 1; }
+static int finish(ms_stream *s,ms_pool *p){int rc;do{rc=ms_stream_step(s,p);}while(!rc);return rc;}
 int main(void)
 {
     ms_catalog c;ms_pool p;ms_stream s;mock_catalog m={0};
@@ -52,6 +55,21 @@ int main(void)
     /* Reset configured recipes explicitly for this all-frozen setup. */
     ms_pool_init(&p,24,48);ms_stream_bank(&s,&p,&c.bank);
     assert(ms_catalog_import(&c,&p,&s,11,&a,&io,1)&&c.space.track[11].count==SECTORS);
+    ms_pool_bank(&p,0);assert(ms_catalog_init(&c,SECTORS,FRAMES*2,3));ms_pool_init(&p,24,48);
+    ms_catalog_freezer freezer;assert(ms_catalog_connect_freezer(&freezer,&c,&p,&s,&io,save));
+    assert(ms_catalog_import(&c,&p,&s,0,&b,&io,1));
+    r.osc[0].slot=0;assert(ms_pool_patch(&p,0,&r,0));
+    ms_render_spec spec={64,0,0,1};
+    assert(ms_stream_begin(&s,&p,0,&spec,1)&&finish(&s,&p)==1);
+    assert(c.bank.slot[8].data==s.cache[0].sample.data&&c.space.track[8].count==4);
+    r.osc[0].slot=8;r.fold=12000;assert(ms_pool_patch(&p,1,&r,0));
+    assert(ms_stream_begin(&s,&p,1,&spec,1)&&finish(&s,&p)==1);
+    assert(c.bank.slot[9].data==s.cache[1].sample.data&&c.space.track[9].count==4);
+    assert(memcmp(c.bank.slot[8].data,c.bank.slot[9].data,128));
+    calls=m.calls;assert(!ms_stream_begin(&s,&p,0,&spec,1)&&m.calls==calls);
+    assert(ms_pool_patch(&p,2,&(ms_recipe){.osc={{1,10,32768,65536}}},0));
+    assert(!ms_stream_begin(&s,&p,2,&spec,1));
+    assert(ms_space_valid(&c.space));
     puts("Unified 12-slot allocator, full capacity for either type, zero-copy frozen source, imported fast playback, dependency locks and readback failure passed");
     return 0;
 }
