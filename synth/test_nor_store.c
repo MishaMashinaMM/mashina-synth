@@ -1,5 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "nor_store.h"
+#ifdef MS_ENABLE_COMPACT_POOL_PROBE
+#include "compact_layout.h"
+#define TEST_UNIT MS_COMPACT_UNIT
+#define TEST_CUTS 240
+#else
+#define TEST_UNIT MS_FLASH_SECTOR
+#define TEST_CUTS 136
+#endif
+#define TEST_COUNT(n) (((n)+TEST_UNIT-1)/TEST_UNIT)
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -37,6 +46,14 @@ int main(void)
     assert(ms_nor_mount(&store,&c,2,1));ms_stream_bank(&s,&p,&c.bank);
     assert(ms_catalog_import(&c,&p,&s,0,&aa,8000,&io,1));
     assert(ms_catalog_import(&c,&p,&s,63,&bb,16000,&io,1));
+#ifdef MS_ENABLE_COMPACT_POOL_PROBE
+    uint32_t aoff,abytes,boff,bbytes;
+    assert(ms_compact_extent(c.space.track[0],&aoff,&abytes));
+    assert(ms_compact_extent(c.space.track[63],&boff,&bbytes));
+    assert(aoff/MS_FLASH_SECTOR==boff/MS_FLASH_SECTOR&&aoff!=boff);
+    assert(ms_directory_valid_compact(&store.directory));
+    assert(!ms_directory_valid(&store.directory));
+#endif
     baseline=m;
     static uint8_t raw8[3000];static int16_t raw16[3000];
     for(unsigned i=0;i<3000;++i){raw8[i]=(uint8_t)i;raw16[i]=(int16_t)((i%256<128?(int)(i%256):(int)(i%256)-256)*256);}
@@ -45,13 +62,13 @@ int main(void)
     for(unsigned i=0;i<10000;++i)assert(ms_pcm_next(&v8)==ms_pcm_next(&v16));
     assert(ms_catalog_import(&c,&p,&s,20,&u8,22050,&io,1));
     assert(ms_catalog_import(&c,&p,&s,21,&u16,22050,&io,1));
-    assert(c.space.track[20].count==1&&c.space.track[21].count==2);
+    assert(c.space.track[20].count==TEST_COUNT(3000)&&c.space.track[21].count==TEST_COUNT(6000));
     assert(ms_nor_init(&store,&hal)&&ms_nor_mount(&store,&c,8,1));
     assert(c.bank.slot[20].pcm8&&!c.bank.slot[21].pcm8);
     for(unsigned i=0;i<3000;++i)assert(ms_pcm_at(&c.bank.slot[20],i)==ms_pcm_at(&c.bank.slot[21],i));
     /* Cut each erase/program of replace: previous waveform, new waveform,
      * or empty destination, but never partial data nor lost other slot. */
-    for(unsigned cut=1;cut<=136;++cut) {
+    for(unsigned cut=1;cut<=TEST_CUTS;++cut) {
         m=baseline;m.writes=0;m.fail=cut;
         assert(ms_nor_init(&store,&hal)&&ms_nor_mount(&store,&c,3,1));
         ms_pool_init(&p,24,48);ms_stream_bank(&s,&p,&c.bank);
@@ -72,7 +89,7 @@ int main(void)
     assert(ms_catalog_freeze_begin(&f,0,62,&spec,1)&&finish(&s,&p)==1);
     ms_render_spec spec8={3000,32,8,1,22050,1};
     assert(ms_catalog_render_begin(&f,0,61,&spec8,1)&&finish(&s,&p)==1);
-    assert(c.bank.slot[61].pcm8&&c.space.track[61].count==1&&c.bank.slot[61].frames==3000);
+    assert(c.bank.slot[61].pcm8&&c.space.track[61].count==TEST_COUNT(3000)&&c.bank.slot[61].frames==3000);
     assert(ms_nor_init(&store,&hal)&&ms_nor_mount(&store,&c,6,1)&&c.bank.sample_rate[62]==11025&&c.bank.slot[62].loop_start==40);
     assert(c.bank.slot[61].pcm8&&c.bank.slot[61].frames==3000&&c.bank.slot[61].loop_start==40);
     uint32_t off=(uint32_t)((const uint8_t *)c.bank.slot[62].data-m.flash);
@@ -80,6 +97,9 @@ int main(void)
     assert(!ms_nor_mount(&store,&c,7,1)&&!c.bank.slot[0].data&&!store.writable);
     assert(ms_nor_clean_install(&store,1)&&ms_nor_mount(&store,&c,8,1));
     for(unsigned i=0;i<64;++i)assert(!c.bank.slot[i].data);
+#ifdef MS_ENABLE_COMPACT_POOL_PROBE
+    printf("MSD5 integrated NOR catalog: %u replacement interruptions, shared-sector preservation, PCM8/16, render and reboot passed\n",TEST_CUTS);
+#endif
     puts("NOR catalog: explicit clean install, read-only mount, reboot, interrupted replacements, freeze persistence and CRC rejection passed");
     return 0;
 }
