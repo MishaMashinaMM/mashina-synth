@@ -1,0 +1,16 @@
+name: SYNTH compact allocator recovery probe
+on:
+  push:
+    branches: [synth-compact-pool-probe]
+  workflow_dispatch:
+jobs:
+  compact-recovery:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run C fault-injection probe
+        run: |
+          cc -std=c11 -O2 -g -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie synth/space.c synth/compact_recovery.c synth/test_compact_recovery.c -o /tmp/compact-recovery
+          /tmp/compact-recovery
+      - name: Run independent reference model
+        run: node synth/probe_compact_pool.mjs
