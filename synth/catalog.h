@@ -51,6 +51,7 @@ typedef struct {
 int ms_catalog_connect_freezer(ms_catalog_freezer *,ms_catalog *,ms_pool *,ms_stream *,const ms_catalog_io *,
     int (*save_recipe)(void *,unsigned,const ms_recipe *,const ms_live *,const ms_render_spec *));
 int ms_catalog_freeze_begin(ms_catalog_freezer *,unsigned track,unsigned destination,const ms_render_spec *,unsigned confirmed);
+int ms_catalog_render_begin(ms_catalog_freezer *,unsigned track,unsigned destination,const ms_render_spec *,unsigned confirmed);
 /* Complete portable bank transfer. Sparse import is a merge: unlisted
  * slots are untouched. All included slots are validated and simulated
  * before the first erase; individual slots are transactional, not the

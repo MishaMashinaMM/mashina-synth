@@ -778,6 +778,7 @@ async function switchOn() {
         else if (m.type === "error") rej(new Error(m.message));
         else if (m.type === "frame") {
           if (m.drumPads) midiTestPadMap(m.drumPads);
+          if (m.synthPoolChanged) synthPool.refresh();
           if (m.fb) drawScreen(m.fb);
           if (m.leds) drawLights(lastLeds = m.leds, m.anim);
           if (m.sectors && !backupMode && !flashSession && !saveFlash(m.sectors) && !warned) {

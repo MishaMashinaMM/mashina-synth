@@ -194,11 +194,13 @@ if (typeof registerProcessor === "function") {
         transfer.push(msg.fb.buffer);
       }
       const writes = ex.web_flash_writes_count();
-      if (writes !== this.sentWrites) {               // a save is done within one main-loop pass: whole here
+      if (writes !== this.sentWrites && !(ex.web_synth_render_busy && ex.web_synth_render_busy())) { // snapshot completed render transactions
         this.sentWrites = writes;
         msg.sectors = storeSectors(new Uint8Array(mem, ex.web_nor(), ex.web_nor_size()));
       }
-      if (msg.leds || msg.fb || msg.sectors || msg.drumPads || msg.load !== undefined) this.port.postMessage(msg, transfer);
+      if(ex.web_synth_render_revision){const revision=ex.web_synth_render_revision();
+        if(revision!==this.sentRenderRevision){this.sentRenderRevision=revision;msg.synthPoolChanged=true;}}
+      if (msg.leds || msg.fb || msg.sectors || msg.drumPads || msg.load !== undefined || msg.synthPoolChanged) this.port.postMessage(msg, transfer);
     }
 
     // A click's down and up can arrive within one render quantum, but the FM-1's contacts never close for less than

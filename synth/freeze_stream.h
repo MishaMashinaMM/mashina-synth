@@ -48,7 +48,7 @@ typedef struct {
     uint32_t written, verified, crc, verify_crc;
     int16_t fir[64]; /* shared offline decimator, no per-voice RAM */
     uint8_t fir_pos, fir_primed, decimation;
-    uint8_t busy, track, was_enabled;
+    uint8_t busy, track, was_enabled, export_only;
 } ms_stream;
 
 unsigned ms_render_rate(const ms_render_spec *);
@@ -58,6 +58,8 @@ void ms_stream_init(ms_stream *,const ms_stream_io *);
  * control path with audio mutation serialized. Save first; mute only target;
  * invalidate then erase, before generating any waveform frames. */
 int ms_stream_begin(ms_stream *,ms_pool *,unsigned track,const ms_render_spec *,unsigned confirmed);
+/* Independent sample export: never attaches a cache or writes a project. */
+int ms_stream_begin_export(ms_stream *,ms_pool *,unsigned track,const ms_render_spec *,unsigned confirmed);
 /* Each call renders OR verifies at most 128 frames. No full-length RAM
  * sample. -1 failure/invalidated; 0 pending; 1 verified and activated. */
 int ms_stream_step(ms_stream *,ms_pool *);

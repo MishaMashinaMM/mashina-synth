@@ -163,6 +163,11 @@ replace(SRC/"ui_input.c","        if (home_macros()) {                          
             continue;
         }}
         if (home_macros()) {                            /* (0.8.5) HOME's MACROS / ROUTES:""")
+# PLAY owns a separate render panel, independent of the retired transport.
+replace(SRC/"ui_input.c","    fm6_poll();                                         /* FM6: PTCH turned -> its patch */",
+        "    if(ms_render_panel(pressed))return;\n    fm6_poll();                                         /* FM6: PTCH turned -> its patch */")
+inject(SRC/"ui_draw.c","static void ui_draw_body(uint32_t counting)",
+       "if(ms_render_open){ms_render_draw();return;}")
 # SAVE owns OCT confirmation and never invokes inherited project actions.
 replace(SRC/"ui_input.c","oct = oct_taps(pressed, ui.menu || ui.confirm || act_cols() || name_on() || layer_set_open());",
         "if(!ms_save_on()&&ms_save_action)ms_save_cancel();\n    oct = oct_taps(pressed, ms_save_on() || ui.menu || ui.confirm || act_cols() || name_on() || layer_set_open());")

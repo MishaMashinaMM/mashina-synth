@@ -76,10 +76,10 @@ void ms_stream_cancel(ms_stream *s,ms_pool *p)
 {
     if(!s->busy) return;
     unsigned t=s->track;
-    ms_pool_stop_track(p,t);
-    p->part[t].cache=0;
-    p->part[t].enabled=s->was_enabled;
-    s->cache[t].valid=0;
+    if(!s->export_only) {
+        ms_pool_stop_track(p,t);p->part[t].cache=0;
+        p->part[t].enabled=s->was_enabled;s->cache[t].valid=0;
+    }
     s->busy=0;
     /* Old validity record was removed before erase. No partial payload is
      * publishable. Best effort invalidation also covers commit failure. */
@@ -91,25 +91,26 @@ void ms_stream_bank(ms_stream *s,ms_pool *p,const ms_bank *b)
     ms_pool_bank(p,b);
     for(unsigned i=0;i<MS_TRACKS;++i) s->cache[i].valid=0;
 }
-int ms_stream_begin(ms_stream *s,ms_pool *p,unsigned t,const ms_render_spec *spec,unsigned confirmed)
+static int stream_begin_mode(ms_stream *s,ms_pool *p,unsigned t,const ms_render_spec *spec,unsigned confirmed,unsigned export_only)
 {
     if(!confirmed||s->busy||t>=MS_TRACKS||!ms_render_spec_valid(spec)||
-       !s->io.fits||!s->io.reserve||!s->io.save_recipe||!s->io.invalidate||
+       !s->io.fits||!s->io.reserve||(!export_only&&!s->io.save_recipe)||!s->io.invalidate||
        !s->io.erase||!s->io.write||!s->io.read||!s->io.map||!s->io.commit) return 0;
     ms_part *part=&p->part[t];
     if(!part->configured||p->bank!=part->plan.bank||p->generation!=part->plan.generation||
        !ms_plan_current(&part->plan)) return 0;
-    for(unsigned i=0;i<MS_TRACKS;++i)
+    if(!export_only)for(unsigned i=0;i<MS_TRACKS;++i)
         if(i!=t && p->part[i].cache==&s->cache[t]) return 0;
+    if(export_only&&(part->direct_slot<MS_SAMPLE_SLOTS||!part->plan.count))return 0;
     /* The storage adapter checks the actual destination, not the track ID. */
     if(!s->io.fits(s->io.ctx,t,spec->frames)) return 0;
     s->plan=part->plan;
     if(!ms_voice_start(&s->voice,&s->plan,65536,32768)) return 0;
     s->spec=*spec;
-    if(!s->io.save_recipe(s->io.ctx,t,&s->plan.recipe,&part->live,&s->spec)) return 0;
-    /* From here on, the new recipe is durable. Stop before old data changes. */
-    s->track=(uint8_t)t; s->was_enabled=part->enabled; s->busy=1;
-    ms_pool_stop_track(p,t); part->cache=0; part->enabled=0; s->cache[t].valid=0;
+    if(!export_only&&!s->io.save_recipe(s->io.ctx,t,&s->plan.recipe,&part->live,&s->spec)) return 0;
+    /* A freeze attaches to its PATCH. An independent sample export does not. */
+    s->track=(uint8_t)t; s->was_enabled=part->enabled; s->busy=1;s->export_only=(uint8_t)export_only;
+    if(!export_only){ms_pool_stop_track(p,t);part->cache=0;part->enabled=0;s->cache[t].valid=0;}
     if(!s->io.invalidate(s->io.ctx,t)||!s->io.reserve(s->io.ctx,t,spec->frames)||!s->io.erase(s->io.ctx,t)) {
         ms_stream_cancel(s,p); return 0;
     }
@@ -119,6 +120,10 @@ int ms_stream_begin(ms_stream *s,ms_pool *p,unsigned t,const ms_render_spec *spe
     s->fir_pos=s->fir_primed=0;
     return 1;
 }
+int ms_stream_begin(ms_stream *s,ms_pool *p,unsigned t,const ms_render_spec *spec,unsigned confirmed)
+{return stream_begin_mode(s,p,t,spec,confirmed,0);}
+int ms_stream_begin_export(ms_stream *s,ms_pool *p,unsigned t,const ms_render_spec *spec,unsigned confirmed)
+{return stream_begin_mode(s,p,t,spec,confirmed,1);}
 int ms_stream_step(ms_stream *s,ms_pool *p)
 {
     if(!s->busy) return -1;
@@ -164,6 +169,13 @@ int ms_stream_step(ms_stream *s,ms_pool *p)
     if(s->crc!=s->verify_crc) { ms_stream_cancel(s,p); return -1; }
     const void *data=s->io.map(s->io.ctx,t);
     ms_render_record record={r->frames,r->loop_start+r->crossfade,r->loop?r->frames:0,~s->crc,(uint16_t)ms_render_rate(r)};
+    if(s->export_only) {
+        const ms_pcm_sample a={data,record.frames,record.loop_start,record.loop_end};
+        if(!ms_pcm_valid(&a)||!s->io.commit(s->io.ctx,t,&s->plan.recipe,s->plan.generation,&record)) {
+            ms_stream_cancel(s,p);return -1;
+        }
+        s->busy=0;return 1;
+    }
     ms_cache *c=&s->cache[t];
     *c=(ms_cache){0}; c->bank=s->plan.bank; c->generation=s->plan.generation;
     c->recipe=s->plan.recipe;c->sample_rate=record.sample_rate;

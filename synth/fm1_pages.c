@@ -2,6 +2,8 @@
 /* Included after the inherited vertical bar renderer, before ui_draw_body. */
 #include "../../synth/fm1_glo.c"
 #include "../../synth/fm1_save.c"
+static void ms_ui_return_redraw(void);
+#include "../../synth/fm1_render.c"
 static unsigned ms_ui_section(void)
 {
     if(!ms_fm1_ready||ui.menu||ui.layer||name_on()||dlg_on()||gen_on()||mac_latch||cm_ui_open||ui.drum_map_open||ui.drum_perf_open)return MS_UI_NONE;
@@ -29,6 +31,7 @@ static void ms_ui_select(unsigned section,unsigned t,int32_t delta)
     } else ms_pages.page[section]=(uint8_t)clamp((int32_t)ms_pages.page[section]+delta,0,(int32_t)ms_control_count(section)-1);
 }
 static uint32_t ms_ui_draw_signature=UINT32_MAX;
+static void ms_ui_return_redraw(void){ms_ui_draw_signature=UINT32_MAX;ms_glo_invalidate();ms_save_invalidate();ui.force=1;}
 static void ms_ui_draw_pages(unsigned section)
 {
     if(section==MS_UI_GLO){ms_glo_draw();ms_save_invalidate();ms_ui_draw_signature=UINT32_MAX;return;}

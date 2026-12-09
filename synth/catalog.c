@@ -196,6 +196,14 @@ int ms_catalog_freeze_begin(ms_catalog_freezer *f,unsigned t,unsigned k,const ms
     f->destination=k;
     return ms_stream_begin(f->stream,f->pool,t,spec,confirmed);
 }
+int ms_catalog_render_begin(ms_catalog_freezer *f,unsigned t,unsigned k,const ms_render_spec *spec,unsigned confirmed)
+{
+    ms_space_info info;
+    if(!f||!confirmed||!ms_render_spec_valid(spec)||t>=MS_TRACKS||
+       ms_catalog_preflight(f->catalog,f->pool,f->stream,k,spec->frames,&info)!=MS_SPACE_OK)return 0;
+    f->destination=k;
+    return ms_stream_begin_export(f->stream,f->pool,t,spec,confirmed);
+}
 int ms_catalog_import_bank(ms_catalog *c,ms_pool *p,ms_stream *s,const uint8_t *data,size_t len,
     const ms_catalog_io *io,unsigned confirmed,uint64_t *completed)
 {

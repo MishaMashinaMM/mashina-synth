@@ -105,6 +105,7 @@ export function createSynthPool(root){
       if(a==="export"&&m.data){const url=URL.createObjectURL(new Blob([m.data],{type:"application/octet-stream"}));const link=document.createElement("a");link.href=url;link.download="MASHINA-SYNTH.SMP";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
       if(a==="audition"&&m.data){if(source)try{source.stop();}catch{}const d=new DataView(m.data.buffer,m.data.byteOffset,m.data.byteLength);const buf=ac.createBuffer(1,m.data.length/2,m.rate),out=buf.getChannelData(0);for(let i=0;i<out.length;i++)out[i]=d.getInt16(i*2,true)/32768;source=ac.createBufferSource();source.buffer=buf;source.connect(ac.destination);source.start();}
     },
+    refresh(){request("list");},
     persistenceWarning(){q(".sp-persist").textContent="Browser storage unavailable. Export your bank before closing this page.";}
   };
 }
