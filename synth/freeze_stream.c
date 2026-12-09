@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "freeze_stream.h"
-#include <string.h>
 /* Symmetric 63-tap Blackman-windowed sinc, cutoff 0.42/D of input rate.
  * Q15 unity DC gain; abs coefficient sum <65536, so int32 accumulates
  * safely even with full-scale input. Only used while generating samples. */
@@ -116,7 +115,8 @@ int ms_stream_begin(ms_stream *s,ms_pool *p,unsigned t,const ms_render_spec *spe
     }
     s->written=s->verified=0; s->crc=s->verify_crc=UINT32_MAX;
     s->decimation=(uint8_t)(MS_AUDIO_RATE/ms_render_rate(spec));
-    memset(s->fir,0,sizeof s->fir);s->fir_pos=s->fir_primed=0;
+    for(unsigned i=0;i<64;++i)s->fir[i]=0;
+    s->fir_pos=s->fir_primed=0;
     return 1;
 }
 int ms_stream_step(ms_stream *s,ms_pool *p)

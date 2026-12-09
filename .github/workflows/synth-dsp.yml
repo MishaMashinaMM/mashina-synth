@@ -23,6 +23,7 @@ jobs:
 
       - name: Portable sample bank interoperability
         run: |
+          python3 tools/test_synth_wav.py
           python3 - <<'PY'
           from tools.synth_bank import pack_legacy as pack, pack as universal_pack
           from pathlib import Path
