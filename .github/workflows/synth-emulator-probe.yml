@@ -16,8 +16,16 @@ jobs:
       - name: Host prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y emscripten
           python3 -m pip install --break-system-packages Pillow fonttools
+      - name: Install pinned Emscripten SDK
+        run: |
+          git clone --depth 1 --branch 3.1.64 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          cd "$RUNNER_TEMP/emsdk"
+          ./emsdk install 3.1.64
+          ./emsdk activate 3.1.64
+          echo "$RUNNER_TEMP/emsdk" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/emsdk/upstream/emscripten" >> "$GITHUB_PATH"
+          echo "EM_CONFIG=$RUNNER_TEMP/emsdk/.emscripten" >> "$GITHUB_ENV"
       - name: Generate shared firmware assets (no hardware package)
         run: python3 -c 'from tools.build import generate; generate()'
       - name: Wire shared SYNTH engine into isolated host
