@@ -121,12 +121,24 @@ if (typeof registerProcessor === "function") {
           } else if(m.action==="export") {
             const n=ex.web_synth_export();if(!n)throw Error("No samples to export");
             data=bytes(n).slice();
+          } else if(m.action==="resource-export") {
+            const n=ex.web_synth_resource_export(m.kind,m.source);
+            if(!n)throw Error("No valid resource at the selected source");
+            data=bytes(n).slice();
+          } else if(m.action==="resource-import") {
+            const input=new Uint8Array(m.bytes);
+            if(input.length>ex.web_synth_capacity())throw Error("Resource too large");
+            bytes(input.length).set(input);
+            if(!ex.web_synth_resource_import(m.kind,m.dest,input.length))
+              throw Error("Resource refused: invalid format, CRC, parameters or busy firmware");
+          } else if(m.action==="resource-load") {
+            if(!ex.web_synth_resource_load(m.dest))throw Error("Project could not be recalled");
           } else if(m.action==="audition") {
             const n=ex.web_synth_audition(m.slot);if(!n)throw Error("Empty slot");
             depth=ex.web_synth_slot(m.slot,6);data=bytes(n*(depth/8)).slice();rate=ex.web_synth_slot(m.slot,1);
           }
-          this.port.postMessage({type:"synth-pool",id:m.id,slots:slots(),capacity:ex.web_synth_pool_bytes(),unit:ex.web_synth_allocation_unit(),data,rate,depth});
-        }catch(err){this.port.postMessage({type:"synth-pool",id:m.id,slots:slots(),capacity:ex.web_synth_pool_bytes(),unit:ex.web_synth_allocation_unit(),error:String(err.message||err)});}
+          this.port.postMessage({type:"synth-pool",id:m.id,slots:slots(),capacity:ex.web_synth_pool_bytes(),unit:ex.web_synth_allocation_unit(),projects:ex.web_synth_project_mask(),active:ex.web_synth_active_project(),data,rate,depth});
+        }catch(err){this.port.postMessage({type:"synth-pool",id:m.id,slots:slots(),capacity:ex.web_synth_pool_bytes(),unit:ex.web_synth_allocation_unit(),projects:ex.web_synth_project_mask(),active:ex.web_synth_active_project(),error:String(err.message||err)});}
         return;
       }
       if (m.type === "flash-snapshot") {
