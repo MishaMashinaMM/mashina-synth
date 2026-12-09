@@ -272,3 +272,59 @@ MS_WEB_EXPORT unsigned web_synth_resource_load(unsigned slot)
 {
     return slot<MS_PROJECT_SLOTS&&ms_hw_recall(slot)==0;
 }
+
+/* Complete collection staging: these entry points exist ONLY in the browser
+ * adapter. The worklet uses a separate WASM instance, never the live one. */
+MS_WEB_EXPORT unsigned web_synth_backup_order(unsigned k)
+{
+    if(k>=MS_SAMPLE_SLOTS||!ms_demo_catalog.space.track[k].count)return 255;
+    unsigned first=ms_demo_catalog.space.track[k].first;
+    /* Smallest physical segment first, then the middle, then the largest.
+     * Starting from empty, best-fit can reproduce any valid partition. */
+    return first>=MS_COMPACT_MAIN+MS_COMPACT_TAIL?0:first>=MS_COMPACT_MAIN?1:2;
+}
+MS_WEB_EXPORT unsigned web_synth_backup_last(void){return ms_last_project;}
+MS_WEB_EXPORT unsigned web_synth_backup_pref(unsigned k)
+{
+    switch(k){
+    case 0:return load_get();case 1:return !!audio_out_mono;
+    case 2:return !(ui_prefs&PREF_ACCEL_OFF);
+    case 3:return menu_get(MI_LOWCUT);case 4:return menu_get(MI_HOLD);
+    case 5:return menu_get(MI_SCROFF);case 6:return menu_get(MI_SERIAL);
+    case 7:return menu_get(MI_USB);case 8:return cpu_get(0);case 9:return cpu_get(1);
+    default:return 255;}
+}
+MS_WEB_EXPORT unsigned web_synth_backup_reset(void)
+{
+    if(!ms_fm1_ready||ms_fm1_stream.busy)return 0;
+    ms_sample_begin();
+    int ok=ms_nor_clean_install(&ms_web_nor,1)&&
+        ms_nor_mount(&ms_web_nor,&ms_demo_catalog,ms_fm1_pool.generation+1,1);
+    if(ok){
+        ms_pool_bank(&ms_fm1_pool,&ms_demo_catalog.bank);
+        ms_web_io=ms_nor_catalog_io(&ms_web_nor);
+        ms_runtime_defaults(&ms_save_scratch);
+        ok=ms_project_apply_prechecked(&ms_save_scratch,&ms_fm1_pool,&ms_demo_catalog);
+        if(ok)ms_runtime_sync(&ms_save_scratch);
+    }
+    ms_sample_end();ms_active_project=ms_last_project=MS_NONE;
+    ms_save_refresh();return ok;
+}
+MS_WEB_EXPORT unsigned web_synth_backup_finish(unsigned active,unsigned last,unsigned n)
+{
+    static const uint8_t limits[10]={2,1,1,2,3,4,5,5,1,1};
+    if(!ms_fm1_ready||ms_fm1_stream.busy||n!=MS_PORTABLE_PROJECT_BYTES+10||
+       (active!=MS_NONE&&(active>=4||!(ms_save_mask&(1u<<active))))||
+       (last!=MS_NONE&&(last>=4||!(ms_save_mask&(1u<<last)))))return 0;
+    const uint8_t *b=ms_web_buffer+MS_PORTABLE_PROJECT_BYTES;
+    for(unsigned k=0;k<10;++k)if(b[k]>limits[k])return 0;
+    if(!ms_portable_decode(ms_web_buffer,MS_PORTABLE_PROJECT_BYTES,MS_PORTABLE_PROJECT,&ms_save_scratch,0)||
+       !ms_runtime_preflight(&ms_save_scratch)||!ms_runtime_apply(&ms_save_scratch))return 0;
+    load_put(b[0]);audio_out_mono=b[1];
+    if(b[2])ui_prefs&=(uint8_t)~PREF_ACCEL_OFF;else ui_prefs|=PREF_ACCEL_OFF;
+    menu_put(MI_LOWCUT,b[3]);menu_put(MI_HOLD,b[4]);menu_put(MI_SCROFF,b[5]);
+    menu_put(MI_SERIAL,b[6]);menu_put(MI_USB,b[7]);cpu_put(0,b[8]);cpu_put(1,b[9]);
+    ms_active_project=(uint8_t)active;ms_last_project=(uint8_t)last;
+    ms_save_slot=(uint8_t)(active<4?active:0);ms_device_pref_changed();
+    ms_ui_return_redraw();return 1;
+}
