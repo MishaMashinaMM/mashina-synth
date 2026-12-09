@@ -90,19 +90,19 @@ inject(SRC/"midi_control.c","static int midi_track_held(uint32_t track)",
        "if(ms_local_track_held(&ms_keybed,track)) return 1;")
 # HOME retains the old SELECT navigation and macros. The Controls page
 # uses the actual SYNTH live controls instead of retired engine parameters.
-replace(SRC/"ui_draw.c","static void ui_draw_body(uint32_t counting)\\n{",
-        '#include "../../synth/fm1_pages.c"\\nstatic void ui_draw_body(uint32_t counting)\\n{')
+replace(SRC/"ui_draw.c","static void ui_draw_body(uint32_t counting)\n{",
+        '#include "../../synth/fm1_pages.c"\nstatic void ui_draw_body(uint32_t counting)\n{')
 replace(SRC/"ui_draw.c","    if (ui.confirm == CF_DICE_ALL) {                    /* (0.8.5) GEN:",
         """    {unsigned sec=ms_ui_section();if(sec){ms_ui_draw_pages(sec);return;}}
     if (ui.confirm == CF_DICE_ALL) {                    /* (0.8.5) GEN:""")
-replace(SRC/"ui_input.c","if (!lay && (s = panel_enc(EN_PRESET)) != 0) {\\n        if (gen_on())",
+replace(SRC/"ui_input.c","if (!lay && (s = panel_enc(EN_PRESET)) != 0) {\n        if (gen_on())",
         """if (!lay && (s = panel_enc(EN_PRESET)) != 0) {
         unsigned sec=ms_ui_section();
         if(sec==MS_UI_LFO&&ms_pages.page[sec]==2) {
             ms_pages.route[song.sel]=(uint8_t)clamp((int32_t)ms_pages.route[song.sel]+s,0,15);ui.force=1;
         } else if(sec) { /* no legacy preset loading on SYNTH pages */ }
         else if (gen_on())""")
-replace(SRC/"ui_input.c","        else\\n            nav_select(s);",
+replace(SRC/"ui_input.c","        else\n            nav_select(s);",
         """        else {
             unsigned sec=ms_ui_section();
             if(sec&&sec!=MS_UI_HOME) {
