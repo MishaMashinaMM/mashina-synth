@@ -90,6 +90,10 @@ static void ms_web_init(void)
     ms_fm1_ready=1;
 }
 MS_WEB_EXPORT unsigned web_synth_ready(void){return ms_fm1_ready;}
+MS_WEB_EXPORT int web_synth_glo_value(unsigned page,unsigned t,unsigned k){return ms_glo_value(page,t,k);}
+MS_WEB_EXPORT unsigned web_synth_glo_page(void){return ms_glo_page();}
+MS_WEB_EXPORT unsigned web_synth_glo_notes(unsigned t){return ms_pool_track_notes(&ms_fm1_pool,t);}
+MS_WEB_EXPORT unsigned web_synth_glo_pending(void){return drum_delay_pending;}
 MS_WEB_EXPORT uint8_t *web_synth_buffer(void){return ms_web_buffer;}
 MS_WEB_EXPORT unsigned web_synth_capacity(void){return MS_WEB_BYTES;}
 MS_WEB_EXPORT unsigned web_synth_slot(unsigned k,unsigned field)

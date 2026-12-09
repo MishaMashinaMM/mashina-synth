@@ -25,6 +25,7 @@
 #include "../../synth/pcm_page.c"
 #include "../../synth/render_page.c"
 #include "../../synth/local_keys.h"
+#include "../../firmware/src/midi_rx.h"
 
 /* Original generated test waves, no proprietary samples. Approx. C4 at FS. */
 static const uint8_t ms_demo_blob[]={
@@ -174,12 +175,14 @@ static void ms_fm1_init(void)
     }
     ms_fm1_ready=1;
 }
+static void drum_delay_drop_track(uint32_t ti);
 static void ms_fm1_on(track_t *t,uint32_t note,uint32_t vel)
 {
     unsigned i=(unsigned)(t-trk);
     if (i>=MS_TRACKS || i>=trk_live || t->p[P_MUTE] || note>127 || vel>127) return;
     if (!ms_fm1_ready) return;
-    ms_pool_note_on(&ms_fm1_pool,i,note,vel,ms_midi_pitch(note));
+    uint64_t pitch=(uint64_t)ms_midi_pitch(note)*ms_edit_pitch(song.g[G_TUNE]+midi_fine[i])>>16;
+    ms_pool_note_on(&ms_fm1_pool,i,note,vel,pitch>UINT32_MAX?UINT32_MAX:pitch?(uint32_t)pitch:1u);
 }
 static void ms_fm1_off(track_t *t,uint32_t note)
 {
@@ -188,6 +191,8 @@ static void ms_fm1_off(track_t *t,uint32_t note)
 static void ms_fm1_stop(track_t *t)
 {
     unsigned i=(unsigned)(t-trk);
+    if(i>=MS_TRACKS)return;
+    drum_delay_drop_track(i);
     ms_local_clear_track(&ms_keybed,i);
     if (ms_fm1_ready) ms_pool_stop_track(&ms_fm1_pool,i);
 }

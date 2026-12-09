@@ -73,10 +73,14 @@ else:
         flash_ok=ms_id==0x856014u||ms_id==0xB36014u;
         settings_fresh();return;""")
 voice=SRC/"voice.c"
-for name in ("trk_note_on","trk_note_on_raw"):
-    inject(voice,f"static void {name}(track_t *t, uint32_t note, uint32_t vel)","ms_fm1_on(t,note,vel); return;")
-for name in ("trk_note_off","trk_note_off_raw"):
-    inject(voice,f"static void {name}(track_t *t, uint32_t note)","ms_fm1_off(t,note); return;")
+# Keep the inherited bounded timing queue, but all SYNTH tracks are melodic.
+inject(voice,"static int timing_is_drum(uint32_t engine)","(void)engine;return 0;")
+inject(voice,"static void trk_note_on(track_t *t, uint32_t note, uint32_t vel)",
+       "if(!t->p[P_MUTE]&&!drum_delay_enqueue(t,note,vel))ms_fm1_on(t,note,vel);return;")
+inject(voice,"static void trk_note_on_raw(track_t *t, uint32_t note, uint32_t vel)","ms_fm1_on(t,note,vel);return;")
+inject(voice,"static void trk_note_off(track_t *t, uint32_t note)",
+       "if(!drum_delay_release(t,note))ms_fm1_off(t,note);return;")
+inject(voice,"static void trk_note_off_raw(track_t *t, uint32_t note)","ms_fm1_off(t,note);return;")
 inject(voice,"static void trk_all_off(track_t *t)","ms_fm1_stop(t);")
 inject(voice,"static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)","return ms_fm1_render(t,out,n);")
 # Local keyboard dispatch, not MIDI-channel broadcast. Keep splash, UI
@@ -103,7 +107,7 @@ replace(seq,"            else if (song.grid)", """            else if (!song.gri
                     int32_t pitch=source+midi_transpose[i];
                     if(pitch<0||pitch>127) continue;
                     if(ms_local_press(&ms_keybed,k,i,(unsigned)pitch)&&!midi_note_held(&trk[i],(unsigned)pitch))
-                        ms_fm1_on(&trk[i],(unsigned)pitch,midi_sound_velocity(i,100));
+                        trk_note_on(&trk[i],(unsigned)pitch,midi_sound_velocity(i,100));
                 }
                 continue;
             }
@@ -111,7 +115,7 @@ replace(seq,"            else if (song.grid)", """            else if (!song.gri
 replace(seq,"            if (kb_note[k] == KB_SILENT) {\n                lv.kb", """            for(unsigned i=0;i<MS_TRACKS;++i) {
                 int pitch=ms_local_release(&ms_keybed,k,i);
                 if(pitch>=0&&!midi_note_held(&trk[i],(unsigned)pitch))
-                    ms_fm1_off(&trk[i],(unsigned)pitch);
+                    trk_note_off(&trk[i],(unsigned)pitch);
             }
             if (kb_note[k] == KB_SILENT) {
                 lv.kb""")
@@ -119,12 +123,15 @@ inject(SRC/"midi_control.c","static int midi_local_held(const track_t *t, uint32
        "if(ms_local_held(&ms_keybed,trk_index(t),note)) return 1;")
 inject(SRC/"midi_control.c","static int midi_track_held(uint32_t track)",
        "if(ms_local_track_held(&ms_keybed,track)) return 1;")
+# Every SYNTH track is melodic, irrespective of the retired engine ID.
+replace(SRC/"midi_control.c","pitch = (int32_t)note + ((drum_track(t) || t->eng_req == ENGI_DRUMLAB) ? 0 : midi_transpose[i]);",
+        "pitch = (int32_t)note + midi_transpose[i];")
 # HOME retains the old SELECT navigation and macros. The Controls page
 # uses the actual SYNTH live controls instead of retired engine parameters.
 replace(SRC/"ui_draw.c","static void ui_draw_body(uint32_t counting)\n{",
         '#include "../../synth/fm1_pages.c"\nstatic void ui_draw_body(uint32_t counting)\n{')
 replace(SRC/"ui_draw.c","    if (ui.confirm == CF_DICE_ALL) {                    /* (0.8.5) GEN:",
-        """    {unsigned sec=ms_ui_section();if(sec){ms_ui_draw_pages(sec);return;}ms_ui_draw_signature=UINT32_MAX;}
+        """    {unsigned sec=ms_ui_section();if(sec){ms_ui_draw_pages(sec);return;}ms_ui_draw_signature=UINT32_MAX;ms_glo_invalidate();}
     if (ui.confirm == CF_DICE_ALL) {                    /* (0.8.5) GEN:""")
 replace(SRC/"ui_input.c","if (!lay && (s = panel_enc(EN_PRESET)) != 0) {\n        if (gen_on())",
         """if (!lay && (s = panel_enc(EN_PRESET)) != 0) {
@@ -133,22 +140,25 @@ replace(SRC/"ui_input.c","if (!lay && (s = panel_enc(EN_PRESET)) != 0) {\n      
             ms_pages.route[song.sel]=(uint8_t)clamp((int32_t)ms_pages.route[song.sel]+s,0,15);ui.force=1;
         } else if(sec==MS_UI_EDIT) {
             ms_pages.edit_target[song.sel]=(uint8_t)clamp((int32_t)ms_pages.edit_target[song.sel]+s,0,MS_EDIT_PATCH);ui.force=1;
-        } else if(sec) { /* no legacy preset loading on SYNTH pages */ }
+        } else if(sec || (!ui.home&&!ui.menu&&!dlg_on()&&nav_sec()==SEC_GLO)) { /* PRESET unused in GLO */ }
         else if (gen_on())""")
 replace(SRC/"ui_input.c","        else\n            nav_select(s);",
         """        else {
             unsigned sec=ms_ui_section();
-            if(sec&&sec!=MS_UI_HOME) {
+            if(sec&&sec!=MS_UI_HOME&&sec!=MS_UI_GLO) {
                 ms_ui_select(sec,song.sel,s);ui.force=1;
             } else nav_select(s);
         }""")
 replace(SRC/"ui_input.c","        if (home_macros()) {                            /* (0.8.5) HOME's MACROS / ROUTES:",
         """        {unsigned sec=ms_ui_section();
+        if(sec==MS_UI_GLO) {
+            ms_glo_turn(k,s);continue;
+        }
         if(sec) {
             uint32_t irq=irq_save();
             int changed=ms_control_turn(&ms_fm1_pool,song.sel,sec,ms_ui_page(sec,song.sel),ms_ui_target(sec,song.sel),k,s);
             irq_restore(irq);
-            if(changed){ui.hot_col=(uint8_t)k;ui.hot_t=40;ui.force=1;}
+            if(changed){if(sec!=MS_UI_HOME&&!(sec==MS_UI_ENV&&ms_ui_page(sec,song.sel)==0))drum_delay_drop_track(song.sel);ui.hot_col=(uint8_t)k;ui.hot_t=40;ui.force=1;}
             continue;
         }}
         if (home_macros()) {                            /* (0.8.5) HOME's MACROS / ROUTES:""")

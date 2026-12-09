@@ -58,6 +58,32 @@ turn(2,-4);assert.deepEqual(pageNumber(screen()),pageNumber(grain3),"remember os
 // Return to initial PCM patch for the sample pool smoke test.
 turn(0,-2);turn(3,-1);turn(3,-1);
 console.log("EDIT navigation: PCM, TABLE, GRAIN, PATCH, per-target page memory passed");
+// Exercise the real panel and state consumed by MIDI/mixer/FX.
+tap(5);const mixer=screen();assert.equal(ex.web_synth_glo_page(),0);
+const gv=(p,t,k)=>ex.web_synth_glo_value(p,t,k);
+const vol=gv(0,0,1);turn(4,-1);assert.ok(gv(0,0,1)<vol);turn(4,1);
+const rx=gv(0,0,0);turn(3,1);assert.equal(gv(0,0,0),rx+1);turn(3,-1);
+turn(1,1);const t2=screen();assert.notDeepEqual(t2,mixer);turn(1,-1);
+turn(0,1);assert.equal(ex.web_synth_glo_page(),1);
+const min=gv(1,0,0);turn(3,1);assert.ok(gv(1,0,0)>min);turn(3,-1);
+turn(0,1);assert.equal(ex.web_synth_glo_page(),2);
+turn(3,1);assert.equal(gv(2,0,0),1);turn(3,-1);
+turn(4,1);assert.equal(gv(2,0,1),1);turn(4,-1);
+turn(5,10);assert.ok(gv(2,0,2)>0);turn(5,-32);
+turn(6,1);assert.equal(gv(2,0,3),1);turn(6,-1);
+turn(0,1);assert.equal(ex.web_synth_glo_page(),3);
+const send=gv(3,0,2);turn(5,1);assert.ok(gv(3,0,2)>send);turn(5,-1);
+turn(0,1);assert.equal(ex.web_synth_glo_page(),4);
+turn(3,1);assert.ok(gv(4,0,0)>0);turn(3,-1);
+turn(0,1);assert.equal(ex.web_synth_glo_page(),5);
+turn(5,1);assert.equal(gv(5,0,2),1);turn(5,-1);
+turn(0,1);assert.equal(ex.web_synth_glo_page(),6);
+turn(4,1);assert.equal(gv(6,0,1),1);turn(4,-1);
+turn(0,1);assert.equal(ex.web_ble_page(),1);
+turn(3,1);turn(4,1);turn(6,1);assert.equal(ex.web_ble_status()&5,5);
+turn(3,-1);
+turn(0,-1);tap(4);tap(5);assert.equal(ex.web_synth_glo_page(),6,"GLO remembers last page");
+console.log("GLO four-track mixer, zones, tuning, sends, EQ, performance, system, simulated Bluetooth and page memory passed");
 
 assert.equal(ex.web_synth_ready(),1);
 assert.equal(Array.from({length:64},(_,k)=>ex.web_synth_slot(k,0)).filter(Boolean).length,16);

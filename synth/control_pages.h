@@ -3,7 +3,7 @@
 #define MS_CONTROL_PAGES_H
 #include "pool.h"
 #include "env_page.h"
-enum { MS_UI_NONE, MS_UI_SEL, MS_UI_ENV, MS_UI_LFO, MS_UI_HOME, MS_UI_EDIT };
+enum { MS_UI_NONE, MS_UI_SEL, MS_UI_ENV, MS_UI_LFO, MS_UI_HOME, MS_UI_EDIT, MS_UI_GLO };
 enum { MS_EDIT_PATCH=4, MS_EDIT_TARGETS=5 };
 typedef struct {uint8_t page[5],route[MS_TRACKS],edit_target[MS_TRACKS],edit_page[MS_TRACKS][MS_EDIT_TARGETS];} ms_control_pages;
 typedef struct {const char *label,*unit,*named;int32_t value,min,max;uint8_t kind,active;} ms_control_cell;
