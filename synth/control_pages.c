@@ -359,3 +359,77 @@ int ms_control_turn(ms_pool *p,unsigned t,unsigned s,unsigned page,unsigned rout
     } else return 0;
     return ms_pool_edit_patch(p,t,&r);
 }
+
+/* Recompile only the coefficients/graph controls supported by REC. Reader
+ * count, sample descriptors, oscillator modes, TABLE geometry and grain
+ * size never change. Retain phase, envelopes and note ownership. */
+static int ms_macro_live_recipe(ms_pool *p,unsigned t,const ms_recipe *r)
+{
+    ms_part *a=&p->part[t];ms_plan plan;
+    if(!ms_plan_compile(&plan,p->bank,r)||plan.count!=a->plan.count||plan.osc_mask!=a->plan.osc_mask)return 0;
+    if(a->cache)return 0;
+    unsigned cost=ms_plan_cost(&plan),used=ms_pool_cost(p);
+    for(unsigned i=0;i<MS_NOTES;++i)if(p->note[i].active&&p->note[i].track==t&&!p->note[i].frozen){
+        used=used-p->note[i].cost+cost;
+        for(unsigned j=0;j<p->note[i].count;++j){
+            unsigned k=plan.index[j];const ms_reader *rd=&p->reader[p->note[i].reader[j]];
+            uint32_t old=a->recipe.osc[k].rate_q16;
+            if(!old||((uint64_t)rd->pcm.step_q16*r->osc[k].rate_q16/old)>UINT32_MAX)return 0;
+        }
+    }
+    if(p->cost_budget&&used>p->cost_budget)return 0;
+    for(unsigned i=0;i<MS_NOTES;++i)if(p->note[i].active&&p->note[i].track==t&&!p->note[i].frozen){
+        ms_note *n=&p->note[i];n->cost=(uint8_t)cost;n->interaction=r->interaction;
+        for(unsigned j=0;j<n->count;++j){
+            unsigned k=plan.index[j];ms_reader *rd=&p->reader[n->reader[j]];
+            if(r->osc[k].rate_q16!=a->recipe.osc[k].rate_q16){
+                uint64_t step=(uint64_t)rd->pcm.step_q16*r->osc[k].rate_q16/a->recipe.osc[k].rate_q16;
+                rd->pcm.step_q16=step?(uint32_t)step:1u;
+            }
+            rd->gain=r->osc[k].gain;
+        }
+    }
+    a->recipe=*r;a->plan=plan;return 1;
+}
+int ms_macro_control_get(const ms_pool *p,unsigned t,unsigned type,unsigned id,ms_control_cell *c)
+{
+    if(!p||t>=MS_TRACKS||!ms_macro_address_valid(type,id)||type>=MS_MC_TRACK_FX)return 0;
+    unsigned page=id>>6,target=(id>>2)&15u,k=id&3u,section=MS_UI_EDIT;
+    const ms_part *a=&p->part[t];const ms_recipe *r=&a->recipe;
+    if(type==MS_MC_HOME){section=MS_UI_HOME;page=target=0;}
+    else if(type==MS_MC_ENV){section=MS_UI_ENV;page=id/4;target=0;}
+    else if(type==MS_MC_LFO){section=MS_UI_LFO;if(page<2)target=0;else if(target>=r->routes||r->route[target].source==MS_ROUTE_OFF)return 0;}
+    else if(type==MS_MC_PATCH){target=MS_EDIT_PATCH;if((page==1||(page==2&&k<2))&&r->interaction!=MS_PAIRS)return 0;}
+    else if(!r->osc[target].enabled||(type==MS_MC_TABLE&&r->wave[target].mode!=MS_MODE_TABLE)||
+            (type==MS_MC_GRAIN&&r->wave[target].mode!=MS_MODE_GRAIN))return 0;
+    if(!ms_control_get(p,t,section,page,target,k,c)||!c->active||c->max<=c->min)return 0;
+    return 1;
+}
+int ms_macro_control_set(ms_pool *p,unsigned t,unsigned type,unsigned id,unsigned value)
+{
+    ms_control_cell c;if(value>127||!ms_macro_control_get(p,t,type,id,&c))return 0;
+    int32_t x=c.min+((int32_t)value*(c.max-c.min)+63)/127;
+    ms_part *a=&p->part[t];ms_recipe r=a->recipe;
+    unsigned page=id>>6,target=(id>>2)&15u,k=id&3u;
+    if(type==MS_MC_HOME|| (type==MS_MC_ENV&&id<4)){
+        if(type==MS_MC_HOME&&k<2){if(!k)a->live.level=(uint16_t)x;else a->live.cutoff=(uint16_t)x;return 1;}
+        if(!a->adsr.enabled)ms_adsr_default(&a->adsr);
+        if(type==MS_MC_HOME){if(k==2)a->adsr.attack_ms=(uint16_t)x;else a->adsr.release_ms=(uint16_t)x;}
+        else if(!k)a->adsr.attack_ms=(uint16_t)x;else if(k==1)a->adsr.decay_ms=(uint16_t)x;else if(k==2)a->adsr.sustain=(uint16_t)x;else a->adsr.release_ms=(uint16_t)x;
+        return 1;
+    }
+    if(type==MS_MC_ENV){if(!ms_env_set(&r.env[id/4-1],k,x))return 0;}
+    else if(type==MS_MC_LFO){
+        if(page<2){ms_lfo *l=&r.lfo[page*2+k/2];if(k&1)l->increment=ms_ui_rates[x];else l->shape=(uint8_t)x;}
+        else r.route[target].amount=(int16_t)x;
+    }else if(type==MS_MC_OSC){
+        ms_osc_recipe *o=&r.osc[target];if(k==1)o->gain=(uint16_t)x;
+        else {int cents=ms_edit_cents(o->rate_q16),coarse=ms_edit_coarse(cents);o->rate_q16=ms_edit_pitch(k==2?x*100+cents-coarse*100:coarse*100+x);}
+    }else if(type==MS_MC_TABLE)r.wave[target].scan=(uint16_t)x;
+    else if(type==MS_MC_GRAIN){if(!ms_grain_set(&r.grain[target],page-1,k,x))return 0;}
+    else if(type==MS_MC_PATCH){
+        if(!page){if(!ms_filter_set(&r.filter,k,x))return 0;}
+        else if(!ms_pair_set(&r,page-1,k,x))return 0;
+    }else return 0;
+    return ms_macro_live_recipe(p,t,&r);
+}

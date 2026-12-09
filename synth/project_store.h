@@ -2,7 +2,8 @@
 #ifndef MS_PROJECT_STORE_H
 #define MS_PROJECT_STORE_H
 #include "nor_store.h"
-enum { MS_PROJECT_SLOTS=4, MS_PROJECT_TRACK_BYTES=384, MS_PROJECT_BYTES=MS_TRACKS*MS_PROJECT_TRACK_BYTES, MS_PROJECT_FX=10, MS_PROJECT_GLOBAL=56, MS_PROJECT_META=128 };
+#include "macro_model.h"
+enum { MS_PROJECT_SLOTS=4, MS_PROJECT_TRACK_BYTES=384, MS_PROJECT_BYTES=MS_TRACKS*MS_PROJECT_TRACK_BYTES, MS_PROJECT_FX=10, MS_PROJECT_GLOBAL=56, MS_PROJECT_META=128+MS_MACROS*MS_MACRO_BYTES };
 typedef struct {
     ms_recipe recipe;
     ms_live live;
@@ -19,6 +20,7 @@ typedef struct {
     uint8_t selected,local_all,runtime_valid,eq_on;
     int8_t eq[3];
     int16_t global[MS_PROJECT_GLOBAL];
+    uint8_t macro_count,macro[MS_MACROS][MS_MACRO_BYTES];
 } ms_project;
 void ms_project_default(ms_project *);
 void ms_project_track_default(ms_project_track *,unsigned track);

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "project_store.h"
-#define MP_MAGIC UINT32_C(0x3450534d) /* MSP4: track mixer/tuning/FX and shared runtime settings */
+#define MP_MAGIC UINT32_C(0x3550534d) /* MSP5: project CC macro table */
 enum { MP_HEAD=32, MP_USED=378 };
 enum { MP_RECORD=MS_PROJECT_BYTES+MS_PROJECT_META, MP_PAIR_BYTES=2*MP_RECORD };
 _Static_assert(MP_HEAD+MP_PAIR_BYTES<=MS_FLASH_SECTOR,"two projects must fit one sector");
@@ -467,6 +467,8 @@ int ms_project_valid(const ms_project *s)
     if(!s||s->selected>=MS_TRACKS||s->local_all>1||s->runtime_valid>1||s->eq_on>1)return 0;
     for(unsigned i=0;i<3;++i)if(s->eq[i]< -15||s->eq[i]>15)return 0;
     for(unsigned i=0;i<MS_TRACKS;++i)if(!mp_track_valid(&s->track[i]))return 0;
+    if(s->macro_count>MS_MACROS)return 0;
+    for(unsigned i=0;i<s->macro_count;++i)if(!ms_macro_row_valid(s->macro[i]))return 0;
     return 1;
 }
 /* Include playback metadata in the identity; no native padding or pointer. */
@@ -547,16 +549,22 @@ static void mp_meta_encode(uint8_t *b,const ms_project *s)
     b[0]=s->selected;b[1]=s->local_all;b[2]=s->runtime_valid;b[3]=s->eq_on;
     for(unsigned i=0;i<3;++i)b[4+i]=(uint8_t)s->eq[i];
     for(unsigned i=0;i<MS_PROJECT_GLOBAL;++i)mp_put(b+8+2*i,(uint16_t)s->global[i],2);
+    b[7]=s->macro_count;
+    for(unsigned i=0;i<s->macro_count;++i)for(unsigned j=0;j<MS_MACRO_BYTES;++j)b[128+i*MS_MACRO_BYTES+j]=s->macro[i][j];
 }
 static int mp_meta_decode(ms_project *s,const uint8_t *b,unsigned present)
 {
     if(!present){for(unsigned i=0;i<MS_PROJECT_META;++i)if(b[i])return 0;return 1;}
-    if(b[0]>=MS_TRACKS||b[1]>1||b[2]>1||b[3]>1||b[7])return 0;
+    if(b[0]>=MS_TRACKS||b[1]>1||b[2]>1||b[3]>1||b[7]>MS_MACROS)return 0;
     for(unsigned i=0;i<3;++i)if((int8_t)b[4+i]< -15||(int8_t)b[4+i]>15)return 0;
-    for(unsigned i=8+2*MS_PROJECT_GLOBAL;i<MS_PROJECT_META;++i)if(b[i])return 0;
+    for(unsigned i=8+2*MS_PROJECT_GLOBAL;i<128;++i)if(b[i])return 0;
+    for(unsigned i=0;i<MS_MACROS;++i){const uint8_t *r=b+128+i*MS_MACRO_BYTES;
+        if(i<b[7]){if(!ms_macro_row_valid(r))return 0;}
+        else for(unsigned j=0;j<MS_MACRO_BYTES;++j)if(r[j])return 0;}
     if(s){s->selected=b[0];s->local_all=b[1];s->runtime_valid=b[2];s->eq_on=b[3];
         for(unsigned i=0;i<3;++i)s->eq[i]=(int8_t)b[4+i];
-        for(unsigned i=0;i<MS_PROJECT_GLOBAL;++i)s->global[i]=mp_signed16(mp_get(b+8+2*i,2));}
+        for(unsigned i=0;i<MS_PROJECT_GLOBAL;++i)s->global[i]=mp_signed16(mp_get(b+8+2*i,2));
+        s->macro_count=b[7];for(unsigned i=0;i<MS_MACROS;++i)for(unsigned j=0;j<MS_MACRO_BYTES;++j)s->macro[i][j]=b[128+i*MS_MACRO_BYTES+j];}
     return 1;
 }
 static int mp_scan(const ms_nor_io *io,uint32_t base,unsigned group,uint32_t *seq,unsigned *mask,unsigned want,ms_project *out)

@@ -96,6 +96,16 @@ int main(void)
     assert(ms_control_turn(&e,0,MS_UI_SEL,0,0,0,-1)&&e.part[0].plan.wave_mask==1&&!e.part[0].plan.mismatch_mask);
     assert(ms_control_turn(&e,0,MS_UI_SEL,1,0,0,1));
     assert(ms_control_turn(&e,0,MS_UI_EDIT,0,0,1,1)&&e.part[0].direct_slot==0);
+    /* Macro changes use stable addresses and preserve existing notes. */
+    assert(ms_pool_select_synth(&e,0));assert(ms_pool_note_on(&e,0,60,127,65536));
+    unsigned notes=ms_pool_track_notes(&e,0);
+    assert(ms_macro_control_set(&e,0,MS_MC_OSC,1,64));
+    assert(e.part[0].recipe.osc[0].gain==16513&&ms_pool_track_notes(&e,0)==notes);
+    assert(ms_macro_control_set(&e,0,MS_MC_TABLE,67,127));
+    assert(e.part[0].recipe.wave[0].scan==32768&&ms_pool_track_notes(&e,0)==notes);
+    assert(!ms_macro_control_set(&e,0,MS_MC_GRAIN,65,127));
+    assert(ms_macro_control_set(&e,0,MS_MC_HOME,1,0)&&e.part[0].live.cutoff==0);
+    puts("REC macro absolute targets, live reader preservation, mode suspension passed");
     puts("SEL/ENV/LFO and EDIT: PCM, TABLE, GRAIN, pitch, filter, pairs, fold, source bounds and DIRECT preservation passed");
     return 0;
 }
