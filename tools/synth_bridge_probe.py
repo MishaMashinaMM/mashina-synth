@@ -23,6 +23,7 @@ def inject(p,signature,code):
 # Match the actual four-track instrument; old project format is deliberately
 # not supported. This is a size-only probe, not a runnable legacy UI.
 replace(SRC/"core.h","#define NPART 6","#define NPART 4")
+replace(SRC/"midi_control.c",'_Static_assert(NTRK == 6, "MIDI ownership has six track bits");','_Static_assert(NTRK > 0 && NTRK <= 6, "MIDI owner bits fit below pedal flag");')
 replace(SRC/"felucca.c",'#include "voice.c"','#include "../../synth/fm1_bridge.c"\n#include "voice.c"')
 replace(SRC/"main.c","    audio_init();","    ms_fm1_init();\n    audio_init();")
 voice=SRC/"voice.c"

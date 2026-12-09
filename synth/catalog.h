@@ -37,7 +37,7 @@ typedef struct {
 } ms_catalog_io;
 /* Caller owns immutable nonoverlapping input until return. This synchronous
  * control-path operation streams at most 128 frames per write/read. */
-int ms_catalog_import(ms_catalog *,ms_pool *,ms_stream *,unsigned slot,const ms_pcm_sample *,unsigned rate_shift,const ms_catalog_io *,unsigned confirmed);
+int ms_catalog_import(ms_catalog *,ms_pool *,ms_stream *,unsigned slot,const ms_pcm_sample *,unsigned sample_rate,const ms_catalog_io *,unsigned confirmed);
 /* Adapter makes FREEZE and external import share precisely the same
  * physical allocation and transaction callbacks. The durable recipe writer
  * must save provenance separately before target invalidation. */

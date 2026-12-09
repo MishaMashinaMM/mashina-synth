@@ -1,0 +1,70 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "nor_store.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+typedef struct {uint8_t flash[MS_STORE_HI-MS_STORE_LO];unsigned writes,fail;} mock;
+static int range(uint32_t off,unsigned n)
+{return n&&off>=MS_STORE_LO&&off<MS_STORE_HI&&n<=MS_STORE_HI-off;}
+static int read_n(void *x,uint32_t off,void *p,unsigned n)
+{mock *m=x;assert(range(off,n));memcpy(p,m->flash+off-MS_STORE_LO,n);return 1;}
+static int erase_n(void *x,uint32_t off)
+{mock *m=x;assert(range(off,4096)&&!(off&4095));if(++m->writes==m->fail)return 0;memset(m->flash+off-MS_STORE_LO,255,4096);return 1;}
+static int prog_n(void *x,uint32_t off,const void *src,unsigned n)
+{mock *m=x;assert(range(off,n));const uint8_t *p=src;uint8_t *q=m->flash+off-MS_STORE_LO;
+ unsigned limit=++m->writes==m->fail?n/2:n;for(unsigned i=0;i<limit;++i){assert((q[i]&p[i])==p[i]);q[i]&=p[i];}return limit==n;}
+static const void *map_n(void *x,uint32_t off,unsigned n)
+{mock *m=x;assert(ms_flash_wave_range(off,n));return m->flash+off-MS_STORE_LO;}
+static int save_recipe(void *x,unsigned t,const ms_recipe *r,const ms_live *l,const ms_render_spec *spec)
+{(void)x;(void)t;(void)r;(void)l;(void)spec;return 1;} /* journal tested separately later */
+static int finish(ms_stream *s,ms_pool *p){int rc;do{rc=ms_stream_step(s,p);}while(!rc);return rc;}
+int main(void)
+{
+    static mock m,baseline;
+    memset(m.flash,0x55,sizeof m.flash);
+    ms_nor_io hal={&m,read_n,erase_n,prog_n,map_n};
+    static ms_nor_store store;static ms_catalog c;static ms_pool p;static ms_stream s;static ms_catalog_freezer f;
+    assert(ms_nor_init(&store,&hal));
+    assert(!ms_nor_mount(&store,&c,1,1)&&!m.writes);
+    assert(!ms_nor_clean_install(&store,0)&&!m.writes);
+    assert(ms_nor_clean_install(&store,1)&&ms_nor_mount(&store,&c,1,0));
+    ms_pool_init(&p,24,48);ms_catalog_io io=ms_nor_catalog_io(&store);
+    assert(ms_catalog_connect_freezer(&f,&c,&p,&s,&io,save_recipe));
+    static int16_t a[64],b[64];for(unsigned i=0;i<64;++i){a[i]=i*100;b[i]=i*200;}
+    ms_pcm_sample aa={a,64,0,64},bb={b,64,0,64};
+    unsigned calls=m.writes;
+    assert(!ms_catalog_import(&c,&p,&s,0,&aa,8000,&io,1)&&m.writes==calls);
+    assert(ms_nor_mount(&store,&c,2,1));ms_stream_bank(&s,&p,&c.bank);
+    assert(ms_catalog_import(&c,&p,&s,0,&aa,8000,&io,1));
+    assert(ms_catalog_import(&c,&p,&s,63,&bb,16000,&io,1));
+    baseline=m;
+    /* Cut each erase/program of replace: previous waveform, new waveform,
+     * or empty destination, but never partial data nor lost other slot. */
+    for(unsigned cut=1;cut<=136;++cut) {
+        m=baseline;m.writes=0;m.fail=cut;
+        assert(ms_nor_init(&store,&hal)&&ms_nor_mount(&store,&c,3,1));
+        ms_pool_init(&p,24,48);ms_stream_bank(&s,&p,&c.bank);
+        (void)ms_catalog_import(&c,&p,&s,0,&bb,12345,&io,1);
+        m.fail=0;
+        assert(ms_nor_init(&store,&hal)&&ms_nor_mount(&store,&c,4,1));
+        assert(c.bank.slot[63].data&&ms_pcm_at(&c.bank.slot[63],63)==12600);
+        if(c.bank.slot[0].data) {
+            int32_t end=ms_pcm_at(&c.bank.slot[0],63);
+            assert((end==6300&&c.bank.sample_rate[0]==8000)||(end==12600&&c.bank.sample_rate[0]==12345));
+        }
+    }
+    m=baseline;assert(ms_nor_init(&store,&hal)&&ms_nor_mount(&store,&c,5,1));
+    ms_pool_init(&p,24,48);assert(ms_catalog_connect_freezer(&f,&c,&p,&s,&io,save_recipe));
+    ms_recipe r={0};r.osc[0]=(ms_osc_recipe){1,0,32768,65536};
+    assert(ms_pool_patch(&p,0,&r,0));
+    ms_render_spec spec={128,32,8,1,11025};
+    assert(ms_catalog_freeze_begin(&f,0,62,&spec,1)&&finish(&s,&p)==1);
+    assert(ms_nor_init(&store,&hal)&&ms_nor_mount(&store,&c,6,1)&&c.bank.sample_rate[62]==11025&&c.bank.slot[62].loop_start==40);
+    uint32_t off=(uint32_t)((const uint8_t *)c.bank.slot[62].data-m.flash);
+    m.flash[off]^=1;
+    assert(!ms_nor_mount(&store,&c,7,1)&&!c.bank.slot[0].data&&!store.writable);
+    assert(ms_nor_clean_install(&store,1)&&ms_nor_mount(&store,&c,8,1));
+    for(unsigned i=0;i<64;++i)assert(!c.bank.slot[i].data);
+    puts("NOR catalog: explicit clean install, read-only mount, reboot, interrupted replacements, freeze persistence and CRC rejection passed");
+    return 0;
+}
