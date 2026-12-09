@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "project_store.h"
-#define MP_MAGIC UINT32_C(0x3250534d) /* MSP2, paired project records */
-enum { MP_HEAD=32, MP_USED=353 };
+#define MP_MAGIC UINT32_C(0x3350534d) /* MSP3, ADSR and retained DIRECT choice */
+enum { MP_HEAD=32, MP_USED=363 };
 enum { MP_RECORD=MS_PROJECT_BYTES+4, MP_PAIR_BYTES=2*MP_RECORD };
 _Static_assert(MP_HEAD+MP_PAIR_BYTES<=MS_FLASH_SECTOR,"two projects must fit one sector");
 static uint32_t mp_get(const uint8_t *p,unsigned n)
@@ -215,6 +215,9 @@ static void mp_encode(uint8_t *b,const ms_project_track *t)
     mp_put(b+348,(uint32_t)t->recipe.filter.resonance,2);
     mp_put(b+350,(uint32_t)t->recipe.filter.drive,2);
     mp_put(b+352,(uint32_t)t->recipe.filter.mode,1);
+    mp_put(b+353,t->adsr.attack_ms,2);mp_put(b+355,t->adsr.decay_ms,2);
+    mp_put(b+357,t->adsr.sustain,2);mp_put(b+359,t->adsr.release_ms,2);
+    b[361]=t->adsr.enabled;b[362]=t->direct_choice;
 }
 static int mp_decode(ms_project_track *t,const uint8_t *b)
 {
@@ -420,11 +423,14 @@ static int mp_decode(ms_project_track *t,const uint8_t *b)
     t->recipe.filter.resonance=(uint16_t)mp_get(b+348,2);
     t->recipe.filter.drive=(uint16_t)mp_get(b+350,2);
     t->recipe.filter.mode=(uint8_t)mp_get(b+352,1);
+    t->adsr.attack_ms=(uint16_t)mp_get(b+353,2);t->adsr.decay_ms=(uint16_t)mp_get(b+355,2);
+    t->adsr.sustain=(uint16_t)mp_get(b+357,2);t->adsr.release_ms=(uint16_t)mp_get(b+359,2);
+    t->adsr.enabled=b[361];t->direct_choice=b[362];
     return 1;
 }
 static int mp_track_valid(const ms_project_track *t)
 {
-    if(t->configured>1||t->enabled>1||t->channel<1||t->channel>16||
+    if(!ms_adsr_valid(&t->adsr)||(t->direct_choice!=MS_NONE&&t->direct_choice>=MS_SAMPLE_SLOTS)||t->configured>1||t->enabled>1||t->channel<1||t->channel>16||
        t->low>t->high||t->high>127||!t->vlow||t->vlow>t->vhigh||t->vhigh>127||
        t->volume>32768||t->live.level>32768||t->live.cutoff>32768||
        t->live.attack>32768||t->live.release>32768||
@@ -444,7 +450,7 @@ void ms_project_default(ms_project *s)
     *s=(ms_project){0};s->local_all=1;
     for(unsigned i=0;i<MS_TRACKS;++i) {
         ms_project_track *t=&s->track[i];
-        t->direct_slot=MS_NONE;t->enabled=1;t->channel=(uint8_t)(i+1);
+        t->direct_slot=t->direct_choice=MS_NONE;ms_adsr_default(&t->adsr);t->enabled=1;t->channel=(uint8_t)(i+1);
         t->high=t->vhigh=127;t->vlow=1;t->volume=32768;
         t->live=(ms_live){32768,32768,512,64};
     }
@@ -470,7 +476,7 @@ int ms_project_capture(ms_project *s,const ms_pool *p,const ms_catalog *c,unsign
     ms_project_default(s);s->selected=(uint8_t)selected;s->local_all=(uint8_t)local_all;
     for(unsigned i=0;i<MS_TRACKS;++i) {
         const ms_part *a=&p->part[i];ms_project_track *t=&s->track[i];
-        t->configured=a->configured;t->recipe=a->recipe;t->live=a->live;
+        t->configured=a->configured;t->recipe=a->recipe;t->live=a->live;t->adsr=a->adsr;t->direct_choice=a->direct_choice;
         t->volume=a->volume;t->pan=a->pan;t->enabled=a->enabled;t->channel=a->channel;
         t->low=a->low;t->high=a->high;t->vlow=a->vlow;t->vhigh=a->vhigh;
         t->direct_slot=a->direct_slot;
@@ -483,7 +489,7 @@ int ms_project_capture(ms_project *s,const ms_pool *p,const ms_catalog *c,unsign
                    x->loop_end==y->loop_end&&ms_rate_hz(c->bank.sample_rate[k])==ms_rate_hz(a->cache->sample_rate))break;
             }
             if(k==MS_SAMPLE_SLOTS)return 0;
-            t->direct_slot=(uint8_t)k;
+            t->direct_slot=t->direct_choice=(uint8_t)k;
         }
         if(t->direct_slot<MS_SAMPLE_SLOTS) {
             if(!ms_pcm_valid(&c->bank.slot[t->direct_slot]))return 0;
@@ -513,7 +519,7 @@ int ms_project_apply_prechecked(const ms_project *s,ms_pool *p,const ms_catalog 
         *a=(ms_part){0};a->direct_slot=MS_NONE;a->note_limit=(uint8_t)limit;
         if(t->configured&&!ms_pool_patch(p,i,&t->recipe,0))return 0;
         if(t->direct_slot<MS_SAMPLE_SLOTS&&!ms_pool_select_direct(p,i,t->direct_slot))return 0;
-        a->live=t->live;a->volume=t->volume;a->pan=t->pan;a->enabled=t->enabled;a->channel=t->channel;
+        a->live=t->live;a->adsr=t->adsr;a->direct_choice=t->direct_choice;a->volume=t->volume;a->pan=t->pan;a->enabled=t->enabled;a->channel=t->channel;
         a->low=t->low;a->high=t->high;a->vlow=t->vlow;a->vhigh=t->vhigh;
     }
     return 1;

@@ -88,30 +88,36 @@ inject(SRC/"midi_control.c","static int midi_local_held(const track_t *t, uint32
        "if(ms_local_held(&ms_keybed,trk_index(t),note)) return 1;")
 inject(SRC/"midi_control.c","static int midi_track_held(uint32_t track)",
        "if(ms_local_track_held(&ms_keybed,track)) return 1;")
-# HOME offers direct K1..K4 track on/off, SELECT chooses local key scope.
-# This is a compile-only prototype; dedicated editor/navigation is pending.
-replace(SRC/"ui_draw.c","    (void)motion_mask(song.sel, card_mot_mask);", """    if(ui.home&&!ui.menu&&!ui.layer&&!gen_on()) {
-        static const char *const names[MS_TRACKS]={"TRACK 1","TRACK 2","TRACK 3","TRACK 4"};
-        for(unsigned i=0;i<MS_TRACKS;++i)
-            draw_column(i,names[i],trk[i].p[P_MUTE]?"OFF":"ON","",VAL(i),-1,ICON_NONE);
-        return;
-    }
-    (void)motion_mask(song.sel, card_mot_mask);""")
-inject(SRC/"ui_draw.c","static void draw_foot(void)", """if(ui.home&&!ui.menu&&!ui.layer&&!gen_on()) {
-        cv_begin(240,18,T_BG);
-        cv_text(4,1,&AF_S,"HOME > LOCAL KEYS",T_VALUE);
-        cv_text_r(236,1,&AF_S,ms_local_mode==MS_LOCAL_ALL?"ALL":"SELECTED",T_VALUE,T_BG);
-        cv_blit(0,222);return;
-    }""")
-replace(SRC/"ui_input.c","        else\n            nav_select(s);", """        else if(ui.home&&!ui.layer&&!gen_on()) {
-            ms_local_mode=s>0?MS_LOCAL_SELECTED:MS_LOCAL_ALL;ui.force=1;
-        }
-        else
-            nav_select(s);""")
-replace(SRC/"ui_input.c","        if (home_macros()) {                            /* (0.8.5) HOME's MACROS / ROUTES:", """        if(ui.home&&!ui.menu&&!ui.layer&&!gen_on()) {
-            trk[k].p[P_MUTE]=(int16_t)(s<0);
-            ui.force=1; continue;
-        }
+# HOME retains the old SELECT navigation and macros. The Controls page
+# uses the actual SYNTH live controls instead of retired engine parameters.
+replace(SRC/"ui_draw.c","static void ui_draw_body(uint32_t counting)\\n{",
+        '#include "../../synth/fm1_pages.c"\\nstatic void ui_draw_body(uint32_t counting)\\n{')
+replace(SRC/"ui_draw.c","    if (ui.confirm == CF_DICE_ALL) {                    /* (0.8.5) GEN:",
+        """    {unsigned sec=ms_ui_section();if(sec){ms_ui_draw_pages(sec);return;}}
+    if (ui.confirm == CF_DICE_ALL) {                    /* (0.8.5) GEN:""")
+replace(SRC/"ui_input.c","if (!lay && (s = panel_enc(EN_PRESET)) != 0) {\\n        if (gen_on())",
+        """if (!lay && (s = panel_enc(EN_PRESET)) != 0) {
+        unsigned sec=ms_ui_section();
+        if(sec==MS_UI_LFO&&ms_pages.page[sec]==2) {
+            ms_pages.route[song.sel]=(uint8_t)clamp((int32_t)ms_pages.route[song.sel]+s,0,15);ui.force=1;
+        } else if(sec) { /* no legacy preset loading on SYNTH pages */ }
+        else if (gen_on())""")
+replace(SRC/"ui_input.c","        else\\n            nav_select(s);",
+        """        else {
+            unsigned sec=ms_ui_section();
+            if(sec&&sec!=MS_UI_HOME) {
+                ms_pages.page[sec]=(uint8_t)clamp((int32_t)ms_pages.page[sec]+s,0,(int32_t)ms_control_count(sec)-1);ui.force=1;
+            } else nav_select(s);
+        }""")
+replace(SRC/"ui_input.c","        if (home_macros()) {                            /* (0.8.5) HOME's MACROS / ROUTES:",
+        """        {unsigned sec=ms_ui_section();
+        if(sec) {
+            uint32_t irq=irq_save();
+            int changed=ms_control_turn(&ms_fm1_pool,song.sel,sec,ms_pages.page[sec],ms_pages.route[song.sel],k,s);
+            irq_restore(irq);
+            if(changed){ui.hot_col=(uint8_t)k;ui.hot_t=40;ui.force=1;}
+            continue;
+        }}
         if (home_macros()) {                            /* (0.8.5) HOME's MACROS / ROUTES:""")
 # Preserve the REC 700 ms toggle; the four physical shortcuts load
 # SYNTH projects, not legacy project sections.

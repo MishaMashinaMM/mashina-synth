@@ -19,6 +19,7 @@ enum { MS_TRI, MS_SAW, MS_SQUARE };
 enum { MS_MOD_GAIN, MS_MOD_RATE, MS_MOD_FOLD, MS_MOD_SCAN, MS_MOD_PHASE,
        MS_MOD_CUTOFF, MS_MOD_RESONANCE, MS_MOD_DRIVE, MS_MOD_PAIR_AMOUNT, MS_MOD_PAIR_LEVEL };
 /* Sources 0..3 LFO, 4..7 previous-frame OSC, 8..11 timed envelopes. */
+enum { MS_ROUTE_OFF=255 };
 enum { MS_SOURCE_OSC=MS_LFOS, MS_SOURCE_ENV=MS_LFOS+MS_PCM_OSCS, MS_SOURCES=MS_SOURCE_ENV+MS_ENVS };
 enum { MS_MODE_PCM, MS_MODE_TABLE, MS_MODE_GRAIN };
 enum { MS_PCM_BANK_LOOP, MS_PCM_ONESHOT, MS_PCM_REGION_LOOP };
@@ -77,6 +78,7 @@ typedef struct {
     ms_recipe recipe;
     ms_env_plan envelope[MS_ENVS];
     ms_pcm_sample region[MS_PCM_OSCS]; /* immutable trimmed descriptors */
+    uint16_t route_mask;
     uint8_t count, index[MS_PCM_OSCS], lfo_mask, audio_mask, wave_mask, grain_mask, env_mask, osc_mask, missing_mask, pcm_edit_mask;
 } ms_plan;
 typedef struct {

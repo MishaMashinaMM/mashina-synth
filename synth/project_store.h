@@ -6,10 +6,11 @@ enum { MS_PROJECT_SLOTS=4, MS_PROJECT_TRACK_BYTES=384, MS_PROJECT_BYTES=MS_TRACK
 typedef struct {
     ms_recipe recipe;
     ms_live live;
+    ms_adsr adsr;
     uint32_t direct_crc;
     uint16_t volume;
     int16_t pan;
-    uint8_t configured,direct_slot,enabled,channel,low,high,vlow,vhigh;
+    uint8_t configured,direct_slot,direct_choice,enabled,channel,low,high,vlow,vhigh;
 } ms_project_track;
 typedef struct {
     ms_project_track track[MS_TRACKS];

@@ -1,0 +1,135 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "control_pages.h"
+static const uint32_t ms_ui_rates[101]={974,1061,1155,1257,1369,1491,1624,1768,1925,2096,2283,2485,2706,2947,3209,3494,3805,4143,4512,4913,5350,5825,6343,6907,7521,8190,8918,9711,10574,11514,12538,13652,14866,16188,17627,19194,20900,22758,24782,26985,29384,31996,34841,37938,41311,44984,48983,53338,58080,63244,68866,74989,81656,88915,96820,105428,114801,125007,136121,148222,161400,175749,191374,208388,226914,247088,269055,292975,319022,347385,378269,411898,448518,488393,531813,579094,630578,686639,747684,814156,886538,965355,1051179,1144633,1246396,1357206,1477867,1609256,1752326,1908115,2077755,2262476,2463620,2682646,2921145,3180847,3463638,3771570,4106879,4471998,4869577};
+unsigned ms_control_rate_centi_hz(unsigned k)
+{return k<=100?(unsigned)(((uint64_t)ms_ui_rates[k]*4410000u+UINT64_C(2147483648))>>32):0;}
+static const char *const ms_ui_shapes[]={"TRI","SAW","SQUARE"};
+static const char *const ms_ui_types[]={"PCM","TABLE","GRAIN"};
+static const char *const ms_ui_src[]={"LFO 1","LFO 2","LFO 3","LFO 4","OSC 1","OSC 2","OSC 3","OSC 4","ENV 1","ENV 2","ENV 3","ENV 4"};
+static const char *const ms_ui_dst[]={"LEVEL","PITCH","FOLD","SCAN","PHASE","CUTOFF","RES","DRIVE","AMOUNT","LEVEL"};
+static const char *const ms_ui_units[]={"OSC 1","OSC 2","OSC 3","OSC 4"};
+static int32_t ms_ui_limit(int32_t x,int32_t lo,int32_t hi){return x<lo?lo:x>hi?hi:x;}
+static unsigned ms_ui_rate_pos(uint32_t inc)
+{unsigned k=0;while(k<100&&inc>ms_ui_rates[k]+(ms_ui_rates[k+1]-ms_ui_rates[k])/2)++k;return k;}
+unsigned ms_control_count(unsigned s){return s==MS_UI_SEL?2:s==MS_UI_ENV?5:s==MS_UI_LFO?3:s==MS_UI_HOME?1:0;}
+const char *ms_control_title(unsigned s,unsigned p)
+{
+    static const char *const sel[]={"SOURCES","PLAYBACK"},*const env[]={"AMPLITUDE","MOD 1","MOD 2","MOD 3","MOD 4"},*const lfo[]={"1-2","3-4","ROUTING"};
+    return p>=ms_control_count(s)?"":s==MS_UI_SEL?sel[p]:s==MS_UI_ENV?env[p]:s==MS_UI_LFO?lfo[p]:"CONTROLS";
+}
+static int ms_ui_slot(const ms_bank *b,unsigned k){return k<MS_SAMPLE_SLOTS&&ms_pcm_valid(&b->slot[k]);}
+static unsigned ms_ui_next_slot(const ms_bank *b,unsigned old,int dir,unsigned off)
+{
+    int k=old<64?(int)old:-1;
+    if(dir>0){for(int i=k+1;i<64;++i)if(ms_ui_slot(b,(unsigned)i))return (unsigned)i;}
+    else {for(int i=k-1;i>=0;--i)if(ms_ui_slot(b,(unsigned)i))return (unsigned)i;if(off)return MS_NONE;}
+    return old;
+}
+static int ms_ui_source_ok(const ms_recipe *r,unsigned s){return s<MS_SOURCES&&(s<MS_SOURCE_OSC||s>=MS_SOURCE_ENV||r->osc[s-MS_SOURCE_OSC].enabled);}
+static unsigned ms_ui_units_count(const ms_recipe *r,unsigned d)
+{
+    if(d==MS_MOD_GAIN||d==MS_MOD_RATE||d==MS_MOD_SCAN||d==MS_MOD_PHASE)return 4;
+    if(d>=MS_MOD_PAIR_AMOUNT)return r->interaction==MS_PAIRS?2:0;
+    if(d>=MS_MOD_CUTOFF&&d<=MS_MOD_DRIVE)return r->filter.mode!=MS_FILTER_OFF?1:0;
+    return d==MS_MOD_FOLD?1:0;
+}
+static int ms_ui_unit_ok(const ms_recipe *r,unsigned d,unsigned k)
+{
+    if(k>=ms_ui_units_count(r,d))return 0;
+    if(d==MS_MOD_GAIN||d==MS_MOD_RATE||d==MS_MOD_SCAN||d==MS_MOD_PHASE) {
+        if(!r->osc[k].enabled)return 0;
+        if(d==MS_MOD_SCAN&&r->wave[k].mode==MS_MODE_PCM)return 0;
+        if(d==MS_MOD_PHASE&&r->wave[k].mode!=MS_MODE_TABLE)return 0;
+    }
+    return 1;
+}
+static unsigned ms_ui_first_unit(const ms_recipe *r,unsigned d)
+{for(unsigned k=0;k<ms_ui_units_count(r,d);++k)if(ms_ui_unit_ok(r,d,k))return k;return MS_NONE;}
+static ms_route ms_ui_route(const ms_recipe *r,unsigned k)
+{return k<r->routes?r->route[k]:(ms_route){MS_ROUTE_OFF,MS_MOD_GAIN,0,0};}
+static void ms_ui_store_route(ms_recipe *r,unsigned k,ms_route m)
+{while(r->routes<=k)r->route[r->routes++]=(ms_route){MS_ROUTE_OFF,0,0,0};r->route[k]=m;}
+static void ms_ui_cell(ms_control_cell *c,const char *l,const char *u,const char *n,int32_t x,int32_t lo,int32_t hi,unsigned kind,unsigned active)
+{*c=(ms_control_cell){l,u,n,x,lo,hi,(uint8_t)kind,(uint8_t)active};}
+int ms_control_get(const ms_pool *p,unsigned t,unsigned s,unsigned page,unsigned route,unsigned k,ms_control_cell *c)
+{
+    if(!p||!p->bank||t>=4||k>=4||page>=ms_control_count(s)||route>=16||!c)return 0;
+    const ms_part *a=&p->part[t];const ms_recipe *r=&a->recipe;
+    ms_ui_cell(c,"","",0,0,0,0,MS_BAR_TEXT,0);
+    if(s==MS_UI_SEL) {
+        if(!page) {const ms_osc_recipe *o=&r->osc[k];ms_ui_cell(c,ms_ui_units[k],o->enabled&&r->wave[k].mode<3?ms_ui_types[r->wave[k].mode]:"",o->enabled?0:"OFF",o->enabled?o->slot+1:0,0,64,MS_BAR_SELECTOR,1);}
+        else if(!k)ms_ui_cell(c,"MODE","",a->direct_slot<64?"DIRECT":"SYNTH",a->direct_slot<64,0,1,MS_BAR_SELECTOR,1);
+        else if(k==1)ms_ui_cell(c,"SAMPLE","",a->direct_choice<64?0:"NONE",a->direct_choice<64?a->direct_choice+1:0,0,64,MS_BAR_SELECTOR,a->direct_slot<64);
+    } else if(s==MS_UI_ENV) {
+        if(!page) {static const char *const names[]={"ATTACK","DECAY","SUSTAIN","RELEASE"};
+            int32_t x=k==0?a->adsr.attack_ms:k==1?a->adsr.decay_ms:k==2?a->adsr.sustain:a->adsr.release_ms;
+            ms_ui_cell(c,names[k],k==2?"%":"ms",0,x,0,k==2?32768:10000,MS_BAR_UNIPOLAR,1);}
+        else ms_ui_cell(c,ms_env_controls[k].label,k==3?"%":"ms",0,ms_env_get(&r->env[page-1],k),0,k==3?32768:10000,MS_BAR_UNIPOLAR,1);
+    } else if(s==MS_UI_LFO) {
+        if(page<2) {unsigned i=page*2+k/2;const ms_lfo *l=&r->lfo[i];
+            static const char *const shape[]={"LFO 1 SHAPE","LFO 2 SHAPE","LFO 3 SHAPE","LFO 4 SHAPE"};
+            static const char *const rate[]={"LFO 1 RATE","LFO 2 RATE","LFO 3 RATE","LFO 4 RATE"};
+            if(!(k&1))ms_ui_cell(c,shape[i],"",ms_ui_shapes[l->shape<=2?l->shape:0],l->shape,0,2,MS_BAR_SELECTOR,1);
+            else ms_ui_cell(c,rate[i],"Hz",0,(int32_t)ms_ui_rate_pos(l->increment),0,100,MS_BAR_UNIPOLAR,1);}
+        else {ms_route m=ms_ui_route(r,route);unsigned on=m.source<MS_SOURCES,d=m.target<=MS_MOD_PAIR_LEVEL?m.target:0;
+            if(!k)ms_ui_cell(c,"SOURCE","",on?ms_ui_src[m.source]:"OFF",on?m.source+1:0,0,MS_SOURCES,MS_BAR_SELECTOR,1);
+            else if(k==1)ms_ui_cell(c,"DEST","",on?ms_ui_dst[d]:"-",d,0,MS_MOD_PAIR_LEVEL,MS_BAR_SELECTOR,on);
+            else if(k==2)ms_ui_cell(c,"UNIT","",!on?"-":d>=MS_MOD_PAIR_AMOUNT?(m.osc?"PAIR B":"PAIR A"):d>=MS_MOD_CUTOFF?"FILTER":d==MS_MOD_FOLD?"PATCH":ms_ui_units[m.osc<4?m.osc:0],m.osc,0,3,MS_BAR_SELECTOR,on&&ms_ui_units_count(r,d)>1);
+            else ms_ui_cell(c,"AMOUNT","%",0,on?m.amount:0,-32768,32767,MS_BAR_BIPOLAR,on);}
+    } else if(s==MS_UI_HOME) {
+        static const char *const name[]={"LEVEL","CUTOFF","ATTACK","RELEASE"};
+        int32_t x=k==0?a->live.level:k==1?a->live.cutoff:k==2?a->adsr.attack_ms:a->adsr.release_ms;
+        ms_ui_cell(c,name[k],k<2?"%":"ms",0,x,0,k<2?32768:10000,MS_BAR_UNIPOLAR,1);
+    }
+    return 1;
+}
+int ms_control_turn(ms_pool *p,unsigned t,unsigned s,unsigned page,unsigned route,unsigned k,int32_t delta)
+{
+    ms_control_cell c;if(!delta||!ms_control_get(p,t,s,page,route,k,&c)||!c.active)return 0;
+    ms_part *a=&p->part[t];ms_recipe r=a->recipe;int dir=delta>0?1:-1;
+    int32_t step=c.max>1000?(c.unit[0]=='m'?10:328):1;
+    int32_t x=ms_ui_limit(c.value+ms_ui_limit(delta,-32,32)*step,c.min,c.max);
+    if(s==MS_UI_SEL) {
+        if(!page) {
+            ms_osc_recipe *o=&r.osc[k];unsigned old=o->enabled?o->slot:MS_NONE;
+            unsigned next=ms_ui_next_slot(p->bank,old,dir,1);if(next==old)return 0;
+            if(next==MS_NONE)o->enabled=0;
+            else {o->enabled=1;o->slot=(uint8_t)next;if(!o->rate_q16){o->gain=8192;o->rate_q16=65536;}}
+        } else if(!k) {
+            if(dir<0){if(a->direct_slot>=64)return 0;if(!a->configured){ms_recipe empty={0};return ms_pool_patch(p,t,&empty,0);}return ms_pool_select_synth(p,t);}
+            if(a->direct_slot<64)return 0;
+            unsigned next=ms_ui_slot(p->bank,a->direct_choice)?a->direct_choice:ms_ui_next_slot(p->bank,MS_NONE,1,0);
+            return ms_pool_select_direct(p,t,next);
+        } else {unsigned next=ms_ui_next_slot(p->bank,a->direct_choice,dir,0);return next!=a->direct_choice&&ms_pool_select_direct(p,t,next);}
+    } else if(s==MS_UI_ENV&&!page) {
+        if(!a->adsr.enabled){ms_adsr_default(&a->adsr);ms_pool_stop_track(p,t);}
+        if(!k)a->adsr.attack_ms=(uint16_t)x;else if(k==1)a->adsr.decay_ms=(uint16_t)x;else if(k==2)a->adsr.sustain=(uint16_t)x;else a->adsr.release_ms=(uint16_t)x;
+        return 1;
+    } else if(s==MS_UI_HOME) {
+        if(!k)a->live.level=(uint16_t)x;else if(k==1)a->live.cutoff=(uint16_t)x;else {if(!a->adsr.enabled){ms_adsr_default(&a->adsr);ms_pool_stop_track(p,t);}if(k==2)a->adsr.attack_ms=(uint16_t)x;else a->adsr.release_ms=(uint16_t)x;}return 1;
+    } else if(s==MS_UI_ENV) {if(!ms_env_set(&r.env[page-1],k,x))return 0;}
+    else if(s==MS_UI_LFO) {
+        if(page<2) {ms_lfo *l=&r.lfo[page*2+k/2];if(k&1)l->increment=ms_ui_rates[x];else l->shape=(uint8_t)x;}
+        else {ms_route m=ms_ui_route(&r,route);
+            if(!k) {
+                /* UI order OFF, LFO1..4, ENV1..4, OSC1..4. */
+                static const uint8_t order[]={MS_ROUTE_OFF,0,1,2,3,8,9,10,11,4,5,6,7};
+                int i=0;while(i<12&&order[i]!=m.source)++i;
+                int j=i+dir;while(j>=0&&j<=12&&order[j]!=MS_ROUTE_OFF&&!ms_ui_source_ok(&r,order[j]))j+=dir;
+                if(j<0||j>12)return 0;
+                m.source=order[j];if(m.source==MS_ROUTE_OFF)m.amount=0;
+                else if(!ms_ui_unit_ok(&r,m.target,m.osc)){m.target=MS_MOD_FOLD;m.osc=0;}
+            } else if(k==1) {
+                int j=(int)m.target+dir;while(j>=0&&j<=MS_MOD_PAIR_LEVEL&&ms_ui_first_unit(&r,(unsigned)j)==MS_NONE)j+=dir;
+                if(j<0||j>MS_MOD_PAIR_LEVEL)return 0;
+                m.target=(uint8_t)j;m.osc=(uint8_t)ms_ui_first_unit(&r,(unsigned)j);
+            } else if(k==2) {
+                int j=(int)m.osc+dir;while(j>=0&&j<(int)ms_ui_units_count(&r,m.target)&&!ms_ui_unit_ok(&r,m.target,(unsigned)j))j+=dir;
+                if(j<0||j>=(int)ms_ui_units_count(&r,m.target))return 0;
+                m.osc=(uint8_t)j;
+            } else m.amount=(int16_t)x;
+            ms_ui_store_route(&r,route,m);
+        }
+    } else return 0;
+    return ms_pool_edit_patch(p,t,&r);
+}

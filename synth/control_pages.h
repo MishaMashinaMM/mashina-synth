@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#ifndef MS_CONTROL_PAGES_H
+#define MS_CONTROL_PAGES_H
+#include "pool.h"
+#include "env_page.h"
+enum { MS_UI_NONE, MS_UI_SEL, MS_UI_ENV, MS_UI_LFO, MS_UI_HOME };
+typedef struct {uint8_t page[5],route[MS_TRACKS];} ms_control_pages;
+typedef struct {const char *label,*unit,*named;int32_t value,min,max;uint8_t kind,active;} ms_control_cell;
+unsigned ms_control_rate_centi_hz(unsigned position);
+unsigned ms_control_count(unsigned section);
+const char *ms_control_title(unsigned section,unsigned page);
+int ms_control_get(const ms_pool *,unsigned track,unsigned section,unsigned page,unsigned route,unsigned knob,ms_control_cell *);
+int ms_control_turn(ms_pool *,unsigned track,unsigned section,unsigned page,unsigned route,unsigned knob,int32_t delta);
+#endif

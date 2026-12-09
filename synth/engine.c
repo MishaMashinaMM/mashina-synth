@@ -17,9 +17,11 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
     }
     for(unsigned i=0;i<r->routes;++i) {
         const ms_route *m=&r->route[i];
+        if(m->source==MS_ROUTE_OFF)continue;
         if(m->source>=MS_SOURCES || m->target>MS_MOD_PAIR_LEVEL ||
            ((m->target==MS_MOD_GAIN||m->target==MS_MOD_RATE||m->target==MS_MOD_SCAN||m->target==MS_MOD_PHASE) &&
-            (m->osc>=MS_PCM_OSCS || !r->osc[m->osc].enabled))) return 0;
+            m->osc>=MS_PCM_OSCS)) return 0;
+        if((m->target==MS_MOD_GAIN||m->target==MS_MOD_RATE||m->target==MS_MOD_SCAN||m->target==MS_MOD_PHASE)&&!r->osc[m->osc].enabled)continue;
         if(m->target>=MS_MOD_CUTOFF && m->target<=MS_MOD_DRIVE && r->filter.mode==MS_FILTER_OFF) return 0;
         if(m->target>=MS_MOD_PAIR_AMOUNT &&
            (r->interaction!=MS_PAIRS||m->osc>=MS_PAIRS_COUNT)) return 0;
@@ -30,12 +32,13 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
             if(m->amount) p->lfo_mask|=(uint8_t)(1u<<m->source);
         } else if(m->source<MS_SOURCE_ENV) {
             unsigned k=m->source-MS_SOURCE_OSC;
-            if(!r->osc[k].enabled) return 0;
+            if(!r->osc[k].enabled) continue;
             if(m->amount) p->audio_mask|=(uint8_t)(1u<<k);
         } else {
             unsigned k=m->source-MS_SOURCE_ENV;
             if(m->amount) p->env_mask|=(uint8_t)(1u<<k);
         }
+        if(m->amount)p->route_mask|=(uint16_t)(1u<<i);
     }
     for(unsigned k=0;k<MS_ENVS;++k) {
         const ms_mod_env *e=&r->env[k];
@@ -93,8 +96,9 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
         p->index[p->count++] = (uint8_t)i;
         p->osc_mask|=(uint8_t)(1u<<i);
     }
-    if (!enabled || (r->interaction==MS_ADD && gains>MS_PCM_ONE) ||
-        (r->interaction==MS_RING && enabled!=2)) return 0;
+    /* A silent PATCH is editable; additions saturate before the filter. */
+    (void)gains;
+    if(r->interaction==MS_RING && enabled>2) return 0;
     p->audio_mask&=p->osc_mask;
     p->bank=b; p->generation=b->generation; p->recipe=*r;
     return 1;
@@ -469,7 +473,7 @@ int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
             }
             for(unsigned i=0;i<r->routes;++i) {
                 const ms_route *m=&r->route[i];
-                if(!m->amount) continue;
+                if(!(p->route_mask&(1u<<i))) continue;
                 int32_t src=m->source<MS_LFOS?lfo[m->source]:
                     m->source<MS_SOURCE_ENV?st->prev[m->source-MS_SOURCE_OSC]:env[m->source-MS_SOURCE_ENV];
                 int32_t d=mul(src,m->amount);

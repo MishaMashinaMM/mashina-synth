@@ -13,10 +13,15 @@ typedef struct {
     uint16_t gain;
     uint8_t owner;
 } ms_reader;
+typedef struct {uint16_t attack_ms,decay_ms,sustain,release_ms;uint8_t enabled;} ms_adsr;
+typedef struct {uint32_t level,step,left;uint8_t stage;} ms_amp_state;
+void ms_adsr_default(ms_adsr *);
+int ms_adsr_valid(const ms_adsr *);
 typedef struct {
     uint8_t track, key, count, interaction, reader[MS_PCM_OSCS];
     uint8_t active, released, frozen, cost;
     ms_mod_state mod;
+    ms_amp_state amp;
     uint16_t env, velocity;
     int32_t filter;
     uint32_t age;
@@ -26,9 +31,10 @@ typedef struct {
     ms_plan plan;
     const ms_cache *cache;
     ms_live live;
+    ms_adsr adsr;
     uint16_t volume;
     int16_t pan;
-    uint8_t channel, enabled, low, high, vlow, vhigh, configured, note_limit, direct_slot; /* MS_NONE = synthesis/cache */
+    uint8_t channel, enabled, low, high, vlow, vhigh, configured, note_limit, direct_slot, direct_choice; /* MS_NONE = synthesis/cache */
 } ms_part;
 typedef struct {
     const ms_bank *bank;
@@ -48,6 +54,7 @@ void ms_pool_bank(ms_pool *, const ms_bank *);
 int ms_pool_patch(ms_pool *, unsigned track, const ms_recipe *, const ms_cache *);
 /* Direct PCM selection preserves the independently editable recipe. */
 int ms_pool_select_direct(ms_pool *,unsigned track,unsigned slot);
+int ms_pool_edit_patch(ms_pool *,unsigned track,const ms_recipe *);
 int ms_pool_select_synth(ms_pool *,unsigned track);
 void ms_pool_stop_track(ms_pool *, unsigned track);
 unsigned ms_pool_note_on(ms_pool *, unsigned track, unsigned key, unsigned velocity, uint32_t pitch_q16);

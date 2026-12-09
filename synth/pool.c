@@ -1,6 +1,36 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "pool.h"
 
+enum { MS_AMP_ATTACK,MS_AMP_DECAY,MS_AMP_SUSTAIN,MS_AMP_RELEASE };
+#define MS_AMP_ONE UINT32_C(0x80000000)
+void ms_adsr_default(ms_adsr *a){*a=(ms_adsr){10,300,24576,300,1};}
+int ms_adsr_valid(const ms_adsr *a)
+{return a&&a->enabled<=1&&a->attack_ms<=10000&&a->decay_ms<=10000&&a->release_ms<=10000&&a->sustain<=32768;}
+static uint32_t amp_frames(unsigned ms){return (ms*441u+5u)/10u;}
+static void amp_stage(ms_amp_state *a,unsigned stage,uint32_t target,unsigned ms)
+{
+    a->stage=(uint8_t)stage;a->left=amp_frames(ms);
+    uint32_t delta=a->level>target?a->level-target:target-a->level;
+    a->step=a->left?(delta/a->left+(delta%a->left!=0)):delta;
+    if(!a->left)a->level=target;
+}
+static int amp_tick(ms_note *n,const ms_adsr *cfg)
+{
+    ms_amp_state *a=&n->amp;
+    if(n->released&&a->stage!=MS_AMP_RELEASE)amp_stage(a,MS_AMP_RELEASE,0,cfg->release_ms);
+    uint32_t sustain=(uint32_t)cfg->sustain<<16;
+    if(a->stage==MS_AMP_ATTACK&&!a->left)amp_stage(a,MS_AMP_DECAY,sustain,cfg->decay_ms);
+    if(a->stage==MS_AMP_DECAY&&!a->left)a->stage=MS_AMP_SUSTAIN;
+    uint32_t target=a->stage==MS_AMP_ATTACK?MS_AMP_ONE:a->stage==MS_AMP_RELEASE?0:sustain;
+    if(a->stage==MS_AMP_SUSTAIN)a->level=target;
+    else if(a->left) {
+        if(!--a->left)a->level=target;
+        else if(a->level<target)a->level+=a->step<target-a->level?a->step:target-a->level;
+        else a->level-=a->step<a->level-target?a->step:a->level-target;
+    }
+    n->env=(uint16_t)(a->level>>16);
+    return a->stage!=MS_AMP_RELEASE||a->level!=0;
+}
 static int32_t pool_mul(int32_t a,int32_t b) { return a*b/32768; }
 static uint16_t pool_q15(unsigned x) { return x>32768?32768:(uint16_t)x; }
 static int32_t pool_clip(int32_t x) { return x>32767?32767:x< -32768? -32768:x; }
@@ -26,7 +56,7 @@ void ms_pool_init(ms_pool *p,unsigned notes,unsigned readers)
         ms_part *t=&p->part[i];
         t->live=(ms_live){32768,32768,512,64};
         t->volume=32768; t->channel=(uint8_t)(i+1); t->enabled=1;
-        t->high=127; t->vlow=1; t->vhigh=127; t->direct_slot=MS_NONE;
+        t->high=127; t->vlow=1; t->vhigh=127; t->direct_slot=t->direct_choice=MS_NONE;
     }
 }
 void ms_pool_stop_track(ms_pool *p,unsigned track)
@@ -63,7 +93,15 @@ int ms_pool_select_direct(ms_pool *p,unsigned t,unsigned k)
 {
     if(!p||!pool_current(p)||t>=MS_TRACKS||k>=MS_SAMPLE_SLOTS||
        !ms_pcm_valid(&p->bank->slot[k])||!ms_rate_valid(p->bank->sample_rate[k]))return 0;
-    ms_pool_stop_track(p,t);p->part[t].cache=0;p->part[t].direct_slot=(uint8_t)k;
+    ms_pool_stop_track(p,t);p->part[t].cache=0;p->part[t].direct_slot=p->part[t].direct_choice=(uint8_t)k;
+    return 1;
+}
+int ms_pool_edit_patch(ms_pool *p,unsigned t,const ms_recipe *r)
+{
+    if(!p||t>=MS_TRACKS||!r)return 0;
+    unsigned direct=p->part[t].direct_slot;
+    if(!ms_pool_patch(p,t,r,0))return 0;
+    if(direct<MS_SAMPLE_SLOTS)return ms_pool_select_direct(p,t,direct);
     return 1;
 }
 int ms_pool_select_synth(ms_pool *p,unsigned t)
@@ -188,6 +226,7 @@ unsigned ms_pool_note_on(ms_pool *p,unsigned track,unsigned key,unsigned velocit
         p->reader[ri].owner=(uint8_t)i; p->reader[ri].pcm=temp.osc[j];
         p->reader[ri].gain=temp.gain[j]; n->reader[j]=(uint8_t)ri++;
     }
+    if(t->adsr.enabled)amp_stage(&n->amp,MS_AMP_ATTACK,MS_AMP_ONE,t->adsr.attack_ms);
     n->active=1;
     return 1;
 }
@@ -236,7 +275,9 @@ static int32_t pool_next(ms_pool *p,unsigned i)
     int32_t y=ms_dry_tick(n->frozen?0:&p->part[n->track].plan,&n->mod,
                           osc,gain,n->count,n->interaction,&sounding);
     if (!sounding) { pool_drop(p,i); return 0; }
-    if (n->released) {
+    if(p->part[n->track].adsr.enabled) {
+        if(!amp_tick(n,&p->part[n->track].adsr)){pool_drop(p,i);return 0;}
+    } else if (n->released) {
         unsigned s=pool_q15(l->release);
         if (!s || s>=n->env) { pool_drop(p,i); return 0; }
         n->env=(uint16_t)(n->env-s);

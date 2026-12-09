@@ -2,7 +2,7 @@
 #include "env_page.h"
 const ms_grain_control ms_env_controls[MS_KNOBS]={
     {"ATTACK",0,10000,MS_BAR_UNIPOLAR},{"HOLD",0,10000,MS_BAR_UNIPOLAR},
-    {"DECAY",0,10000,MS_BAR_UNIPOLAR},{"END LEVEL",0,32768,MS_BAR_UNIPOLAR}
+    {"DECAY",0,10000,MS_BAR_UNIPOLAR},{"END",0,32768,MS_BAR_UNIPOLAR}
 };
 void ms_env_default(ms_mod_env *e) { *e=(ms_mod_env){4410,0,22050,0}; }
 int ms_env_set(ms_mod_env *e,unsigned k,int32_t x)

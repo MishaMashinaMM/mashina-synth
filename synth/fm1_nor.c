@@ -51,7 +51,6 @@ static int ms_hw_recipe_unavailable(void *ctx,unsigned t,const ms_recipe *r,cons
     (void)ctx;(void)t;(void)r;(void)l;(void)spec;
     return 0; /* FREEZE must not proceed without durable recipe save */
 }
-static uint8_t ms_active_project=MS_NONE;
 static ms_project ms_recall_scratch;
 /* Apply routing/mixer in the same exclusion window as the DSP graph.
  * The legacy level scale is quantized; choose the nearest knob value. */
@@ -92,13 +91,14 @@ static int ms_hw_recall(unsigned slot)
 }
 static int ms_hw_synth_init(void)
 {
-    if(!ms_hw_mount())return 0;
+    int mounted=ms_hw_mount();
+    if(!mounted&&!ms_catalog_init(&ms_demo_catalog,MS_WAVE_SECTORS,MS_FLASH_SECTOR,1))return 0;
     ms_pool_init(&ms_fm1_pool,MS_NOTES,MS_READERS);ms_pool_performance_limits(&ms_fm1_pool);
     const ms_catalog_io io=ms_nor_catalog_io(&ms_fm1_nor);
     if(!ms_catalog_connect_freezer(&ms_demo_freezer,&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,&io,ms_hw_recipe_unavailable))return 0;
     ms_fm1_ready=1;
     /* First valid saved slot A..D on boot, without persisting every recall. */
-    for(unsigned k=0;k<MS_PROJECT_SLOTS;++k)if(ms_hw_recall(k)==0)return 1;
+    if(mounted)for(unsigned k=0;k<MS_PROJECT_SLOTS;++k)if(ms_hw_recall(k)==0)return 1;
     ms_project_default(&ms_recall_scratch);
     if(!ms_project_apply(&ms_recall_scratch,&ms_fm1_pool,&ms_demo_catalog)){ms_fm1_ready=0;return 0;}
     ms_hw_sync_project(&ms_recall_scratch);
