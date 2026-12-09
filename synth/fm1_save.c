@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Shared live project state. IDs are explicit and ordered; disk format is
  * independent of inherited enum values. No legacy storage operations. */
+static const uint8_t ms_arp_ids[8]={P_AMODE,P_ARATE,P_AOCT,P_AGATE,P_ASWING,P_APROB,P_AHOLD,P_AORDER};
 _Static_assert(sizeof ms_track_fx_ids==MS_PROJECT_FX,"track FX layout");
 _Static_assert(sizeof ms_global_ids==MS_PROJECT_GLOBAL,"global layout");
 static ms_project ms_save_scratch;
@@ -41,6 +42,7 @@ static int ms_runtime_capture(ms_project *p)
         a->mixer_level=(uint8_t)trk[t].p[P_LEVEL];a->transpose=midi_transpose[t];a->fine=midi_fine[t];
         a->delay=drum_track_delay[t];a->velocity=midi_fixed_vel[t];
         for(unsigned k=0;k<MS_PROJECT_FX;++k)a->fx[k]=(int8_t)trk[t].p[ms_track_fx_ids[k]];
+        for(unsigned k=0;k<8;++k)a->arp[k]=(uint8_t)trk[t].p[ms_arp_ids[k]];
     }
     return 1;
 }
@@ -65,6 +67,7 @@ static void ms_runtime_sync_track(const ms_project_track *a,unsigned t,unsigned 
     trk[t].p[P_LEVEL]=(int16_t)best;trk[t].p[P_PAN]=(int16_t)clamp(a->pan/512,-64,63);
     midi_transpose[t]=a->transpose;midi_fine[t]=a->fine;drum_track_delay[t]=a->delay;midi_fixed_vel[t]=a->velocity;
     for(unsigned k=0;k<MS_PROJECT_FX;++k)trk[t].p[ms_track_fx_ids[k]]=runtime?a->fx[k]:TP[ms_track_fx_ids[k]].def;
+    for(unsigned k=0;k<8;++k)trk[t].p[ms_arp_ids[k]]=a->arp[k];
 }
 static void ms_runtime_sync(const ms_project *p)
 {

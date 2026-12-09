@@ -34,6 +34,7 @@ int main(void)
     pr.runtime_valid=1;pr.eq[0]=-9;pr.global[0]=135;pr.track[0].transpose=-12;pr.track[0].fine=25;pr.track[0].delay=20;pr.track[0].velocity=99;pr.track[0].fx[2]=73;
     /* A fully populated 32-row macro table fits every project slot and
      * survives each write interruption without damaging sibling records. */
+    pr.track[0].arp[0]=14;pr.track[0].arp[2]=3;pr.track[0].arp[6]=1;
     pr.macro_count=MS_MACROS;
     for(unsigned i=0;i<MS_MACROS;++i){uint8_t *m=pr.macro[i];
         m[0]=(uint8_t)(24+i);if(m[0]==32||m[0]==38)m[0]=70;
@@ -59,6 +60,7 @@ int main(void)
         assert(got.track[0].recipe.fold==0||got.track[0].recipe.fold==1234);
         assert(got.track[0].direct_slot==63&&got.track[0].pan==-12345&&got.selected==3);
         assert(got.macro_count==MS_MACROS&&!memcmp(got.macro,pr.macro,sizeof pr.macro));
+        assert(!memcmp(got.track[0].arp,pr.track[0].arp,8));
         for(unsigned k=1;k<4;++k)assert(ms_project_load_slot(&io,k,&got,&seq)==1&&got.track[0].recipe.fold==100*k);
     }
     m=saved;m.calls=0;assert(ms_project_save(&io,&pr,1,&seq)&&seq==3);

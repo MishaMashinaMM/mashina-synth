@@ -106,7 +106,7 @@ replace(seq,"            else if (song.grid)", """            else if (!song.gri
                     int32_t pitch=source+midi_transpose[i];
                     if(pitch<0||pitch>127) continue;
                     if(ms_local_press(&ms_keybed,k,i,(unsigned)pitch)&&!midi_note_held(&trk[i],(unsigned)pitch))
-                        trk_note_on(&trk[i],(unsigned)pitch,midi_sound_velocity(i,100));
+                        input_on(&trk[i],(unsigned)pitch,midi_sound_velocity(i,100));
                 }
                 continue;
             }
@@ -114,7 +114,7 @@ replace(seq,"            else if (song.grid)", """            else if (!song.gri
 replace(seq,"            if (kb_note[k] == KB_SILENT) {\n                lv.kb", """            for(unsigned i=0;i<MS_TRACKS;++i) {
                 int pitch=ms_local_release(&ms_keybed,k,i);
                 if(pitch>=0&&!midi_note_held(&trk[i],(unsigned)pitch))
-                    trk_note_off(&trk[i],(unsigned)pitch);
+                    input_off(&trk[i],(unsigned)pitch);
             }
             if (kb_note[k] == KB_SILENT) {
                 lv.kb""")
@@ -152,6 +152,7 @@ replace(SRC/"ui_input.c","        else\n            nav_select(s);",
 replace(SRC/"ui_input.c","        if (home_macros()) {                            /* (0.8.5) HOME's MACROS / ROUTES:",
         """        {unsigned sec=ms_ui_section();
         if(sec==MS_UI_SAVE){ms_save_turn(k,s);continue;}
+        if(sec==MS_UI_ARP){ms_arp_turn(k,s);continue;}
         if(sec==MS_UI_GLO) {
             ms_glo_turn(k,s);continue;
         }
@@ -241,3 +242,26 @@ replace(SRC/"ui_draw.c",'int full = !cc_open || first != cc_first_old || cm_coun
 
 replace(SRC/"ui_draw.c","static void draw_cc_macro_cell(uint32_t i, uint32_t row, uint32_t col)",
         '#include "../../synth/fm1_macro_labels.c"\nstatic void draw_cc_macro_cell(uint32_t i, uint32_t row, uint32_t col)')
+
+# Local and MIDI input use the same arpeggiator. Do not re-trigger during PANIC.
+inject(seq,"static void input_on(track_t *t, uint32_t note, uint32_t vel)","if(ms_sample_changing)return;")
+replace(seq,"    arp_remove(t, note);                            /* both: the note may have started in the */\n    trk_note_off(t, note);                          /* other mode (ARP switched while held) */",
+        """    if(t->p[P_AMODE]){
+        arp_remove(t,note);
+        if(!t->nheld)arp_off(t);
+    }else trk_note_off(t,note);""")
+# Encode generated MIDI pitch + 1, so MIDI 0 is not mistaken for idle.
+replace(seq,"rec_release(t, t->arp_ch[i]);","rec_release(t, t->arp_ch[i]-1u);")
+replace(seq,"seq_note_off(t, t->arp_ch[i]);","seq_note_off(t, t->arp_ch[i]-1u);")
+replace(seq,"t->arp_note = (uint8_t)nt;","t->arp_note = (uint8_t)(nt+1u);")
+replace(seq,"t->arp_ch[i - 1u] = (uint8_t)nt;","t->arp_ch[i - 1u] = (uint8_t)(nt+1u);")
+s=seq.read_text()
+assert s.count("seq_note_off(t, t->arp_note);")==2
+s=s.replace("seq_note_off(t, t->arp_note);","if(t->arp_note)seq_note_off(t,t->arp_note-1u);")
+seq.write_text(s)
+replace(seq,"rec_release(t, t->arp_note);","rec_release(t, t->arp_note-1u);")
+replace(seq,"t->arp_note = (uint8_t)list[j];","t->arp_note = (uint8_t)(list[j]+1u);")
+replace(seq,"rec_note(t, t->arp_note, 100);","rec_note(t, t->arp_note-1u, 100);")
+replace(seq,"seq_note_on(t, t->arp_note, 100);","seq_note_on(t, t->arp_note-1u, 100);")
+replace(seq,"if ((uint32_t)(rng() & 127u) <= (uint32_t)t->p[P_APROB]) {",
+        "if (t->p[P_APROB]==127||((uint32_t)(rng() & 127u)<(uint32_t)t->p[P_APROB])) {")

@@ -3,7 +3,7 @@
 #define MS_PROJECT_STORE_H
 #include "nor_store.h"
 #include "macro_model.h"
-enum { MS_PROJECT_SLOTS=4, MS_PROJECT_TRACK_BYTES=384, MS_PROJECT_BYTES=MS_TRACKS*MS_PROJECT_TRACK_BYTES, MS_PROJECT_FX=10, MS_PROJECT_GLOBAL=56, MS_PROJECT_META=128+MS_MACROS*MS_MACRO_BYTES };
+enum { MS_PROJECT_SLOTS=4, MS_PROJECT_TRACK_BYTES=388, MS_PROJECT_BYTES=MS_TRACKS*MS_PROJECT_TRACK_BYTES, MS_PROJECT_FX=10, MS_PROJECT_GLOBAL=56, MS_PROJECT_META=128+MS_MACROS*MS_MACRO_BYTES };
 typedef struct {
     ms_recipe recipe;
     ms_live live;
@@ -14,6 +14,7 @@ typedef struct {
     uint8_t configured,direct_slot,direct_choice,enabled,channel,low,high,vlow,vhigh;
     int8_t transpose,fine,fx[MS_PROJECT_FX];
     uint8_t delay,velocity,mixer_level;
+    uint8_t arp[8]; /* MODE RATE OCT GATE SWING PROB HOLD ORDER */
 } ms_project_track;
 typedef struct {
     ms_project_track track[MS_TRACKS];

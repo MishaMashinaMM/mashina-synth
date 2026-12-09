@@ -197,6 +197,8 @@ static void ms_fm1_stop(track_t *t)
     unsigned i=(unsigned)(t-trk);
     if(i>=MS_TRACKS)return;
     drum_delay_drop_track(i);
+    t->nheld=t->arp_phys=t->arp_note=0;t->arp_ch[0]=t->arp_ch[1]=t->arp_ch[2]=0;
+    t->arp_pos=t->arp_off=t->arp_idx=0;
     ms_local_clear_track(&ms_keybed,i);
     if (ms_fm1_ready) ms_pool_stop_track(&ms_fm1_pool,i);
 }

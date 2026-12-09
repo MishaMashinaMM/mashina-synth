@@ -4,12 +4,14 @@
 #include "../../synth/fm1_save.c"
 static void ms_ui_return_redraw(void);
 #include "../../synth/fm1_render.c"
+#include "../../synth/fm1_arp.c"
 static unsigned ms_ui_section(void)
 {
     if(!ms_fm1_ready||ui.menu||ui.layer||name_on()||dlg_on()||gen_on()||mac_latch||cm_ui_open||ui.drum_map_open||ui.drum_perf_open)return MS_UI_NONE;
     if(ui.home)return home_macros()?MS_UI_NONE:MS_UI_HOME;
     unsigned fam=PAGES[ui.page].fam;
     if(fam==FAM_SAVE)return MS_UI_SAVE;
+    if(fam==FAM_ARP)return MS_UI_ARP;
     if((fam==FAM_TRK||fam==FAM_GLO)&&!str_eq(PAGES[ui.page].title,"BLUETOOTH"))return MS_UI_GLO;
     return fam==FAM_SCL?MS_UI_SEL:fam==FAM_ENV?MS_UI_ENV:fam==FAM_LFO?MS_UI_LFO:fam==FAM_EDIT?MS_UI_EDIT:MS_UI_NONE;
 }
@@ -17,6 +19,7 @@ static unsigned ms_ui_target(unsigned section,unsigned t)
 {return section==MS_UI_EDIT?ms_pages.edit_target[t]:ms_pages.route[t];}
 static unsigned ms_ui_page(unsigned section,unsigned t)
 {
+    if(section==MS_UI_ARP)return ms_arp_page;
     if(section!=MS_UI_EDIT)return ms_pages.page[section];
     unsigned target=ms_pages.edit_target[t],count=ms_edit_count(&ms_fm1_pool,t,target);
     uint8_t *v=&ms_pages.edit_page[t][target];
@@ -25,6 +28,7 @@ static unsigned ms_ui_page(unsigned section,unsigned t)
 }
 static void ms_ui_select(unsigned section,unsigned t,int32_t delta)
 {
+    if(section==MS_UI_ARP){ms_arp_page=(uint8_t)clamp((int32_t)ms_arp_page+delta,0,1);return;}
     if(section==MS_UI_EDIT) {
         unsigned target=ms_pages.edit_target[t],count=ms_edit_count(&ms_fm1_pool,t,target);
         ms_pages.edit_page[t][target]=(uint8_t)clamp((int32_t)ms_ui_page(section,t)+delta,0,(int32_t)count-1);
@@ -34,6 +38,8 @@ static uint32_t ms_ui_draw_signature=UINT32_MAX;
 static void ms_ui_return_redraw(void){ms_ui_draw_signature=UINT32_MAX;ms_glo_invalidate();ms_save_invalidate();ui.force=1;}
 static void ms_ui_draw_pages(unsigned section)
 {
+    if(section==MS_UI_ARP){ms_arp_draw();ms_glo_invalidate();ms_save_invalidate();ms_ui_draw_signature=UINT32_MAX;return;}
+    ms_arp_sig=UINT32_MAX;
     if(section==MS_UI_GLO){ms_glo_draw();ms_save_invalidate();ms_ui_draw_signature=UINT32_MAX;return;}
     if(section==MS_UI_SAVE){ms_save_draw();ms_glo_invalidate();ms_ui_draw_signature=UINT32_MAX;return;}
     ms_save_invalidate();ms_glo_invalidate();

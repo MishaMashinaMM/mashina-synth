@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "project_store.h"
-#define MP_MAGIC UINT32_C(0x3550534d) /* MSP5: project CC macro table */
-enum { MP_HEAD=32, MP_USED=378 };
+#define MP_MAGIC UINT32_C(0x3650534d) /* MSP6: per-track arpeggiator */
+enum { MP_HEAD=32, MP_USED=386 };
 enum { MP_RECORD=MS_PROJECT_BYTES+MS_PROJECT_META, MP_PAIR_BYTES=2*MP_RECORD };
 _Static_assert(MP_HEAD+MP_PAIR_BYTES<=MS_FLASH_SECTOR,"two projects must fit one sector");
 static uint32_t mp_get(const uint8_t *p,unsigned n)
@@ -220,6 +220,7 @@ static void mp_encode(uint8_t *b,const ms_project_track *t)
     b[361]=t->adsr.enabled;b[362]=t->direct_choice;
     b[363]=(uint8_t)t->transpose;b[364]=(uint8_t)t->fine;b[365]=t->delay;b[366]=t->velocity;b[367]=t->mixer_level;
     for(unsigned k=0;k<MS_PROJECT_FX;++k)b[368+k]=(uint8_t)t->fx[k];
+    for(unsigned k=0;k<8;++k)b[378+k]=t->arp[k];
 }
 static int mp_decode(ms_project_track *t,const uint8_t *b)
 {
@@ -430,10 +431,13 @@ static int mp_decode(ms_project_track *t,const uint8_t *b)
     t->adsr.enabled=b[361];t->direct_choice=b[362];
     t->transpose=(int8_t)b[363];t->fine=(int8_t)b[364];t->delay=b[365];t->velocity=b[366];t->mixer_level=b[367];
     for(unsigned k=0;k<MS_PROJECT_FX;++k)t->fx[k]=(int8_t)b[368+k];
+    for(unsigned k=0;k<8;++k)t->arp[k]=b[378+k];
     return 1;
 }
 static int mp_track_valid(const ms_project_track *t)
 {
+    static const uint8_t lo[8]={0,0,1,1,0,0,0,0},hi[8]={14,9,4,127,100,127,1,1};
+    for(unsigned i=0;i<8;++i)if(t->arp[i]<lo[i]||t->arp[i]>hi[i])return 0;
     if(t->transpose< -36||t->transpose>36||t->fine< -50||t->fine>50||t->delay>50||t->velocity>127||t->mixer_level>127)return 0;
     if(!ms_adsr_valid(&t->adsr)||(t->direct_choice!=MS_NONE&&t->direct_choice>=MS_SAMPLE_SLOTS)||t->configured>1||t->enabled>1||t->channel<1||t->channel>16||
        t->low>t->high||t->high>127||!t->vlow||t->vlow>t->vhigh||t->vhigh>127||
@@ -455,6 +459,7 @@ void ms_project_track_default(ms_project_track *t,unsigned i)
     *t=(ms_project_track){0};
     t->direct_slot=t->direct_choice=MS_NONE;ms_adsr_default(&t->adsr);t->enabled=1;t->channel=(uint8_t)(i+1);
     t->high=t->vhigh=127;t->vlow=1;t->volume=32768;t->mixer_level=104;
+    t->arp[1]=2;t->arp[2]=1;t->arp[3]=64;t->arp[5]=127;
     t->live=(ms_live){32768,32768,512,64};
 }
 void ms_project_default(ms_project *s)
