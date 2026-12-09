@@ -7,11 +7,16 @@ static unsigned ms_ui_section(void)
     unsigned fam=PAGES[ui.page].fam;
     return fam==FAM_SCL?MS_UI_SEL:fam==FAM_ENV?MS_UI_ENV:fam==FAM_LFO?MS_UI_LFO:MS_UI_NONE;
 }
+static uint32_t ms_ui_draw_signature=UINT32_MAX;
 static void ms_ui_draw_pages(unsigned section)
 {
     unsigned t=song.sel<MS_TRACKS?song.sel:0,page=ms_pages.page[section],route=ms_pages.route[t];
     ms_part *p=&ms_fm1_pool.part[t];
-    if(ui.force)lcd_fill(0,0,240,240,T_BG);
+    uint32_t sig=section|(page<<4)|(t<<8)|((uint32_t)ms_active_project<<12)|((uint32_t)(p->direct_slot<64)<<20)|(route<<21);
+    unsigned full=ms_ui_draw_signature==UINT32_MAX||((sig^ms_ui_draw_signature)&0xfffu)!=0;
+    if(full)lcd_fill(0,0,240,240,T_BG);
+    ui.force=(uint8_t)full;
+    if(full||sig!=ms_ui_draw_signature) {
     char top[32]="T1  SYNTH",right[20]="PROJECT -";
     top[1]=(char)('1'+t);
     if(p->direct_slot<64)str_cpy(top+4,"DIRECT",sizeof top-4);
@@ -23,6 +28,7 @@ static void ms_ui_draw_pages(unsigned section)
         char n[8];fmt_int(n,route+1);cv_text_in(112,4,36,&AF_S,n,T_TEXT,T_BG);
     }
     cv_blit(0,0);
+    }
     for(unsigned k=0;k<4;++k) {
         ms_control_cell c;char val[16];const char *v;
         if(!ms_control_get(&ms_fm1_pool,t,section,page,route,k,&c))continue;
@@ -42,6 +48,7 @@ static void ms_ui_draw_pages(unsigned section)
         card_bip=c.kind==MS_BAR_BIPOLAR;
         draw_engine_grid_cell(k,c.label,v,c.unit,c.active?T_VALUE:T_DIM,ratio,k==ui.hot_col&&ui.hot_t,c.kind==MS_BAR_SELECTOR);
     }
+    if(full) {
     /* Exactly the established MASHINA 18 px footer, at y=222. */
     const char *family=section==MS_UI_SEL?"SEL":section==MS_UI_ENV?"ENV":section==MS_UI_LFO?"LFO":"HOME";
     char pos[4]={(char)('1'+page),'/',(char)('0'+(section==MS_UI_HOME?2:ms_control_count(section))),0};
@@ -49,6 +56,8 @@ static void ms_ui_draw_pages(unsigned section)
     cv_rect(3,1,43,16,T_VALUE);cv_text_in(5,1,39,&AF_S,family,T_INK,T_VALUE);
     cv_rect(48,1,92,16,RGB(58,58,58));cv_text_in(54,1,80,&AF_S,ms_control_title(section,page),T_TEXT,RGB(58,58,58));
     cv_text_r(237,1,&AF_S,pos,T_VALUE,T_BG);cv_blit(0,222);
+    }
+    ms_ui_draw_signature=sig;
     if(ui.hot_t)--ui.hot_t;
     ui.force=0;
 }

@@ -70,7 +70,7 @@ int ms_control_get(const ms_pool *p,unsigned t,unsigned s,unsigned page,unsigned
             static const char *const shape[]={"LFO 1 SHAPE","LFO 2 SHAPE","LFO 3 SHAPE","LFO 4 SHAPE"};
             static const char *const rate[]={"LFO 1 RATE","LFO 2 RATE","LFO 3 RATE","LFO 4 RATE"};
             if(!(k&1))ms_ui_cell(c,shape[i],"",ms_ui_shapes[l->shape<=2?l->shape:0],l->shape,0,2,MS_BAR_SELECTOR,1);
-            else ms_ui_cell(c,rate[i],"Hz",0,(int32_t)ms_ui_rate_pos(l->increment),0,100,MS_BAR_UNIPOLAR,1);}
+            else ms_ui_cell(c,rate[i],"Hz",l->increment?0:"0.00",(int32_t)ms_ui_rate_pos(l->increment),0,100,MS_BAR_UNIPOLAR,1);}
         else {ms_route m=ms_ui_route(r,route);unsigned on=m.source<MS_SOURCES,d=m.target<=MS_MOD_PAIR_LEVEL?m.target:0;
             if(!k)ms_ui_cell(c,"SOURCE","",on?ms_ui_src[m.source]:"OFF",on?m.source+1:0,0,MS_SOURCES,MS_BAR_SELECTOR,1);
             else if(k==1)ms_ui_cell(c,"DEST","",on?ms_ui_dst[d]:"-",d,0,MS_MOD_PAIR_LEVEL,MS_BAR_SELECTOR,on);
@@ -109,7 +109,7 @@ int ms_control_turn(ms_pool *p,unsigned t,unsigned s,unsigned page,unsigned rout
         if(!k)a->live.level=(uint16_t)x;else if(k==1)a->live.cutoff=(uint16_t)x;else {if(!a->adsr.enabled){ms_adsr_default(&a->adsr);ms_pool_stop_track(p,t);}if(k==2)a->adsr.attack_ms=(uint16_t)x;else a->adsr.release_ms=(uint16_t)x;}return 1;
     } else if(s==MS_UI_ENV) {if(!ms_env_set(&r.env[page-1],k,x))return 0;}
     else if(s==MS_UI_LFO) {
-        if(page<2) {ms_lfo *l=&r.lfo[page*2+k/2];if(k&1)l->increment=ms_ui_rates[x];else l->shape=(uint8_t)x;}
+        if(page<2) {ms_lfo *l=&r.lfo[page*2+k/2];if(k&1)l->increment=ms_ui_rates[!l->increment&&dir>0?0:x];else l->shape=(uint8_t)x;}
         else {ms_route m=ms_ui_route(&r,route);
             if(!k) {
                 /* UI order OFF, LFO1..4, ENV1..4, OSC1..4. */

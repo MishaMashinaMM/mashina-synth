@@ -93,7 +93,7 @@ inject(SRC/"midi_control.c","static int midi_track_held(uint32_t track)",
 replace(SRC/"ui_draw.c","static void ui_draw_body(uint32_t counting)\n{",
         '#include "../../synth/fm1_pages.c"\nstatic void ui_draw_body(uint32_t counting)\n{')
 replace(SRC/"ui_draw.c","    if (ui.confirm == CF_DICE_ALL) {                    /* (0.8.5) GEN:",
-        """    {unsigned sec=ms_ui_section();if(sec){ms_ui_draw_pages(sec);return;}}
+        """    {unsigned sec=ms_ui_section();if(sec){ms_ui_draw_pages(sec);return;}ms_ui_draw_signature=UINT32_MAX;}
     if (ui.confirm == CF_DICE_ALL) {                    /* (0.8.5) GEN:""")
 replace(SRC/"ui_input.c","if (!lay && (s = panel_enc(EN_PRESET)) != 0) {\n        if (gen_on())",
         """if (!lay && (s = panel_enc(EN_PRESET)) != 0) {

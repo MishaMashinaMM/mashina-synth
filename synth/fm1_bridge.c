@@ -72,6 +72,8 @@ static uint8_t ms_local_mode=MS_LOCAL_ALL;
 static uint8_t ms_mute_seen;
 static ms_control_pages ms_pages;
 static int ms_hw_recall(unsigned slot);
+static inline uint32_t irq_save(void);
+static inline void irq_restore(uint32_t);
 static uint8_t ms_active_project=MS_NONE;
 /* Shared RAM mock only; the eventual NOR layout must be audited. */
 enum { MS_DEMO_SECTORS=20, MS_DEMO_SECTOR_FRAMES=128 };

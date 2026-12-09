@@ -75,7 +75,7 @@ static void ms_hw_sync_project(const ms_project *project)
 }
 static int ms_hw_recall(unsigned slot)
 {
-    if(!ms_fm1_ready||slot>=MS_PROJECT_SLOTS||ms_fm1_stream.busy)return 2;
+    if(!ms_fm1_ready||!ms_fm1_nor.mounted||slot>=MS_PROJECT_SLOTS||ms_fm1_stream.busy)return 2;
     uint32_t seq;
     int rc=ms_project_load_slot(&ms_fm1_nor.hal,slot,&ms_recall_scratch,&seq);
     if(rc!=1||!ms_project_preflight(&ms_recall_scratch,&ms_fm1_pool,&ms_demo_catalog))return rc==0?1:2;

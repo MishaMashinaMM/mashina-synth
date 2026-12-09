@@ -99,10 +99,13 @@ int ms_pool_select_direct(ms_pool *p,unsigned t,unsigned k)
 int ms_pool_edit_patch(ms_pool *p,unsigned t,const ms_recipe *r)
 {
     if(!p||t>=MS_TRACKS||!r)return 0;
-    unsigned direct=p->part[t].direct_slot;
-    if(!ms_pool_patch(p,t,r,0))return 0;
-    if(direct<MS_SAMPLE_SLOTS)return ms_pool_select_direct(p,t,direct);
-    return 1;
+    ms_part *a=&p->part[t];
+    if(a->direct_slot<MS_SAMPLE_SLOTS) {
+        ms_plan plan;
+        if(!pool_current(p)||!ms_plan_compile(&plan,p->bank,r))return 0;
+        a->recipe=*r;a->plan=plan;a->configured=1;return 1;
+    }
+    return ms_pool_patch(p,t,r,0);
 }
 int ms_pool_select_synth(ms_pool *p,unsigned t)
 {
