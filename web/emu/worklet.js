@@ -125,8 +125,8 @@ if (typeof registerProcessor === "function") {
             const n=ex.web_synth_audition(m.slot);if(!n)throw Error("Empty slot");
             depth=ex.web_synth_slot(m.slot,6);data=bytes(n*(depth/8)).slice();rate=ex.web_synth_slot(m.slot,1);
           }
-          this.port.postMessage({type:"synth-pool",id:m.id,slots:slots(),data,rate,depth});
-        }catch(err){this.port.postMessage({type:"synth-pool",id:m.id,slots:slots(),error:String(err.message||err)});}
+          this.port.postMessage({type:"synth-pool",id:m.id,slots:slots(),capacity:ex.web_synth_pool_bytes(),unit:ex.web_synth_allocation_unit(),data,rate,depth});
+        }catch(err){this.port.postMessage({type:"synth-pool",id:m.id,slots:slots(),capacity:ex.web_synth_pool_bytes(),unit:ex.web_synth_allocation_unit(),error:String(err.message||err)});}
         return;
       }
       if (m.type === "flash-snapshot") {
