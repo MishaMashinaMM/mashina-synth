@@ -10,15 +10,19 @@ static uint32_t cr_update(uint32_t c,const uint8_t *p,unsigned n)
 {while(n--){c^=*p++;for(unsigned j=0;j<8;++j)c=(c>>1)^(0xedb88320u&(0u-(c&1u)));}return c;}
 static int cr_good(const ms_compact_io *io)
 {return io&&io->read&&io->erase&&io->program&&io->allow;}
-static int cr_blank(const ms_compact_io *io,uint32_t off)
+static int cr_blank_range(const ms_compact_io *io,uint32_t off,unsigned n)
 {
     uint8_t b[CR_PAGE];
-    for(unsigned p=0;p<MS_FLASH_SECTOR;p+=sizeof b){
-        if(!io->read(io->ctx,off+p,b,sizeof b))return -1;
-        for(unsigned j=0;j<sizeof b;++j)if(b[j]!=255)return 0;
+    while(n){
+        unsigned size=n<sizeof b?n:sizeof b;
+        if(!io->read(io->ctx,off,b,size))return -1;
+        for(unsigned j=0;j<size;++j)if(b[j]!=255)return 0;
+        off+=size;n-=size;
     }
     return 1;
 }
+static int cr_blank(const ms_compact_io *io,uint32_t off)
+{return cr_blank_range(io,off,MS_FLASH_SECTOR);}
 static int cr_erase_checked(const ms_compact_io *io,uint32_t off)
 {return io->erase(io->ctx,off)&&cr_blank(io,off)==1;}
 static int cr_checksum(const ms_compact_io *io,uint32_t off,uint32_t *out)
@@ -58,12 +62,11 @@ int ms_compact_recover(const ms_compact_io *io,unsigned auth)
     int clean=cr_blank(io,MS_COMPACT_JOURNAL);
     if(clean<0)return MS_COMPACT_FAULT;
     if(clean)return MS_COMPACT_READY;
-    /* A missing exact final marker means either a pre-commit interruption
-     * or interrupted journal erase after verified restore. */
-    if(cr_get32(h)!=CR_MARKER){
-        if(!auth)return MS_COMPACT_PENDING;
-        return ms_compact_clear_verified(io,auth)?MS_COMPACT_READY:MS_COMPACT_FAULT;
-    }
+    /* A torn marker normally means no sector restoration is necessary,
+     * but preserve evidence until the committed payloads are CRC-checked.
+     * This also fails closed if unexpected marker corruption occurred
+     * while an original sector was being restored. */
+    if(cr_get32(h)!=CR_MARKER)return MS_COMPACT_AMBIGUOUS;
     if(cr_get32(h+4)!=CR_MAGIC||cr_get32(h+28)!=~cr_update(UINT32_MAX,h+4,24))
         return MS_COMPACT_AMBIGUOUS;
     uint32_t off=cr_get32(h+8),seq=cr_get32(h+12),slot=cr_get32(h+16);
@@ -107,8 +110,14 @@ int ms_compact_prepare(const ms_compact_io *io,ms_extent e,unsigned slot,uint32_
     for(uint32_t base=off&~(uint32_t)(MS_FLASH_SECTOR-1);base<end;base+=MS_FLASH_SECTOR){
         unsigned lo=off>base?off-base:0,hi=end-base<MS_FLASH_SECTOR?end-base:MS_FLASH_SECTOR;
         if(!cr_permitted(io,seq,slot,base,lo,hi))return 0;
-        if(lo==0&&hi==MS_FLASH_SECTOR){if(!cr_erase_checked(io,base))return 0;}
-        else if(!cr_prepare_partial(io,base,lo,hi,slot,seq))return 0;
+        /* Blank ranges need no erase. A whole sector may be erased without
+         * scratch if the committed directory owns no bytes in that sector. */
+        int blank=cr_blank_range(io,base+lo,hi-lo);
+        if(blank<0)return 0;
+        if(blank)continue;
+        if((lo==0&&hi==MS_FLASH_SECTOR)||cr_permitted(io,seq,slot,base,0,MS_FLASH_SECTOR)){
+            if(!cr_erase_checked(io,base))return 0;
+        }else if(!cr_prepare_partial(io,base,lo,hi,slot,seq))return 0;
     }
     return 1;
 }
