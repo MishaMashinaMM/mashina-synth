@@ -14,7 +14,7 @@ static unsigned ms_ui_rate_pos(uint32_t inc)
 unsigned ms_control_count(unsigned s){return s==MS_UI_SEL?2:s==MS_UI_ENV?5:s==MS_UI_LFO?3:s==MS_UI_HOME?1:0;}
 const char *ms_control_title(unsigned s,unsigned p)
 {
-    static const char *const sel[]={"SOURCES","PLAYBACK"},*const env[]={"AMPLITUDE","MOD 1","MOD 2","MOD 3","MOD 4"},*const lfo[]={"1-2","3-4","ROUTING"};
+    static const char *const sel[]={"SOURCES","PLAYBACK"},*const env[]={"AMPLITUDE","MOD 1","MOD 2","MOD 3","MOD 4"},*const lfo[]={"1-2","3-4","MOD MATRIX"};
     return p>=ms_control_count(s)?"":s==MS_UI_SEL?sel[p]:s==MS_UI_ENV?env[p]:s==MS_UI_LFO?lfo[p]:"CONTROLS";
 }
 static int ms_ui_slot(const ms_bank *b,unsigned k){return k<MS_SAMPLE_SLOTS&&ms_pcm_valid(&b->slot[k]);}

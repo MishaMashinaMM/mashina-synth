@@ -33,7 +33,7 @@ jobs:
           python3 tools/synth_engine_removal_probe.py --sever
           python3 tools/synth_bridge_probe.py --web
       - name: Compile WebAssembly probe
-        run: EMU_VERSION=SYNTH-probe sh web/emu/build.sh
+        run: EMU_VERSION="SYNTH-$(git rev-parse --short=7 HEAD)" sh web/emu/build.sh
       - name: Verify SYNTH boot and screen access
         run: node web/emu/synth_probe_test.mjs
       - name: Upload standalone browser preview

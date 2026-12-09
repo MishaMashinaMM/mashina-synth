@@ -24,9 +24,6 @@ static void ms_ui_draw_pages(unsigned section)
     cv_begin(240,24,T_BG);
     cv_text(4,4,&AF_M,top,T_VALUE);
     cv_text_r(236,4,&AF_S,right,T_VALUE,T_BG);
-    if(section==MS_UI_LFO&&page==2) {
-        char n[8];fmt_int(n,route+1);cv_text_in(112,4,36,&AF_S,n,T_TEXT,T_BG);
-    }
     cv_blit(0,0);
     }
     for(unsigned k=0;k<4;++k) {
@@ -48,13 +45,20 @@ static void ms_ui_draw_pages(unsigned section)
         card_bip=c.kind==MS_BAR_BIPOLAR;
         draw_engine_grid_cell(k,c.label,v,c.unit,c.active?T_VALUE:T_DIM,ratio,k==ui.hot_col&&ui.hot_t,c.kind==MS_BAR_SELECTOR);
     }
-    if(full) {
+    /* Only redraw the footer for a route change, not the whole screen. */
+    unsigned matrix=section==MS_UI_LFO&&page==2;
+    if(full||(matrix&&((sig^ms_ui_draw_signature)&(15u<<21)))) {
     /* Exactly the established MASHINA 18 px footer, at y=222. */
     const char *family=section==MS_UI_SEL?"SEL":section==MS_UI_ENV?"ENV":section==MS_UI_LFO?"LFO":"HOME";
     char pos[4]={(char)('1'+page),'/',(char)('0'+(section==MS_UI_HOME?2:ms_control_count(section))),0};
     cv_begin(240,18,T_BG);
     cv_rect(3,1,43,16,T_VALUE);cv_text_in(5,1,39,&AF_S,family,T_INK,T_VALUE);
     cv_rect(48,1,92,16,RGB(58,58,58));cv_text_in(54,1,80,&AF_S,ms_control_title(section,page),T_TEXT,RGB(58,58,58));
+    if(matrix) {
+        char mod[10]="MOD: ";fmt_int(mod+5,route+1);
+        cv_rect(144,1,67,16,T_VALUE);
+        cv_text_in(148,1,59,&AF_S,mod,T_INK,T_VALUE);
+    }
     cv_text_r(237,1,&AF_S,pos,T_VALUE,T_BG);cv_blit(0,222);
     }
     ms_ui_draw_signature=sig;

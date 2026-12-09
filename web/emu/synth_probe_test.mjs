@@ -20,6 +20,27 @@ assert.notDeepEqual(screen(),sel,"ENV must differ from SEL");
 tap(3); // LFO
 assert.ok(new Set(screen()).size>2,"LFO must draw a nonblank screen");
 console.log("SYNTH four-track boot and screen navigation smoke test passed");
+// Navigate to MOD MATRIX (LFO 3/3) using actual SELECT and PRESET inputs.
+const turn=(role,n)=>{ex.web_enc(role,n);render(150);};
+turn(0,1);turn(0,1);
+const matrix1=screen();
+const region=(pixels,x0,y0,x1,y1)=>Array.from({length:y1-y0},(_,i)=>Array.from(pixels.subarray((i+y0)*240+x0,(i+y0)*240+x1))).flat();
+const indicator=p=>region(p,144,222,211,240);
+const sectionLabel=p=>region(p,0,222,143,240);
+const pageNumber=p=>region(p,212,222,240,240);
+assert.notDeepEqual(sectionLabel(matrix1),sectionLabel(sel),"LFO matrix footer differs from SEL");
+turn(2,1);
+const matrix2=screen();
+assert.notDeepEqual(indicator(matrix2),indicator(matrix1),"PRESET must repaint MOD number");
+assert.deepEqual(sectionLabel(matrix2),sectionLabel(matrix1),"PRESET must leave section label intact");
+assert.deepEqual(pageNumber(matrix2),pageNumber(matrix1),"PRESET must leave page number intact");
+assert.deepEqual(region(matrix2,0,0,240,24),region(matrix1,0,0,240,24),"MOD number belongs only in footer");
+turn(2,-1);
+assert.deepEqual(indicator(screen()),indicator(matrix1),"returning to MOD 1 restores indicator");
+for(let i=0;i<15;i++)turn(2,1);
+const matrix16=screen();assert.notDeepEqual(indicator(matrix16),indicator(matrix1),"two-digit MOD number is visible");
+turn(2,1);assert.deepEqual(indicator(screen()),indicator(matrix16),"route clamps at MOD 16");
+console.log("MOD MATRIX footer tracks PRESET selection without changing title/page");
 
 assert.equal(ex.web_synth_ready(),1);
 assert.equal(Array.from({length:64},(_,k)=>ex.web_synth_slot(k,0)).filter(Boolean).length,16);
