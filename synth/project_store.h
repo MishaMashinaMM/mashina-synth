@@ -27,8 +27,8 @@ void ms_project_track_default(ms_project_track *,unsigned track);
 int ms_project_track_apply_prechecked(const ms_project_track *,ms_pool *,unsigned track);
 int ms_project_valid(const ms_project *);
 int ms_project_capture(ms_project *,const ms_pool *,const ms_catalog *,unsigned selected,unsigned local_all);
-/* Validate all four tracks and direct wave fingerprints before altering
- * the pool. Missing/changed direct waveform rejects the entire restore. */
+/* Validate all four tracks and macro rows before altering the pool.
+ * Samples are logical references; missing or changed waves are allowed. */
 int ms_project_apply(const ms_project *,ms_pool *,const ms_catalog *);
 /* Four slots, two projects per redundant sector pair. No migration.
  * 1=loaded, 0=empty slot, -1=I/O error. No auto-format or writes on recall. */

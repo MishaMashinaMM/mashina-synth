@@ -396,6 +396,7 @@ int ms_macro_control_get(const ms_pool *p,unsigned t,unsigned type,unsigned id,m
     if(!p||t>=MS_TRACKS||!ms_macro_address_valid(type,id)||type>=MS_MC_TRACK_FX)return 0;
     unsigned page=id>>6,target=(id>>2)&15u,k=id&3u,section=MS_UI_EDIT;
     const ms_part *a=&p->part[t];const ms_recipe *r=&a->recipe;
+    if(a->direct_slot<MS_SAMPLE_SLOTS&&type!=MS_MC_HOME&&!(type==MS_MC_ENV&&id<4))return 0;
     if(type==MS_MC_HOME){section=MS_UI_HOME;page=target=0;}
     else if(type==MS_MC_ENV){section=MS_UI_ENV;page=id/4;target=0;}
     else if(type==MS_MC_LFO){section=MS_UI_LFO;if(page<2)target=0;else if(target>=r->routes||r->route[target].source==MS_ROUTE_OFF)return 0;}

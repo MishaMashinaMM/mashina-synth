@@ -22,7 +22,7 @@ static inline int ms_macro_address_valid(unsigned type,unsigned id)
     case MS_MC_GRAIN:return target<4&&((page==1&&k>0)||(page==2&&k<3));
     case MS_MC_PATCH:return target==0&&((page==0&&k>0)||(page==1&&(k&1))||(page==2&&k<3));
     case MS_MC_TRACK_FX:return id<10;
-    case MS_MC_GLOBAL_FX:return id<56;
+    case MS_MC_GLOBAL_FX:return id<56&&id!=2; /* routing is never a macro target */
     case MS_MC_MIX:return id<2;
     case MS_MC_EQ:return id<3;
     default:return 0;

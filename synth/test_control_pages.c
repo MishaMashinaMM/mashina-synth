@@ -105,6 +105,12 @@ int main(void)
     assert(e.part[0].recipe.wave[0].scan==32768&&ms_pool_track_notes(&e,0)==notes);
     assert(!ms_macro_control_set(&e,0,MS_MC_GRAIN,65,127));
     assert(ms_macro_control_set(&e,0,MS_MC_HOME,1,0)&&e.part[0].live.cutoff==0);
+    assert(ms_pool_select_direct(&e,0,0));assert(!ms_macro_control_set(&e,0,MS_MC_TABLE,67,0));
+    assert(ms_macro_control_set(&e,0,MS_MC_HOME,1,127));
+    const uint8_t m[]={24,0,MS_MC_HOME,1,MS_MC_ON,16,112};
+    assert(ms_macro_row_valid(m)&&ms_macro_value(m,0)==16&&ms_macro_value(m,127)==112&&ms_macro_value(m,64)==64);
+    uint8_t reverse[7]={24,0,MS_MC_HOME,1,MS_MC_ON|MS_MC_REV|MS_MC_TGL,16,112};
+    assert(ms_macro_value(reverse,63)==112&&ms_macro_value(reverse,64)==16);
     puts("REC macro absolute targets, live reader preservation, mode suspension passed");
     puts("SEL/ENV/LFO and EDIT: PCM, TABLE, GRAIN, pitch, filter, pairs, fold, source bounds and DIRECT preservation passed");
     return 0;
