@@ -8,7 +8,7 @@
  * MSU2 is the universal sparse transport format.
  * Generation is stable across guarded per-slot changes. Full bank changes
  * still use ms_stream_bank. Calls are serialized with audio/control. */
-typedef struct { ms_bank bank; ms_space space; } ms_catalog;
+typedef struct { ms_bank bank; ms_space space; uint8_t replacing; } ms_catalog;
 enum { MS_CATALOG_IN_USE=4 };
 int ms_catalog_init(ms_catalog *,uint32_t sectors,uint32_t sector_bytes,uint64_t generation);
 /* Read-only. A slot referenced by any configured recipe or another active

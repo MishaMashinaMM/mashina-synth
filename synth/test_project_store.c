@@ -60,7 +60,7 @@ int main(void)
     assert(ms_pool_note_on(&p,0,60,127,65536)&&ms_pool_cost(&p)==MS_FROZEN_COST);
     assert(ms_pool_select_synth(&p,0)&&p.part[0].direct_slot==MS_NONE&&p.part[0].recipe.wave[0].scan==1234);
     c.bank.sample_rate[63]=16000;
-    assert(!ms_project_apply(&got,&p,&c)&&p.part[0].direct_slot==MS_NONE);
+    assert(ms_project_apply(&got,&p,&c)&&p.part[0].direct_slot==63);
     c.bank.sample_rate[63]=11025;
     assert(ms_project_apply(&got,&p,&c));
     m.data[32]^=1;assert(ms_project_load(&io,&got,&seq)==1&&seq==2&&got.track[0].recipe.fold==0);

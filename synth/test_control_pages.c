@@ -87,11 +87,13 @@ int main(void)
     assert(ms_control_turn(&e,0,MS_UI_EDIT,0,MS_EDIT_PATCH,0,1)&&e.part[0].recipe.filter.mode==MS_FILTER_LP);
     assert(ms_control_turn(&e,0,MS_UI_EDIT,1,MS_EDIT_PATCH,0,1)&&e.part[0].recipe.interaction==MS_PAIRS&&e.part[0].recipe.pair[0].mode==MS_PAIR_RING);
     assert(ms_control_turn(&e,0,MS_UI_EDIT,2,MS_EDIT_PATCH,2,20)&&e.part[0].recipe.fold>0);
-    /* Source changes cannot strand an oscillator with invalid table dimensions. */
+    /* Incompatible source preserves original geometry. */
     assert(ms_control_turn(&e,0,MS_UI_EDIT,0,0,0,-1));
-    assert(ms_control_turn(&e,0,MS_UI_SEL,0,0,0,1)&&e.part[0].recipe.wave[0].mode==MS_MODE_PCM);
-    assert(ms_control_turn(&e,0,MS_UI_EDIT,0,0,0,1)&&e.part[0].recipe.wave[0].mode==MS_MODE_GRAIN);
-    assert(ms_control_ratio(&e,0,MS_UI_EDIT,0,0,0)==1000);
+    ms_wave old=e.part[0].recipe.wave[0];
+    assert(ms_control_turn(&e,0,MS_UI_SEL,0,0,0,1)&&e.part[0].recipe.wave[0].mode==MS_MODE_TABLE);
+    assert(e.part[0].plan.mismatch_mask==1&&!e.part[0].plan.count);
+    assert(e.part[0].recipe.wave[0].cycles==old.cycles&&e.part[0].recipe.wave[0].log2_size==old.log2_size);
+    assert(ms_control_turn(&e,0,MS_UI_SEL,0,0,0,-1)&&e.part[0].plan.wave_mask==1&&!e.part[0].plan.mismatch_mask);
     assert(ms_control_turn(&e,0,MS_UI_SEL,1,0,0,1));
     assert(ms_control_turn(&e,0,MS_UI_EDIT,0,0,1,1)&&e.part[0].direct_slot==0);
     puts("SEL/ENV/LFO and EDIT: PCM, TABLE, GRAIN, pitch, filter, pairs, fold, source bounds and DIRECT preservation passed");

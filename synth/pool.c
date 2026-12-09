@@ -92,7 +92,7 @@ int ms_pool_patch(ms_pool *p,unsigned track,const ms_recipe *r,const ms_cache *c
 int ms_pool_select_direct(ms_pool *p,unsigned t,unsigned k)
 {
     if(!p||!pool_current(p)||t>=MS_TRACKS||k>=MS_SAMPLE_SLOTS||
-       !ms_pcm_valid(&p->bank->slot[k])||!ms_rate_valid(p->bank->sample_rate[k]))return 0;
+       !ms_rate_valid(p->bank->sample_rate[k]))return 0;
     ms_pool_stop_track(p,t);p->part[t].cache=0;p->part[t].direct_slot=p->part[t].direct_choice=(uint8_t)k;
     return 1;
 }

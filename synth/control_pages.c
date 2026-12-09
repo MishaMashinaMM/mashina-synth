@@ -231,9 +231,9 @@ int ms_control_get(const ms_pool *p,unsigned t,unsigned s,unsigned page,unsigned
     const ms_part *a=&p->part[t];const ms_recipe *r=&a->recipe;
     ms_ui_cell(c,"","",0,0,0,0,MS_BAR_TEXT,0);
     if(s==MS_UI_SEL) {
-        if(!page) {const ms_osc_recipe *o=&r->osc[k];ms_ui_cell(c,ms_ui_units[k],o->enabled&&r->wave[k].mode<3?ms_ui_types[r->wave[k].mode]:"",o->enabled?0:"OFF",o->enabled?o->slot+1:0,0,64,MS_BAR_SELECTOR,1);}
+        if(!page) {const ms_osc_recipe *o=&r->osc[k];ms_ui_cell(c,ms_ui_units[k],o->enabled?(a->plan.mismatch_mask&(1u<<k)?"MISMATCH":a->plan.missing_mask&(1u<<k)?"MISSING":r->wave[k].mode<3?ms_ui_types[r->wave[k].mode]:""):"",o->enabled?0:"OFF",o->enabled?o->slot+1:0,0,64,MS_BAR_SELECTOR,1);}
         else if(!k)ms_ui_cell(c,"MODE","",a->direct_slot<64?"DIRECT":"SYNTH",a->direct_slot<64,0,1,MS_BAR_SELECTOR,1);
-        else if(k==1)ms_ui_cell(c,"SAMPLE","",a->direct_choice<64?0:"NONE",a->direct_choice<64?a->direct_choice+1:0,0,64,MS_BAR_SELECTOR,a->direct_slot<64);
+        else if(k==1)ms_ui_cell(c,"SAMPLE",a->direct_choice<64&&!ms_ui_slot(p->bank,a->direct_choice)?"MISSING":"",a->direct_choice<64?0:"NONE",a->direct_choice<64?a->direct_choice+1:0,0,64,MS_BAR_SELECTOR,a->direct_slot<64);
     } else if(s==MS_UI_ENV) {
         if(!page) {static const char *const names[]={"ATTACK","DECAY","SUSTAIN","RELEASE"};
             int32_t x=k==0?a->adsr.attack_ms:k==1?a->adsr.decay_ms:k==2?a->adsr.sustain:a->adsr.release_ms;
@@ -280,9 +280,9 @@ int32_t ms_control_ratio(const ms_pool *p,unsigned t,unsigned s,unsigned page,un
     if(s==MS_UI_SEL&&(!page||k==1)) {
         /* OFF is a choice for PATCH oscillators, never for DIRECT. */
         if(!page)choices[count++]=MS_NONE;
-        for(unsigned i=0;i<MS_SAMPLE_SLOTS;++i)
-            if(ms_ui_slot(p->bank,i))choices[count++]=(uint8_t)i;
         value=!page?(r->osc[k].enabled?r->osc[k].slot:MS_NONE):a->direct_choice;
+        for(unsigned i=0;i<MS_SAMPLE_SLOTS;++i)
+            if(ms_ui_slot(p->bank,i)||i==value)choices[count++]=(uint8_t)i;
         return ms_ui_rank(choices,count,value);
     }
     if(s==MS_UI_LFO&&page==2&&k<3) {
@@ -320,11 +320,11 @@ int ms_control_turn(ms_pool *p,unsigned t,unsigned s,unsigned page,unsigned rout
             unsigned next=ms_ui_next_slot(p->bank,old,dir,1);if(next==old)return 0;
             if(next==MS_NONE)o->enabled=0;
             else {o->enabled=1;o->slot=(uint8_t)next;if(!o->rate_q16){o->gain=8192;o->rate_q16=65536;}
-                if(r.wave[k].mode==MS_MODE_TABLE)ms_edit_fit_table(&r,k,p->bank->slot[next].frames);}
+                /* Preserve TABLE geometry; suspend incompatible sources. */}
         } else if(!k) {
             if(dir<0){if(a->direct_slot>=64)return 0;if(!a->configured){ms_recipe empty={0};return ms_pool_patch(p,t,&empty,0);}return ms_pool_select_synth(p,t);}
             if(a->direct_slot<64)return 0;
-            unsigned next=ms_ui_slot(p->bank,a->direct_choice)?a->direct_choice:ms_ui_next_slot(p->bank,MS_NONE,1,0);
+            unsigned next=a->direct_choice<64?a->direct_choice:ms_ui_next_slot(p->bank,MS_NONE,1,0);
             return ms_pool_select_direct(p,t,next);
         } else {unsigned next=ms_ui_next_slot(p->bank,a->direct_choice,dir,0);return next!=a->direct_choice&&ms_pool_select_direct(p,t,next);}
     } else if(s==MS_UI_ENV&&!page) {

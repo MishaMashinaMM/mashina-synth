@@ -500,8 +500,7 @@ int ms_project_capture(ms_project *s,const ms_pool *p,const ms_catalog *c,unsign
             t->direct_slot=t->direct_choice=(uint8_t)k;
         }
         if(t->direct_slot<MS_SAMPLE_SLOTS) {
-            if(!ms_pcm_valid(&c->bank.slot[t->direct_slot]))return 0;
-            t->direct_crc=mp_fingerprint(&c->bank,t->direct_slot);
+            if(ms_pcm_valid(&c->bank.slot[t->direct_slot]))t->direct_crc=mp_fingerprint(&c->bank,t->direct_slot);
         }
     }
     return ms_project_valid(s);
@@ -512,8 +511,7 @@ int ms_project_preflight(const ms_project *s,const ms_pool *p,const ms_catalog *
     for(unsigned i=0;i<MS_TRACKS;++i) {
         const ms_project_track *t=&s->track[i];ms_plan plan;
         if(t->configured&&!ms_plan_compile(&plan,&c->bank,&t->recipe))return 0;
-        if(t->direct_slot<MS_SAMPLE_SLOTS&&(!ms_pcm_valid(&c->bank.slot[t->direct_slot])||
-           mp_fingerprint(&c->bank,t->direct_slot)!=t->direct_crc))return 0;
+        /* DIRECT is a logical reference; missing samples are silent. */
     }
     return 1;
 }

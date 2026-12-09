@@ -88,7 +88,9 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
             if(w->log2_size<4 || w->log2_size>11 || !w->cycles || w->cycles>256 ||
                w->scan>32768) return 0;
             if(!empty&&(w->first>s->frames||
-               ((uint32_t)w->cycles<<w->log2_size)>s->frames-w->first)) return 0;
+               ((uint32_t)w->cycles<<w->log2_size)>s->frames-w->first)) {
+                p->mismatch_mask|=(uint8_t)(1u<<i);continue;
+            }
             if(!empty) p->wave_mask|=(uint8_t)(1u<<i);
         } else if(w->mode==MS_MODE_GRAIN) {
             const ms_grain *g=&r->grain[i];
@@ -103,7 +105,20 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
     /* A silent PATCH is editable; additions saturate before the filter. */
     (void)gains;
     if(r->interaction==MS_RING && enabled>2) return 0;
-    p->audio_mask&=p->osc_mask;
+    /* Preserve route definitions, but suspend connections to/from missing
+     * or incompatible oscillators. Recalculate execution masks. */
+    p->lfo_mask=p->audio_mask=p->env_mask=0;
+    for(unsigned i=0;i<r->routes;++i)if(p->route_mask&(1u<<i)){
+        const ms_route *m=&r->route[i];unsigned src=m->source,dst=m->target;
+        if((src>=MS_SOURCE_OSC&&src<MS_SOURCE_ENV&&!(p->osc_mask&(1u<<(src-MS_SOURCE_OSC))))||
+           ((dst==MS_MOD_GAIN||dst==MS_MOD_RATE||dst==MS_MOD_SCAN||dst==MS_MOD_PHASE)&&!(p->osc_mask&(1u<<m->osc)))||
+           (dst>=MS_MOD_PAIR_AMOUNT&&!(p->osc_mask&(3u<<(2u*m->osc))))) {
+            p->route_mask&=(uint16_t)~(1u<<i);continue;
+        }
+        if(src<MS_LFOS)p->lfo_mask|=(uint8_t)(1u<<src);
+        else if(src<MS_SOURCE_ENV)p->audio_mask|=(uint8_t)(1u<<(src-MS_SOURCE_OSC));
+        else p->env_mask|=(uint8_t)(1u<<(src-MS_SOURCE_ENV));
+    }
     p->bank=b; p->generation=b->generation; p->recipe=*r;
     return 1;
 }

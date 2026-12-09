@@ -14,6 +14,7 @@ int ms_catalog_init(ms_catalog *c,uint32_t sectors,uint32_t bytes,uint64_t gen)
 static int catalog_locked(const ms_catalog *c,const ms_pool *p,const ms_stream *s,unsigned k)
 {
     if(!p||p->bank!=&c->bank||p->generation!=c->bank.generation||!s||s->busy) return 1;
+    if(c->replacing)return 0; /* exclusively inside globally silenced mutation */
     const ms_pcm_sample *a=&c->bank.slot[k];
     for(unsigned t=0;t<MS_TRACKS;++t) {
         const ms_part *part=&p->part[t];
