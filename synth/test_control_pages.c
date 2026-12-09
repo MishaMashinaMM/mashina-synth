@@ -101,6 +101,10 @@ int main(void)
     unsigned notes=ms_pool_track_notes(&e,0);
     assert(ms_macro_control_set(&e,0,MS_MC_OSC,1,64));
     assert(e.part[0].recipe.osc[0].gain==16513&&ms_pool_track_notes(&e,0)==notes);
+    assert(ms_control_count(MS_UI_HOME)==2);
+    assert(ms_control_turn(&e,0,MS_UI_HOME,1,0,0,1));
+    assert(e.part[0].recipe.osc[0].gain==16513+328&&ms_pool_track_notes(&e,0)==notes);
+    assert(!ms_control_turn(&e,0,MS_UI_HOME,1,0,1,1));
     assert(ms_macro_control_set(&e,0,MS_MC_TABLE,67,127));
     assert(e.part[0].recipe.wave[0].scan==32768&&ms_pool_track_notes(&e,0)==notes);
     assert(!ms_macro_control_set(&e,0,MS_MC_GRAIN,65,127));
