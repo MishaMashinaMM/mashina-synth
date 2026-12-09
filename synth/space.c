@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "space.h"
 #include "flash_layout.h"
+#include "compact_layout.h"
 static unsigned space_boundary(const ms_space *s,unsigned i)
-{return s->sectors==MS_WAVE_SECTORS&&s->sector_bytes==MS_FLASH_SECTOR?ms_flash_wave_segment_end(i):s->sectors;}
+{if(s->sectors==MS_COMPACT_UNITS&&s->sector_bytes==MS_COMPACT_UNIT)return ms_compact_segment_end(i);
+ return s->sectors==MS_WAVE_SECTORS&&s->sector_bytes==MS_FLASH_SECTOR?ms_flash_wave_segment_end(i):s->sectors;}
 static int space_overlap(ms_extent a,ms_extent b)
 {
     return a.count&&b.count&&a.first<b.first+b.count&&b.first<a.first+a.count;
