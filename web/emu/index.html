@@ -95,6 +95,7 @@ footer small { font-size: 11px; opacity: .8; }
 <nav id="mashina-langs"></nav>
 <div class="mashina-site-header"><a class="mashina-brand" href="https://github.com/MishaMashinaMM/mashina-synth"><strong>MASHINA SYNTH</strong><span>FM1 SYNTHESIS FW</span></a></div>
 <p id="emulator-build-label" style="margin:4px 0 12px;text-align:center;font:600 12px ui-monospace,monospace;color:#27272a">Build: @VERSION@@PREVIEW@</p>
+<p style="font-size:12px;text-align:center">Storage upgrade: compact MSD5. Older browser saves are retained separately but cannot load directly in this build. Back up samples as .SMP and projects before upgrading.</p>
 <div class="keys" id="backup-controls" hidden style="display:none">
   <div class="emu-flash-controls">
     <button id="flash-export" type="button">Export emulator data (.json)</button>
@@ -205,8 +206,8 @@ const WHITE = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26];
 const BLACK = [1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25];
 const BLACK_AFTER = [0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14];      // the white key each black one follows
 const LIBRARY_SLOTS = Number("@LIBRARY_SLOTS@") || 32;
-// Keep 128-position browser storage separate from older layouts.
-const STORE = "mashina-synth-emu-expanded-msd4-v1";
+// MSD5 is incompatible with prior raw NOR snapshots. Preserve their keys.
+const STORE = "mashina-synth-emu-compact-msd5-v1";
 const flashStatus=document.getElementById("flash-status");
 const flashImport=document.getElementById("flash-import");
 const flashExport=document.getElementById("flash-export");
