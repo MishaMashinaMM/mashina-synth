@@ -91,7 +91,7 @@ jobs:
               await page.waitForFunction(()=>document.querySelector('.sp-status').textContent==='Sample pool ready.',{},{timeout:30000});
             };
             await boot();
-            assert.match(await cap.textContent(),/80 \/ 268 KiB.*16\/64 populated/);
+            assert.match(await cap.textContent(),/46\.63 \/ 304 KiB.*16\/64 populated/);
             await page.waitForTimeout(3500);
             await page.locator('#midi-test summary').click();
             await page.locator('#midi-test-on').click();
@@ -114,23 +114,23 @@ jobs:
             try {await page.waitForFunction(()=>document.querySelector('.sp-status').textContent==='import complete.',{},{timeout:15000});}
             catch(err){console.error('Import status:',await status.textContent(),'Selected:',await pool.locator('.sp-detail').textContent());await page.screenshot({path:'synth-mobile-preview.png',fullPage:true});throw err;}
             assert.match(await pool.locator('.sp-detail').textContent(),/S17.*1103 frames.*11025 Hz/);
-            assert.match(await cap.textContent(),/84 \/ 268 KiB.*17\/64 populated/);
+            assert.match(await cap.textContent(),/48\.78 \/ 304 KiB.*17\/64 populated/);
             await pool.locator('[data-a=audition]').click();
             await page.waitForFunction(()=>document.querySelector('.sp-status').textContent==='audition complete.');
             const [download]=await Promise.all([page.waitForEvent('download'),pool.locator('[data-a=export]').click()]);
-            const file=await fs.readFile(await download.path());assert.equal(file.subarray(0,4).toString(),'MSU2');
+            const file=await fs.readFile(await download.path());assert.equal(file.subarray(0,4).toString(),'MSU4');
             assert.equal(file.readUInt32LE(12),17);
-            await page.waitForFunction(()=>!!localStorage.getItem('mashina-synth-emu-msd1-v1'));
+            await page.waitForFunction(()=>!!localStorage.getItem('mashina-synth-emu-compact-msd5-v1'));
             await page.waitForTimeout(500);
             await page.reload();
             await boot();
-            assert.match(await cap.textContent(),/84 \/ 268 KiB.*17\/64 populated/);
+            assert.match(await cap.textContent(),/48\.78 \/ 304 KiB.*17\/64 populated/);
             await selectSlot(17);
             assert.match(await pool.locator('.sp-detail').textContent(),/1103 frames.*11025 Hz/);
             await pool.locator('[data-a=delete]').click();
             await page.waitForFunction(()=>document.querySelector('.sp-status').textContent==='delete complete.');
-            assert.match(await cap.textContent(),/80 \/ 268 KiB.*16\/64 populated/);
-            console.log('PASS: browser WAV resampling, audition, MSU2 export, reload persistence, delete');
+            assert.match(await cap.textContent(),/46\.63 \/ 304 KiB.*16\/64 populated/);
+            console.log('PASS: browser WAV resampling, audition, MSU4 export, reload persistence, delete');
             await page.setViewportSize({width:390,height:844});
             await pool.scrollIntoViewIfNeeded();
             const fits=await pool.evaluate(e=>e.scrollWidth<=e.clientWidth+1);
