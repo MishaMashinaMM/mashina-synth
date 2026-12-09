@@ -81,8 +81,8 @@ int main(int argc,char **argv)
     assert(fread(universal,1,sizeof universal,f)==sizeof universal&&fgetc(f)==EOF);fclose(f);
     unsigned count,k,shift;uint32_t pos=48;ms_pcm_sample wave;
     assert(ms_universal_inspect(universal,sizeof universal,&count)&&count==2);
-    assert(ms_universal_entry(universal,sizeof universal,0,&pos,&k,&shift,&wave)&&k==0&&shift==1&&ms_pcm_at(&wave,0)==123);
-    assert(ms_universal_entry(universal,sizeof universal,1,&pos,&k,&shift,&wave)&&k==63&&shift==2&&ms_pcm_at(&wave,1)==-456&&pos==56);
+    assert(ms_universal_entry(universal,sizeof universal,0,&pos,&k,&shift,&wave)&&k==0&&shift==22050&&ms_pcm_at(&wave,0)==123);
+    assert(ms_universal_entry(universal,sizeof universal,1,&pos,&k,&shift,&wave)&&k==63&&shift==16000&&ms_pcm_at(&wave,1)==-456&&pos==56);
     universal[32]=0;seal(universal,sizeof universal);
     assert(!ms_universal_inspect(universal,sizeof universal,&count)); /* duplicate slot */
     puts("MSB1 validation, unaligned zero-copy playback, freeze and bank replacement passed");

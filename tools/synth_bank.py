@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Build universal sparse MSU1 banks (64 slots) from mono PCM16 WAV files.
-Supported rates: 44100, 22050, 11025 Hz; root MIDI 60. No resampling."""
+"""Build universal sparse MSU2 banks (64 slots) from mono PCM16 WAV files.
+Supported rates: 8000 through 44100 Hz; root MIDI 60. No resampling."""
 import argparse
 import struct
 import wave
@@ -37,21 +37,20 @@ def pack(slots):
     index = bytearray()
     payload = bytearray()
     for k, (raw, lo, hi, hz) in sorted(slots.items()):
-        if hz not in (44100, 22050, 11025) or not raw or len(raw) % 2:
-            raise ValueError("Requires mono PCM16 at 44100, 22050 or 11025 Hz")
+        if not 8000 <= hz <= 44100 or not raw or len(raw) % 2:
+            raise ValueError("Requires mono PCM16 at 8000–44100 Hz")
         n = len(raw) // 2
         if not (0 <= lo < hi <= n or lo == hi == 0):
             raise ValueError("Invalid loop")
-        shift = (44100, 22050, 11025).index(hz)
-        index.extend(struct.pack("<IIII", (k-1) | shift << 8, n, lo, hi))
+        index.extend(struct.pack("<IIII", (k-1) | hz << 8, n, lo, hi))
         payload.extend(raw)
     body = index + payload
-    return struct.pack("<4sIII", b"MSU1", 16 + len(body), zlib.crc32(body), len(slots)) + body
+    return struct.pack("<4sIII", b"MSU2", 16 + len(body), zlib.crc32(body), len(slots)) + body
 
 def read_wav(path):
     with wave.open(str(path),"rb") as w:
-        if (w.getnchannels(),w.getsampwidth(),w.getcomptype())!=(1,2,"NONE") or w.getframerate() not in (44100,22050,11025):
-            raise ValueError(f"{path}: requires mono PCM16 44100, 22050 or 11025 Hz")
+        if (w.getnchannels(),w.getsampwidth(),w.getcomptype())!=(1,2,"NONE") or not 8000 <= w.getframerate() <= 44100:
+            raise ValueError(f"{path}: requires mono PCM16 8000–44100 Hz")
         raw=w.readframes(w.getnframes())
         if len(raw)!=w.getnframes()*2:
             raise ValueError(f"{path}: truncated PCM")

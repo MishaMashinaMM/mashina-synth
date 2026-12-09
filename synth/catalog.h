@@ -5,7 +5,7 @@
 #include "freeze_stream.h"
 #include "bank.h"
 /* One catalog owns immutable mappings and all 64 disjoint allocations.
- * MSU1 is the universal sparse transport format.
+ * MSU2 is the universal sparse transport format.
  * Generation is stable across guarded per-slot changes. Full bank changes
  * still use ms_stream_bank. Calls are serialized with audio/control. */
 typedef struct { ms_bank bank; ms_space space; } ms_catalog;
@@ -19,7 +19,7 @@ unsigned ms_catalog_preflight(const ms_catalog *,const ms_pool *,const ms_stream
  * Publication only after successful verification; mapping must describe
  * the exact committed extent. Never calls flash hardware itself. */
 int ms_catalog_invalidate(ms_catalog *,const ms_pool *,const ms_stream *,unsigned slot);
-int ms_catalog_publish(ms_catalog *,unsigned slot,ms_extent,const ms_pcm_sample *,unsigned rate_shift);
+int ms_catalog_publish(ms_catalog *,unsigned slot,ms_extent,const ms_pcm_sample *,unsigned sample_rate);
 /* Attach an imported waveform directly, without inventing its original
  * recipe. The simple PCM recipe is an explicit new recipe on that track. */
 int ms_catalog_play_direct(ms_catalog *,ms_pool *,ms_stream *,unsigned track,unsigned slot);

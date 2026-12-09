@@ -73,7 +73,7 @@ int main(void)
     assert(ms_pool_patch(&p,2,&(ms_recipe){.osc={{1,10,32768,65536}}},0));
     assert(!ms_catalog_freeze_begin(&freezer,2,10,&spec,1));
     assert(ms_space_valid(&c.space));
-    assert(ms_catalog_import(&c,&p,&s,62,&b,2,&io,1));
+    assert(ms_catalog_import(&c,&p,&s,62,&b,11025,&io,1));
     blob_sink blob={0};
     assert(ms_catalog_export(&c,0,collect,&blob));
     unsigned count;assert(ms_universal_inspect(blob.data,blob.len,&count)&&count==4);
@@ -83,7 +83,7 @@ int main(void)
     uint64_t completed=0;
     assert(ms_catalog_import_bank(&c2,&p2,&s2,blob.data,blob.len,&io2,1,&completed)&&completed==(UINT64_C(1)|UINT64_C(1)<<8|UINT64_C(1)<<62|UINT64_C(1)<<63));
     assert(!memcmp(c2.bank.slot[63].data,c.bank.slot[63].data,128));
-    assert(c2.bank.rate_shift[62]==2);
+    assert(c2.bank.sample_rate[62]==11025);
     assert(ms_catalog_play_direct(&c2,&p2,&s2,1,62));
     assert(ms_pool_note_on(&p2,1,60,127,65536));
     assert(p2.reader[p2.note[0].reader[0]].pcm.step_q16==16384);

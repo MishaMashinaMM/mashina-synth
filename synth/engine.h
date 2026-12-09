@@ -8,7 +8,7 @@ enum { MS_PAIRS_COUNT=2 };
 /* Bank and sample memory must remain stable while voices are active.
  * Stop voices before replacing the bank, then advance its generation.
  * Persistent bank content identity is a later storage feature. */
-typedef struct { ms_pcm_sample slot[MS_SAMPLE_SLOTS]; uint64_t generation; uint8_t rate_shift[MS_SAMPLE_SLOTS]; } ms_bank;
+typedef struct { ms_pcm_sample slot[MS_SAMPLE_SLOTS]; uint64_t generation; uint16_t sample_rate[MS_SAMPLE_SLOTS] /* zero means 44100 for legacy fixtures */; } ms_bank;
 typedef struct {
     uint8_t enabled, slot;
     uint16_t gain;
@@ -84,7 +84,8 @@ typedef struct {
     uint64_t generation;
     ms_recipe recipe;
     ms_pcm_sample sample;
-    uint8_t valid, rate_shift; /* 0=44100, 1=22050, 2=11025 */
+    uint16_t sample_rate; /* zero = 44100 */
+    uint8_t valid;
 } ms_cache;
 typedef struct {
     ms_pcm_voice osc[MS_PCM_OSCS];
@@ -96,6 +97,9 @@ typedef struct {
 } ms_voice;
 /* Q15 values; attack/release increments per output frame. */
 typedef struct { uint16_t level, cutoff, attack, release; } ms_live;
+enum { MS_AUDIO_RATE=44100, MS_MIN_RATE=8000 };
+static inline unsigned ms_rate_hz(unsigned rate) { return rate?rate:MS_AUDIO_RATE; }
+static inline int ms_rate_valid(unsigned rate) { return !rate||(rate>=MS_MIN_RATE&&rate<=MS_AUDIO_RATE); }
 int ms_plan_compile(ms_plan *, const ms_bank *, const ms_recipe *);
 int ms_plan_current(const ms_plan *);
 unsigned ms_recipe_uses_slot(const ms_recipe *,unsigned slot);

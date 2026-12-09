@@ -28,9 +28,9 @@ int ms_bank_usage(ms_source_usage *,const ms_bank_info *,uint32_t capacity);
  * detached. Call only outside the real-time audio path. */
 int ms_bank_map(ms_bank *,const uint8_t *,size_t,uint64_t generation);
 int ms_bank_decode(ms_bank *,int16_t *,size_t,const uint8_t *,size_t,uint64_t generation);
-/* MSU1 sparse universal transport. 16-byte header, sorted 16-byte
- * entries, contiguous payload. Entry tag low byte slot, next byte rate
- * shift, upper bits zero. Access entries in sequence after validation. */
+/* MSU2 sparse universal transport. 16-byte header, sorted 16-byte
+ * entries, contiguous payload. Entry tag low byte slot, next 16 bits
+ * sample rate in Hz, top byte zero. Access entries in sequence after validation. */
 int ms_universal_inspect(const uint8_t *,size_t,unsigned *count);
 int ms_universal_entry(const uint8_t *,size_t,unsigned index,uint32_t *position,unsigned *slot,unsigned *shift,ms_pcm_sample *);
 #endif

@@ -29,7 +29,7 @@ jobs:
           import struct
           Path('/tmp/test.smp').write_bytes(pack({1:(struct.pack('<hh',-32768,32767),0,0),8:(struct.pack('<hh',1000,-1000),0,2)}))
           Path('/tmp/test.frozen').write_bytes(pack({4:(struct.pack('<hh',2000,-2000),0,2)},frozen=True))
-          Path('/tmp/test.universal').write_bytes(universal_pack({1:(struct.pack('<hh',123,-123),0,0,22050),64:(struct.pack('<hh',456,-456),0,2,11025)}))
+          Path('/tmp/test.universal').write_bytes(universal_pack({1:(struct.pack('<hh',123,-123),0,0,22050),64:(struct.pack('<hh',456,-456),0,2,16000)}))
           PY
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie synth/pcm.c synth/engine.c synth/pool.c synth/bank.c synth/test_bank.c -o /tmp/test-bank
           /tmp/test-bank /tmp/test.smp /tmp/test.frozen /tmp/test.universal

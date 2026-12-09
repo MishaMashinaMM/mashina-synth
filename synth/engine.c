@@ -54,7 +54,7 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
         if (o->slot >= MS_SAMPLE_SLOTS || !o->rate_q16 || o->gain > MS_PCM_ONE) return 0;
         const ms_wave *w=&r->wave[i];
         const ms_pcm_sample *s=&b->slot[o->slot];
-        if(b->rate_shift[o->slot]>2) return 0;
+        if(!ms_rate_valid(b->sample_rate[o->slot])) return 0;
         const ms_pcm_edit *e=&r->pcm[i];
         unsigned empty=!s->data&&!s->frames&&!s->loop_start&&!s->loop_end;
         if(!empty&&!ms_pcm_valid(s)) return 0;
@@ -175,7 +175,7 @@ int ms_freeze_root(ms_cache *c,const ms_plan *p,int16_t *dst,size_t cap)
     for (unsigned i=0;i<p->count;++i) {
         const ms_osc_recipe *o=&p->recipe.osc[p->index[i]];
         s[i]=&p->bank->slot[o->slot]; g[i]=o->gain;
-        if (p->bank->rate_shift[o->slot] || o->rate_q16!=65536 || s[i]->frames!=s[0]->frames ||
+        if (ms_rate_hz(p->bank->sample_rate[o->slot])!=MS_AUDIO_RATE || o->rate_q16!=65536 || s[i]->frames!=s[0]->frames ||
             s[i]->loop_start!=s[0]->loop_start || s[i]->loop_end!=s[0]->loop_end) return 0;
     }
     if (cap<s[0]->frames) return 0;
@@ -199,8 +199,10 @@ int ms_voice_start(ms_voice *v,const ms_plan *p,uint32_t pitch,uint16_t velocity
         unsigned k=p->index[i];
         const ms_osc_recipe *o=&p->recipe.osc[k];
         const ms_pcm_sample *s=(p->pcm_edit_mask&(1u<<k))?&p->region[k]:&p->bank->slot[o->slot];
-        unsigned shift=p->recipe.wave[k].mode==MS_MODE_TABLE?0:p->bank->rate_shift[o->slot];
-        uint64_t step=(uint64_t)pitch*o->rate_q16 >> (16u+shift);
+        unsigned hz=p->recipe.wave[k].mode==MS_MODE_TABLE?MS_AUDIO_RATE:ms_rate_hz(p->bank->sample_rate[o->slot]);
+        /* First shift the product to Q16: at most 48 bits. Multiplying
+         * by <=44100 fits uint64_t. No divisions in the sample loop. */
+        uint64_t step=((uint64_t)pitch*o->rate_q16>>16)*hz/MS_AUDIO_RATE;
         if (!step || step>UINT32_MAX || !ms_pcm_start(&v->osc[i],s,(uint32_t)step)) return 0;
         if((p->pcm_edit_mask&(1u<<k))&&p->recipe.pcm[k].reverse)
             v->osc[i].phase_q16=(uint64_t)(s->frames-1u)<<16;
@@ -215,7 +217,9 @@ int ms_voice_start_frozen(ms_voice *v,const ms_plan *p,const ms_cache *c,uint32_
 {
     if (!v) return 0;
     *v=(ms_voice){0};
-    if (!ms_cache_matches(c,p) || c->rate_shift>2 || !ms_pcm_start(&v->osc[0],&c->sample,pitch>>c->rate_shift)) return 0;
+    if (!ms_cache_matches(c,p) || !ms_rate_valid(c->sample_rate)) return 0;
+    uint32_t step=(uint32_t)((uint64_t)pitch*ms_rate_hz(c->sample_rate)/MS_AUDIO_RATE);
+    if (!ms_pcm_start(&v->osc[0],&c->sample,step)) return 0;
     v->count=1; v->gain[0]=MS_PCM_ONE;
     v->velocity=clamp_q15(velocity); v->active=1;
     return 1;
