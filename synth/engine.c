@@ -215,11 +215,16 @@ int ms_voice_start(ms_voice *v,const ms_plan *p,uint32_t pitch,uint16_t velocity
 }
 int ms_voice_start_frozen(ms_voice *v,const ms_plan *p,const ms_cache *c,uint32_t pitch,uint16_t velocity)
 {
+    if(!ms_cache_matches(c,p)) {if(v)*v=(ms_voice){0};return 0;}
+    return ms_voice_start_sample(v,&c->sample,c->sample_rate,pitch,velocity);
+}
+int ms_voice_start_sample(ms_voice *v,const ms_pcm_sample *sample,unsigned hz,uint32_t pitch,uint16_t velocity)
+{
     if (!v) return 0;
     *v=(ms_voice){0};
-    if (!ms_cache_matches(c,p) || !ms_rate_valid(c->sample_rate)) return 0;
-    uint32_t step=(uint32_t)((uint64_t)pitch*ms_rate_hz(c->sample_rate)/MS_AUDIO_RATE);
-    if (!ms_pcm_start(&v->osc[0],&c->sample,step)) return 0;
+    if (!ms_rate_valid(hz)) return 0;
+    uint32_t step=(uint32_t)((uint64_t)pitch*ms_rate_hz(hz)/MS_AUDIO_RATE);
+    if (!ms_pcm_start(&v->osc[0],sample,step)) return 0;
     v->count=1; v->gain[0]=MS_PCM_ONE;
     v->velocity=clamp_q15(velocity); v->active=1;
     return 1;

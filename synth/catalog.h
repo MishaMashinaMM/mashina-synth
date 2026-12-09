@@ -20,8 +20,7 @@ unsigned ms_catalog_preflight(const ms_catalog *,const ms_pool *,const ms_stream
  * the exact committed extent. Never calls flash hardware itself. */
 int ms_catalog_invalidate(ms_catalog *,const ms_pool *,const ms_stream *,unsigned slot);
 int ms_catalog_publish(ms_catalog *,unsigned slot,ms_extent,const ms_pcm_sample *,unsigned sample_rate);
-/* Attach an imported waveform directly, without inventing its original
- * recipe. The simple PCM recipe is an explicit new recipe on that track. */
+/* Select any catalog waveform directly, preserving the editable recipe. */
 int ms_catalog_play_direct(ms_catalog *,ms_pool *,ms_stream *,unsigned track,unsigned slot);
 /* Safe external import of one sample using the same chunked IO contract.
  * Existing active/configured references must be detached before import.

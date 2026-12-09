@@ -1,0 +1,60 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "project_store.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+typedef struct {uint8_t data[8192];unsigned calls,fail;} mock_project;
+static int rd(void *x,uint32_t off,void *p,unsigned n)
+{mock_project *m=x;assert(ms_flash_project_range(off,n));memcpy(p,m->data+off-MS_PROJECT_A,n);return 1;}
+static int er(void *x,uint32_t off)
+{mock_project *m=x;assert(off==MS_PROJECT_A||off==MS_PROJECT_B);if(++m->calls==m->fail)return 0;memset(m->data+off-MS_PROJECT_A,255,4096);return 1;}
+static int pg(void *x,uint32_t off,const void *p,unsigned n)
+{mock_project *m=x;assert(ms_flash_project_range(off,n));const uint8_t *a=p;uint8_t *b=m->data+off-MS_PROJECT_A;
+ unsigned lim=++m->calls==m->fail?n/2:n;for(unsigned i=0;i<lim;++i){assert((b[i]&a[i])==a[i]);b[i]&=a[i];}return lim==n;}
+int main(void)
+{
+    static mock_project m,saved;memset(m.data,255,sizeof m.data);
+    ms_nor_io io={&m,rd,er,pg,0};
+    static ms_catalog c;static ms_pool p;static ms_project pr,got;
+    static int16_t wave[64],wave2[64];for(unsigned i=0;i<64;++i){wave[i]=(int16_t)(i*100);wave2[i]=(int16_t)(i*200);}
+    ms_pcm_sample a={wave,64,0,64},b={wave2,64,8,64};
+    assert(ms_catalog_init(&c,69,4096,1));
+    assert(ms_catalog_publish(&c,0,(ms_extent){0,1},&a,16000));
+    assert(ms_catalog_publish(&c,63,(ms_extent){1,1},&b,11025));
+    ms_pool_init(&p,24,48);ms_pool_bank(&p,&c.bank);
+    ms_recipe r={0};r.osc[0]=(ms_osc_recipe){1,0,32768,65536};
+    r.wave[0]=(ms_wave){0,1,1234,MS_MODE_TABLE,6};
+    r.env[0]=(ms_mod_env){100,200,300,12345};r.routes=1;r.route[0]=(ms_route){MS_SOURCE_ENV,MS_MOD_GAIN,0,-12345};
+    assert(ms_pool_patch(&p,0,&r,0));assert(ms_pool_select_direct(&p,0,63));
+    assert(ms_pool_select_direct(&p,1,0)&&!p.part[1].configured);
+    assert(ms_pool_note_on(&p,0,60,127,65536)&&ms_pool_cost(&p)==MS_FROZEN_COST);
+    assert(ms_pool_note_on(&p,1,60,127,65536));
+    p.part[0].pan=-12345;p.part[2].enabled=0;
+    assert(ms_project_capture(&pr,&p,&c,3,1)&&pr.track[0].recipe.route[0].amount==-12345&&pr.track[0].direct_slot==63);
+    uint32_t seq=0;assert(ms_project_load(&io,&got,&seq)==0);
+    assert(!ms_project_save(&io,&pr,0,&seq)&&!m.calls);
+    assert(ms_project_save(&io,&pr,1,&seq)&&seq==1);
+    saved=m;
+    pr.track[0].recipe.fold=1234;
+    for(unsigned cut=1;cut<=26;++cut) {
+        m=saved;m.calls=0;m.fail=cut;
+        (void)ms_project_save(&io,&pr,1,&seq);m.fail=0;
+        assert(ms_project_load(&io,&got,&seq)==1);
+        assert(got.track[0].recipe.fold==0||got.track[0].recipe.fold==1234);
+        assert(got.track[0].direct_slot==63&&got.track[0].pan==-12345&&got.selected==3);
+    }
+    m=saved;m.calls=0;assert(ms_project_save(&io,&pr,1,&seq)&&seq==2);
+    assert(ms_project_load(&io,&got,&seq)==1&&got.track[0].recipe.fold==1234);
+    ms_pool_init(&p,24,48);ms_pool_bank(&p,&c.bank);
+    assert(ms_project_apply(&got,&p,&c)&&p.part[0].direct_slot==63&&p.part[0].recipe.fold==1234&&p.part[0].recipe.route[0].amount==-12345);
+    assert(!p.part[1].configured&&p.part[1].direct_slot==0&&!p.part[2].enabled);
+    assert(ms_pool_note_on(&p,0,60,127,65536)&&ms_pool_cost(&p)==MS_FROZEN_COST);
+    assert(ms_pool_select_synth(&p,0)&&p.part[0].direct_slot==MS_NONE&&p.part[0].recipe.wave[0].scan==1234);
+    c.bank.sample_rate[63]=16000;
+    assert(!ms_project_apply(&got,&p,&c)&&p.part[0].direct_slot==MS_NONE);
+    c.bank.sample_rate[63]=11025;
+    assert(ms_project_apply(&got,&p,&c));
+    m.data[4096+32]^=1;assert(ms_project_load(&io,&got,&seq)==1&&seq==1&&got.track[0].recipe.fold==0);
+    puts("Project journal: direct mode preserves editable recipe, mixed-rate identity, four tracks, torn writes and CRC fallback passed");
+    return 0;
+}

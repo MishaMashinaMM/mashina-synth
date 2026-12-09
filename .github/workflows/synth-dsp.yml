@@ -16,8 +16,8 @@ jobs:
       - name: PCM, freeze and shared pool tests
         run: |
           set -eu
-          for t in pcm engine pool freeze table four stream space grain vertical env filter pair cost pcm_edit local_keys catalog rate render_page directory nor_store; do
-            cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie synth/pcm.c synth/engine.c synth/pool.c synth/freeze.c synth/freeze_slots.c synth/freeze_stream.c synth/space.c synth/grain_page.c synth/env_page.c synth/filter_page.c synth/pair_page.c synth/pcm_page.c synth/bank.c synth/catalog.c synth/render_page.c synth/directory.c synth/nor_store.c synth/test_$t.c -o /tmp/test-$t
+          for t in pcm engine pool freeze table four stream space grain vertical env filter pair cost pcm_edit local_keys catalog rate render_page directory nor_store project_store; do
+            cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie synth/pcm.c synth/engine.c synth/pool.c synth/freeze.c synth/freeze_slots.c synth/freeze_stream.c synth/space.c synth/grain_page.c synth/env_page.c synth/filter_page.c synth/pair_page.c synth/pcm_page.c synth/bank.c synth/catalog.c synth/render_page.c synth/directory.c synth/nor_store.c synth/project_store.c synth/test_$t.c -o /tmp/test-$t
             /tmp/test-$t
           done
 

@@ -57,10 +57,15 @@ static int ms_hw_synth_init(void)
     ms_pool_init(&ms_fm1_pool,MS_NOTES,MS_READERS);ms_pool_performance_limits(&ms_fm1_pool);
     const ms_catalog_io io=ms_nor_catalog_io(&ms_fm1_nor);
     if(!ms_catalog_connect_freezer(&ms_demo_freezer,&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,&io,ms_hw_recipe_unavailable))return 0;
-    /* Only verified slots; no inherited presets or demo renders. */
-    for(unsigned t=0;t<MS_TRACKS;++t) {
-        if(ms_demo_catalog.bank.slot[t].data)
-            if(!ms_catalog_play_direct(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,t,t))return 0;
-    }
+    /* No inherited presets or implicit assignment guesses. A missing
+     * journal starts an empty project; malformed or changed data fails closed. */
+    ms_project project;uint32_t seq;
+    int rc=ms_project_load(&ms_fm1_nor.hal,&project,&seq);
+    if(rc<0)return 0;
+    if(!rc)ms_project_default(&project);
+    if(!ms_project_apply(&project,&ms_fm1_pool,&ms_demo_catalog))return 0;
+    song.sel=project.selected;
+    ms_local_mode=project.local_all?MS_LOCAL_ALL:MS_LOCAL_SELECTED;
+    for(unsigned t=0;t<MS_TRACKS;++t)trk[t].p[P_MUTE]=!project.track[t].enabled;
     ms_fm1_ready=1;return 1;
 }

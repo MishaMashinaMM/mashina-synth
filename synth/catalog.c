@@ -17,7 +17,7 @@ static int catalog_locked(const ms_catalog *c,const ms_pool *p,const ms_stream *
     const ms_pcm_sample *a=&c->bank.slot[k];
     for(unsigned t=0;t<MS_TRACKS;++t) {
         const ms_part *part=&p->part[t];
-        if(part->configured&&ms_recipe_uses_slot(&part->recipe,k)) return 1;
+        if(part->direct_slot==k||(part->configured&&ms_recipe_uses_slot(&part->recipe,k))) return 1;
         const ms_cache *cache=part->cache;
         if(cache&&cache->valid&&catalog_overlap(a->data,(size_t)a->frames*2u,
             cache->sample.data,(size_t)cache->sample.frames*2u)) return 1;
@@ -56,13 +56,7 @@ int ms_catalog_play_direct(ms_catalog *c,ms_pool *p,ms_stream *s,unsigned t,unsi
 {
     if(!c||!p||!s||s->busy||t>=MS_TRACKS||k>=MS_SAMPLE_SLOTS||p->bank!=&c->bank) return 0;
     if(!ms_pcm_valid(&c->bank.slot[k])) return 0;
-    for(unsigned i=0;i<MS_TRACKS;++i) if(i!=t&&p->part[i].cache==&s->cache[t]) return 0;
-    ms_recipe r={0};r.osc[0]=(ms_osc_recipe){1,(uint8_t)k,32768,65536};
-    ms_plan plan;if(!ms_plan_compile(&plan,&c->bank,&r)) return 0;
-    ms_cache cache={0};cache.bank=&c->bank;cache.generation=c->bank.generation;
-    cache.recipe=r;cache.sample=c->bank.slot[k];cache.valid=1;cache.sample_rate=c->bank.sample_rate[k];
-    ms_pool_stop_track(p,t);s->cache[t]=cache;
-    return ms_pool_patch(p,t,&r,&s->cache[t]);
+    return ms_pool_select_direct(p,t,k);
 }
 int ms_catalog_import(ms_catalog *c,ms_pool *p,ms_stream *s,unsigned k,const ms_pcm_sample *a,unsigned hz,const ms_catalog_io *io,unsigned confirmed)
 {
@@ -118,7 +112,7 @@ static int catalog_freeze_fits(void *x,unsigned t,uint32_t frames)
     const ms_pcm_sample *a=&c->bank.slot[k];
     for(unsigned i=0;i<MS_TRACKS;++i) {
         const ms_part *part=&p->part[i];
-        if(part->configured&&ms_recipe_uses_slot(&part->recipe,k)) return 0;
+        if(part->direct_slot==k||(part->configured&&ms_recipe_uses_slot(&part->recipe,k))) return 0;
         const ms_cache *cache=part->cache;
         if(i!=t&&cache&&cache->valid&&catalog_overlap(a->data,(size_t)a->frames*2u,
             cache->sample.data,(size_t)cache->sample.frames*2u)) return 0;
@@ -198,7 +192,7 @@ int ms_catalog_connect_freezer(ms_catalog_freezer *f,ms_catalog *c,ms_pool *p,ms
 
 int ms_catalog_freeze_begin(ms_catalog_freezer *f,unsigned t,unsigned k,const ms_render_spec *spec,unsigned confirmed)
 {
-    if(!f||!confirmed||f->stream->busy||k>=MS_SAMPLE_SLOTS) return 0;
+    if(!f||!confirmed||f->stream->busy||t>=MS_TRACKS||k>=MS_SAMPLE_SLOTS||f->pool->part[t].direct_slot<MS_SAMPLE_SLOTS) return 0;
     f->destination=k;
     return ms_stream_begin(f->stream,f->pool,t,spec,confirmed);
 }

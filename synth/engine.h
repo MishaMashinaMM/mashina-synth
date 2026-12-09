@@ -112,6 +112,7 @@ int ms_cache_matches(const ms_cache *, const ms_plan *);
  * Caller supplies non-overlapping output memory and retains it for playback. */
 int ms_freeze_root(ms_cache *, const ms_plan *, int16_t *, size_t);
 int ms_voice_start(ms_voice *, const ms_plan *, uint32_t pitch, uint16_t velocity);
+int ms_voice_start_sample(ms_voice *,const ms_pcm_sample *,unsigned rate,uint32_t pitch,uint16_t velocity);
 int ms_voice_start_frozen(ms_voice *, const ms_plan *, const ms_cache *, uint32_t pitch, uint16_t velocity);
 /* Shared source DSP for the standalone voice, pool and offline renderer.
  * The compact reader order must match plan.index. NULL plan is plain PCM. */

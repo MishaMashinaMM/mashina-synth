@@ -28,7 +28,7 @@ typedef struct {
     ms_live live;
     uint16_t volume;
     int16_t pan;
-    uint8_t channel, enabled, low, high, vlow, vhigh, configured, note_limit;
+    uint8_t channel, enabled, low, high, vlow, vhigh, configured, note_limit, direct_slot; /* MS_NONE = synthesis/cache */
 } ms_part;
 typedef struct {
     const ms_bank *bank;
@@ -46,6 +46,9 @@ void ms_pool_panic(ms_pool *);
  * against the new bank, disables stale caches, stops all sounding notes. */
 void ms_pool_bank(ms_pool *, const ms_bank *);
 int ms_pool_patch(ms_pool *, unsigned track, const ms_recipe *, const ms_cache *);
+/* Direct PCM selection preserves the independently editable recipe. */
+int ms_pool_select_direct(ms_pool *,unsigned track,unsigned slot);
+int ms_pool_select_synth(ms_pool *,unsigned track);
 void ms_pool_stop_track(ms_pool *, unsigned track);
 unsigned ms_pool_note_on(ms_pool *, unsigned track, unsigned key, unsigned velocity, uint32_t pitch_q16);
 void ms_pool_note_off(ms_pool *, unsigned track, unsigned key);

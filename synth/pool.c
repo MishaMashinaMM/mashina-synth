@@ -26,7 +26,7 @@ void ms_pool_init(ms_pool *p,unsigned notes,unsigned readers)
         ms_part *t=&p->part[i];
         t->live=(ms_live){32768,32768,512,64};
         t->volume=32768; t->channel=(uint8_t)(i+1); t->enabled=1;
-        t->high=127; t->vlow=1; t->vhigh=127;
+        t->high=127; t->vlow=1; t->vhigh=127; t->direct_slot=MS_NONE;
     }
 }
 void ms_pool_stop_track(ms_pool *p,unsigned track)
@@ -40,7 +40,7 @@ void ms_pool_bank(ms_pool *p,const ms_bank *b)
     p->bank=b; p->generation=b?b->generation:0;
     for (unsigned i=0;i<MS_TRACKS;++i) {
         ms_part *t=&p->part[i];
-        t->cache=0;
+        t->cache=0;t->direct_slot=MS_NONE;
         t->plan=(ms_plan){0};
         if (t->configured && b) ms_plan_compile(&t->plan,b,&t->recipe);
     }
@@ -56,8 +56,20 @@ int ms_pool_patch(ms_pool *p,unsigned track,const ms_recipe *r,const ms_cache *c
     if (!ms_plan_compile(&plan,p->bank,r) || (c && !ms_cache_matches(c,&plan))) return 0;
     ms_pool_stop_track(p,track);
     ms_part *t=&p->part[track];
-    t->recipe=*r; t->plan=plan; t->cache=c; t->configured=1;
+    t->recipe=*r; t->plan=plan; t->cache=c; t->configured=1;t->direct_slot=MS_NONE;
     return 1;
+}
+int ms_pool_select_direct(ms_pool *p,unsigned t,unsigned k)
+{
+    if(!p||!pool_current(p)||t>=MS_TRACKS||k>=MS_SAMPLE_SLOTS||
+       !ms_pcm_valid(&p->bank->slot[k])||!ms_rate_valid(p->bank->sample_rate[k]))return 0;
+    ms_pool_stop_track(p,t);p->part[t].cache=0;p->part[t].direct_slot=(uint8_t)k;
+    return 1;
+}
+int ms_pool_select_synth(ms_pool *p,unsigned t)
+{
+    if(!p||!pool_current(p)||t>=MS_TRACKS||!p->part[t].configured)return 0;
+    return ms_pool_patch(p,t,&p->part[t].recipe,0);
 }
 unsigned ms_pool_notes(const ms_pool *p)
 {
@@ -126,12 +138,12 @@ unsigned ms_pool_note_on(ms_pool *p,unsigned track,unsigned key,unsigned velocit
     if (!velocity) { ms_pool_note_off(p,track,key); return 0; }
     if (!pool_current(p)) { ms_pool_panic(p); return 0; }
     ms_part *t=&p->part[track];
-    if (!t->enabled || !ms_plan_current(&t->plan)) return 0;
-    ms_voice temp;
-    /* Never substitute a live graph silently for a stale frozen cache. */
-    int ok=t->cache?ms_voice_start_frozen(&temp,&t->plan,t->cache,pitch,(uint16_t)(velocity*32768u/127u)):
-                     ms_voice_start(&temp,&t->plan,pitch,(uint16_t)(velocity*32768u/127u));
-    unsigned cost=t->cache?MS_FROZEN_COST:ms_plan_cost(&t->plan);
+    unsigned direct=t->direct_slot<MS_SAMPLE_SLOTS;
+    if (!t->enabled || (!direct&&!ms_plan_current(&t->plan))) return 0;
+    ms_voice temp;uint16_t vel=(uint16_t)(velocity*32768u/127u);
+    int ok=direct?ms_voice_start_sample(&temp,&p->bank->slot[t->direct_slot],p->bank->sample_rate[t->direct_slot],pitch,vel):
+        t->cache?ms_voice_start_frozen(&temp,&t->plan,t->cache,pitch,vel):ms_voice_start(&temp,&t->plan,pitch,vel);
+    unsigned cost=(direct||t->cache)?MS_FROZEN_COST:ms_plan_cost(&t->plan);
     if (!ok || !cost || temp.count>p->reader_budget || !p->note_budget ||
         (p->cost_budget&&cost>p->cost_budget)) return 0;
     /* Retrigger policy: replace the same note; otherwise never steal held
@@ -169,7 +181,7 @@ unsigned ms_pool_note_on(ms_pool *p,unsigned track,unsigned key,unsigned velocit
     *n=(ms_note){0};
     n->track=(uint8_t)track; n->key=(uint8_t)key; n->count=temp.count;
     n->interaction=temp.interaction; n->velocity=temp.velocity; n->age=++p->age;
-    n->frozen=t->cache!=0; n->cost=(uint8_t)cost;
+    n->frozen=(uint8_t)(direct||t->cache!=0); n->cost=(uint8_t)cost;
     unsigned ri=0;
     for (unsigned j=0;j<n->count;++j) {
         while (p->reader[ri].owner!=MS_NONE) ++ri;
