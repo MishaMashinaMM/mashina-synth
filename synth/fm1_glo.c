@@ -92,13 +92,7 @@ static void ms_glo_turn(unsigned k,int32_t delta)
     ui.hot_col=(uint8_t)k;ui.hot_t=40;
 }
 static void ms_glo_footer(unsigned page)
-{
-    char pos[4]={(char)('1'+page),'/',(char)('0'+SG_COUNT),0};
-    cv_begin(240,18,T_BG);
-    cv_rect(3,1,43,16,T_VALUE);cv_text_in(5,1,39,&AF_S,"GLO",T_INK,T_VALUE);
-    cv_rect(48,1,119,16,RGB(58,58,58));cv_text_in(51,1,113,&AF_S,sg_titles[page],T_TEXT,RGB(58,58,58));
-    cv_text_r(237,1,&AF_S,pos,T_VALUE,T_BG);cv_blit(0,222);
-}
+{ms_footer("GLO",sg_titles[page],"",0,page,SG_COUNT);}
 static void ms_glo_table(unsigned page,unsigned full)
 {
     static const char *const labels[4][4]={{"MIDI","VOL","PAN","ACT"},{"MIN","MAX","VMN","VMX"},{"TRN","FINE","DLY","VEL"},{"DIST","CHOR","DLY","REV"}};
@@ -173,8 +167,8 @@ static void ms_glo_draw(void)
     unsigned page=ms_glo_page(),full=sg_page_cache!=page;
     /* Full-page redraw only on entering/changing page. Track selection and
      * note activity update row hashes, not the whole LCD. */
-    if(full){lcd_fill(0,0,240,240,T_BG);ms_glo_footer(page);}
-    ui.force=(uint8_t)full;
+    if(full)lcd_fill(0,0,240,240,T_BG);
+    ui.force=(uint8_t)full;ms_glo_footer(page);
     if(page<SG_EQ)ms_glo_table(page,full);
     else {
         if(full){cv_begin(240,24,T_BG);cv_text(4,4,&AF_M,"GLOBAL",T_VALUE);cv_blit(0,0);}
