@@ -327,14 +327,43 @@ inject(SRC/"ui_draw.c","static void draw_cc_macros(void)",
 # Track/layout transitions invalidate the existing column cache via its page signature.
 replace(SRC/"ui_draw.c",
         "    if (glo_mix_table_ui()) {   /* Only MIXER, ZONES and TUNING use the six-track table. */",
-        """    {static uint32_t fx_view=UINT32_MAX;
+        """    {
         if(!ui.home&&!ui.menu&&!ui.layer&&PAGES[ui.page].fam==FAM_FX){
             unsigned view=ui.page;
-            if(fx_view==view)ui.force=0;
+            if(ms_fx_view==view)ui.force=0;
             else ui.force=1;
-            fx_view=view;
-        }else fx_view=UINT32_MAX;}
+            ms_fx_view=view;
+        }else ms_fx_view=UINT32_MAX;}
     if (glo_mix_table_ui()) {   /* Only MIXER, ZONES and TUNING use the six-track table. */""")
 
 replace(SRC/"ui_draw.c","static void draw_cc_macros(void)",
         "static void ms_ui_return_redraw(void);\nstatic void draw_cc_macros(void)")
+
+# One foreground-transition gate, even for inherited modal UI.
+inject(SRC/"ui_draw.c","static void ui_draw_body(uint32_t counting)","ms_ui_foreground_tick();")
+# The normal settings screen, REC table and Bluetooth share the SYNTH footer.
+inject(SRC/"ui_draw.c","static void draw_foot(void)",
+       'if(ui.menu==1){ms_footer("MENU",MPAGE[menu_page()].name,"",0,menu_page(),MP_COUNT);return;}')
+p=SRC/"ui_draw.c"
+s=p.read_text()
+a=s.index("static void draw_cc_macro_position(void)\n{")
+b=s.index("\nstatic void draw_cc_macros(void)",a) if "\nstatic void draw_cc_macros(void)" in s[a:] else -1
+# Replace only the body of position renderer, preserving forward declarations.
+end=s.index("\n}",a)+2
+s=s[:a]+'''static void draw_cc_macro_position(void)
+{
+    char extra[16]="MACRO ";
+    fmt_int(extra+6,cm_count?cm_pick+1u:0u);
+    unsigned pages=(cm_count+5u)/6u;
+    ms_footer("REC","CC MACROS",extra,0,cm_pick/6u,pages?pages:1u);
+}'''+s[end:]
+p.write_text(s)
+replace(SRC/"mashina_ble.c","    const uint32_t full=ui.force;",
+        "    const uint32_t full=!ms_ble_view;ms_ble_view=1;ui.force=(uint8_t)full;")
+replace(SRC/"mashina_ble.c",
+        '    if(full){cv_begin(240,18,T_BG);cv_rect(3,1,43,16,T_VALUE);cv_text_in(5,1,39,&AF_S,"GLO",T_INK,T_VALUE);cv_rect(48,1,65,16,RGB(58,58,58));cv_text_in(51,1,59,&AF_S,"SYSTEM",T_TEXT,RGB(58,58,58));cv_text(117,1,&AF_S,"BLUETOOTH",T_VALUE);cv_text_r(237,1,&AF_S,"8/8",T_VALUE,T_BG);cv_blit(0,222);}',
+        '    ms_footer("GLO","BLUETOOTH","",0,7,8);')
+# Normal settings values have their own cached cards. Treat force as a layout
+# invalidation only on entry/page changes; document mode keeps its own path.
+inject(SRC/"ui_menu.c","static void draw_menu(void)",
+       "if(ui.menu==1){unsigned page=menu_page();ui.force=(ms_menu_view!=page);ms_menu_view=(uint8_t)page;}else ms_menu_view=255;")
