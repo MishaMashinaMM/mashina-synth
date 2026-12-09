@@ -1,0 +1,142 @@
+name: Publish validated SYNTH emulator preview
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-synth-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  pages: write
+  id-token: write
+concurrency:
+  group: synth-pages
+  cancel-in-progress: false
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Retrieve exact passing emulator build
+        uses: actions/download-artifact@v4
+        with:
+          name: mashina-synth-emulator-preview
+          run-id: 48296070786
+          github-token: ${{ github.token }}
+          path: build/pages/emu
+      - name: Validate preview package and identify build
+        run: |
+          set -euo pipefail
+          for f in index.html felucca.wasm worklet.js synth-sample-pool.mjs mashina-nav.css emulator-flash-backup.mjs fm1backup.js fonts/DotGothic16-subset.woff; do
+            test -s "build/pages/emu/$f"
+          done
+          printf '%s\n' 2c6c41020d35fcd146d5b88a06c76d9923bc77a8 > build/pages/emu/SOURCE_COMMIT
+          printf '%s\n' '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MASHINA SYNTH preview</title><meta http-equiv="refresh" content="0;url=emu/"><p><a href="emu/">Open MASHINA SYNTH Web Emulator</a> (development preview; no hardware installer)</p></html>' > build/pages/index.html
+          touch build/pages/.nojekyll
+      - name: Set up browser acceptance tests
+        run: |
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - name: Test real browser playback, resampling, storage and export
+        run: |
+          cat > smoke.mjs <<'JS'
+          import { chromium } from 'playwright';
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs/promises';
+          const browser=await chromium.launch({headless:true,args:['--autoplay-policy=no-user-gesture-required']});
+          try {
+            const page=await browser.newPage({viewport:{width:1100,height:850},acceptDownloads:true});
+            page.on('console',msg=>console.log('browser:',msg.type(),msg.text()));
+            page.on('pageerror',err=>console.log('page error:',err.message));
+            page.on('dialog',d=>d.accept());
+            await page.addInitScript(()=>{
+              const connect=AudioWorkletNode.prototype.connect;
+              AudioWorkletNode.prototype.connect=function(...args){
+                const result=connect.apply(this,args);
+                if(!window.synthAnalyser){
+                  const a=this.context.createAnalyser();a.fftSize=2048;
+                  connect.call(this,a);window.synthAnalyser=a;
+                }
+                return result;
+              };
+            });
+            await page.goto('http://127.0.0.1:8765/emu/');
+            const pool=page.locator('#synth-pool');
+            const status=pool.locator('.sp-status');
+            const cap=pool.locator('.sp-cap');
+            const selectSlot=async n=>{
+              await pool.locator('.sp-grid button').nth(n-1).click();
+              await page.waitForFunction(()=>document.querySelector('.sp-status').textContent==='Sample pool ready.'&&!document.querySelector('[data-a=refresh]').disabled);
+            };
+            const boot=async()=>{
+              await page.locator('#go').click();
+              await page.waitForFunction(()=>document.querySelector('.sp-status').textContent==='Sample pool ready.',{},{timeout:30000});
+            };
+            await boot();
+            assert.match(await cap.textContent(),/80 \/ 268 KiB.*16\/64 populated/);
+            await page.waitForTimeout(3500);
+            await page.locator('#midi-test summary').click();
+            await page.locator('#midi-test-on').click();
+            await page.waitForFunction(()=>{
+              const a=window.synthAnalyser;if(!a)return false;
+              const x=new Float32Array(a.fftSize);a.getFloatTimeDomainData(x);
+              return x.some(v=>Math.abs(v)>.0001);
+            },{},{timeout:10000});
+            await page.locator('#midi-test-off').click();
+            console.log('PASS: real AudioWorklet note output');
+            await selectSlot(17);
+            await pool.locator('.sp-rate').selectOption('11025');
+            const n=4800,b=Buffer.alloc(44+n*2);
+            b.write('RIFF');b.writeUInt32LE(b.length-8,4);b.write('WAVEfmt ',8);
+            b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(48000,24);b.writeUInt32LE(96000,28);
+            b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);
+            for(let i=0;i<n;i++)b.writeInt16LE(Math.round(18000*Math.sin(i*2*Math.PI*440/48000)),44+i*2);
+            await pool.locator('.sp-wav').setInputFiles({name:'test-48k.wav',mimeType:'audio/wav',buffer:b});
+            await page.waitForFunction(()=>document.querySelector('.sp-status').textContent==='import complete.',{},{timeout:15000});
+            assert.match(await pool.locator('.sp-detail').textContent(),/S17.*1103 frames.*11025 Hz/);
+            assert.match(await cap.textContent(),/84 \/ 268 KiB.*17\/64 populated/);
+            await pool.locator('[data-a=audition]').click();
+            await page.waitForFunction(()=>document.querySelector('.sp-status').textContent==='audition complete.');
+            const [download]=await Promise.all([page.waitForEvent('download'),pool.locator('[data-a=export]').click()]);
+            const file=await fs.readFile(await download.path());assert.equal(file.subarray(0,4).toString(),'MSU2');
+            assert.equal(file.readUInt32LE(12),17);
+            await page.waitForFunction(()=>!!localStorage.getItem('mashina-synth-emu-msd1-v1'));
+            await page.waitForTimeout(500);
+            await page.reload();
+            await boot();
+            assert.match(await cap.textContent(),/84 \/ 268 KiB.*17\/64 populated/);
+            await selectSlot(17);
+            assert.match(await pool.locator('.sp-detail').textContent(),/1103 frames.*11025 Hz/);
+            await pool.locator('[data-a=delete]').click();
+            await page.waitForFunction(()=>document.querySelector('.sp-status').textContent==='delete complete.');
+            assert.match(await cap.textContent(),/80 \/ 268 KiB.*16\/64 populated/);
+            console.log('PASS: browser WAV resampling, audition, MSU2 export, reload persistence, delete');
+            await page.setViewportSize({width:390,height:844});
+            await pool.scrollIntoViewIfNeeded();
+            const fits=await pool.evaluate(e=>e.scrollWidth<=e.clientWidth+1);
+            assert.ok(fits,'sample manager must fit mobile width');
+            await page.screenshot({path:'synth-mobile-preview.png',fullPage:true});
+            console.log('PASS: mobile sample pool layout');
+          } finally {await browser.close();}
+          JS
+          python3 -m http.server 8765 --directory build/pages > /tmp/synth-server.log 2>&1 &
+          node smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synth-browser-validation
+          path: synth-mobile-preview.png
+          if-no-files-found: ignore
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/pages
+  publish:
+    needs: preview
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+      - run: echo '### SYNTH development emulator — https://mishamashinamm.github.io/mashina-synth/emu/' >> "$GITHUB_STEP_SUMMARY"
