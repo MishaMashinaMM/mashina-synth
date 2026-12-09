@@ -44,4 +44,12 @@ int ms_project_save(const ms_nor_io *,const ms_project *,unsigned authorized,uin
  * No write/catalog changes may intervene. Prepared commit does not rehash PCM. */
 int ms_project_preflight(const ms_project *,const ms_pool *,const ms_catalog *);
 int ms_project_apply_prechecked(const ms_project *,ms_pool *,const ms_catalog *);
+/* Portable, CRC-protected files independent of physical NOR slot layout.
+ * Patch contains synthesis recipe and live/ADSR settings, not routing or FX.
+ * The dependency mask includes enabled oscillator references even if missing. */
+enum { MS_PORTABLE_HEAD=20, MS_PORTABLE_PATCH=1, MS_PORTABLE_PROJECT=2,
+       MS_PORTABLE_PATCH_BYTES=MS_PORTABLE_HEAD+MS_PROJECT_TRACK_BYTES,
+       MS_PORTABLE_PROJECT_BYTES=MS_PORTABLE_HEAD+MS_PROJECT_META+MS_PROJECT_BYTES };
+unsigned ms_portable_encode(uint8_t *,unsigned,const ms_project *,unsigned kind,unsigned track);
+int ms_portable_decode(const uint8_t *,unsigned,unsigned kind,ms_project *,unsigned track);
 #endif
