@@ -130,7 +130,7 @@ replace(SRC/"midi_control.c","pitch = (int32_t)note + ((drum_track(t) || t->eng_
 replace(SRC/"ui_draw.c","static void ui_draw_body(uint32_t counting)\n{",
         '#include "../../synth/fm1_pages.c"\nstatic void ui_draw_body(uint32_t counting)\n{')
 replace(SRC/"ui_draw.c","    if (ui.confirm == CF_DICE_ALL) {                    /* (0.8.5) GEN:",
-        """    {unsigned sec=ms_ui_section();if(sec){ms_ui_draw_pages(sec);return;}ms_ui_draw_signature=UINT32_MAX;ms_glo_invalidate();ms_save_invalidate();}
+        """    {unsigned sec=ms_ui_section();if(sec){ms_ui_draw_pages(sec);return;}ms_ui_draw_signature=UINT32_MAX;ms_arp_sig=UINT32_MAX;ms_save_view=255;ms_glo_invalidate();ms_save_invalidate();}
     if (ui.confirm == CF_DICE_ALL) {                    /* (0.8.5) GEN:""")
 replace(SRC/"ui_input.c","if (!lay && (s = panel_enc(EN_PRESET)) != 0) {\n        if (gen_on())",
         """if (!lay && (s = panel_enc(EN_PRESET)) != 0) {
@@ -320,3 +320,21 @@ inject(SRC/"ui_draw.c","static void draw_foot(void)",
 
 replace(SRC/"ui_draw.c","static void draw_foot(void)",
         "static void ms_footer(const char *,const char *,const char *,unsigned,unsigned,unsigned);\\nstatic void draw_foot(void)".replace("\\n","\n"))
+
+inject(SRC/"ui_draw.c","static void draw_cc_macros(void)",
+       "ms_ui_return_redraw();")
+# Prevent the inherited grid force flag from clearing FX on every parameter edit.
+# Track/layout transitions invalidate the existing column cache via its page signature.
+replace(SRC/"ui_draw.c",
+        "    if (glo_mix_table_ui()) {   /* Only MIXER, ZONES and TUNING use the six-track table. */",
+        """    {static uint32_t fx_view=UINT32_MAX;
+        if(!ui.home&&!ui.menu&&!ui.layer&&PAGES[ui.page].fam==FAM_FX){
+            unsigned view=ui.page;
+            if(fx_view==view)ui.force=0;
+            else ui.force=1;
+            fx_view=view;
+        }else fx_view=UINT32_MAX;}
+    if (glo_mix_table_ui()) {   /* Only MIXER, ZONES and TUNING use the six-track table. */""")
+
+replace(SRC/"ui_draw.c","static void draw_cc_macros(void)",
+        "static void ms_ui_return_redraw(void);\nstatic void draw_cc_macros(void)")
