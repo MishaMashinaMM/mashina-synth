@@ -272,3 +272,51 @@ replace(seq,"if ((uint32_t)(rng() & 127u) <= (uint32_t)t->p[P_APROB]) {",
 # Dedicated preview mixes raw PCM after project FX but before output correction.
 replace(SRC/"fx.c","    prf_blk[PRF_POST] = t0 - t1;","    ms_audition_mix(mix_l,mix_r,n);\n    prf_blk[PRF_POST] = t0 - t1;")
 replace(seq,"    if (panic_all_req) {\n        panic_all_req = 0;","    if (panic_all_req) {\n        ms_audition_stop();panic_all_req = 0;")
+
+# SYNTH section selection: page memories are session-scoped and the current
+# section button does not reset its SELECT position.
+inject(SRC/"ui_lens.c","static void nav_button(uint32_t sec)",
+       "if(nav_sec()==sec && (sec==SEC_HOME || !ui.home))return;")
+# Only the actual foreground panel is bright, not the hidden underlying page
+# or ongoing arp/FX state. Keep physical held-button feedback.
+p=SRC/"ui_input.c"
+s=p.read_text()
+a=s.index("        if (ui.menu) active = 1u << B_HOME;")
+b=s.index("        uint32_t held = fm1_in.buttons;",a)
+s=s[:a]+"""        if (ui.menu) active = 1u << B_HOME;
+        else if (ms_render_open) active = 1u << B_PLAY;
+        else if (ms_samples_open) active = 1u << B_SEQ;
+        else if (cm_ui_open || live_recall_on) active = 1u << B_REC;
+        else if (ui.layer) active = 1u << layer_btn();
+        else active = 1u << FAM_BTN[fam];
+"""+s[b:]
+p.write_text(s)
+# Clear cached foreground state only when modal overlays actually replace it.
+replace(SRC/"ui_draw.c",
+        "if(ms_render_open){ms_render_draw();return;}if(ms_samples_open){ms_samples_draw();return;}",
+        "if(ms_render_open){ms_ui_draw_signature=UINT32_MAX;ms_arp_sig=UINT32_MAX;ms_save_view=255;ms_glo_invalidate();ms_render_draw();return;}if(ms_samples_open){ms_ui_draw_signature=UINT32_MAX;ms_arp_sig=UINT32_MAX;ms_save_view=255;ms_glo_invalidate();ms_samples_draw();return;}")
+# REC must not redraw the whole display just because the selected macro moved.
+replace(SRC/"ui_draw.c",
+        "int full = !cc_open || cm_pick != cc_pick_old || first != cc_first_old || cm_count != cc_count_old ||",
+        "int full = !cc_open || first != cc_first_old || cm_count != cc_count_old ||")
+replace(SRC/"ui_draw.c",
+        "if (full || (ui.force && !changed && cm_pick == cc_pick_old)) draw_cc_macros();",
+        "if (full) draw_cc_macros();")
+replace(SRC/"ui_draw.c",
+        "if (cm_pick != cc_pick_old) draw_cc_macro_position();",
+        """if (cm_pick != cc_pick_old) {
+            cv_begin(240,40,T_BG);cv_text(6,CAP_IN(M,24),&AF_M,"MIDI CC MACROS",T_TEXT);
+            if(cm_count){char dest[40];ms_macro_destination(cm_rows[cm_pick],dest,sizeof dest);
+                cv_text_in(6,30+CAP_IN(S,10),228,&AF_S,dest,T_ACCENT,T_BG);}
+            cv_blit(0,0);draw_cc_macro_position();
+        }""")
+# FX retains its inherited parameter mapping but uses the common footer.
+inject(SRC/"ui_draw.c","static void draw_foot(void)",
+       """if(!ui.home&&!ui.menu&&!ui.layer&&PAGES[ui.page].fam==FAM_FX){
+           uint8_t v[16];unsigned n=nav_list(SEC_FX,v),at=0,e=nav_cur();
+           while(at+1<n&&v[at]!=e)++at;
+           ms_footer("FX",nav_page_name(),"",0,at,n);return;
+       }""")
+
+replace(SRC/"ui_draw.c","static void draw_foot(void)",
+        "static void ms_footer(const char *,const char *,const char *,unsigned,unsigned,unsigned);\\nstatic void draw_foot(void)".replace("\\n","\n"))
