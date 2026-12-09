@@ -49,7 +49,7 @@ sed -e "s/@VERSION@/$VERSION/g" -e "s/@PREVIEW@/$PREVIEW/g" -e "s/@LIBRARY_SLOTS
     -e "s/@FACTORY_STORE_SUFFIX@/${EMU_STORE_SUFFIX:-}/g" \
     web/emu/index.html > build/emu/index.html
 cp web/mashina-nav.css web/mashina-nav.js web/mashina-emu-locale.js build/emu/
-cp web/emu/synth-sample-pool.mjs build/emu/
+cp web/emu/synth-sample-pool.mjs web/emu/synth-collection.mjs build/emu/
 cp web/emu/worklet.js web/emu/emulator-flash-backup.mjs web/emu/stems.js web/emu/sample-bank.js web/fm1backup.js build/emu/
 cp web/factory-voices.json web/factory-samples.json build/emu/
 cp web/emu/fonts/DotGothic16-subset.woff web/emu/fonts/OFL.txt build/emu/fonts/
