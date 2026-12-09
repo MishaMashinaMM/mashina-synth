@@ -39,9 +39,14 @@ if WEB:
     replace(SRC/"project.c",
             "static void persist_boot(void)                    /* before settings_init / panel_init */\n{",
             "static void persist_boot(void)\n{\n    flash_ok=0;settings_fresh();return;")
-    replace(ROOT/"web"/"emu"/"felucca_web.c",
-            "    audio_init();",
-            "    ms_fm1_init();\n    audio_init();")
+    web=ROOT/"web"/"emu"/"felucca_web.c"
+    replace(web, "static void web_power_on(void)\n{",
+            '#include "../../synth/web_sample_pool.c"\nstatic void web_power_on(void)\n{')
+    replace(web, "    audio_init();", "    ms_web_init();\n    audio_init();")
+    # Legacy flash APIs must not overwrite the new catalog. The SYNTH
+    # adapter owns the simulated NOR and implements its own range gate.
+    inject(web, "static int st_erase(uint32_t off)", "(void)off;return -8;")
+    inject(web, "static int st_prog(uint32_t off, const void *src, uint32_t n)", "(void)off;(void)src;(void)n;return -8;")
     # Do not restore inherited legacy sessions over the SYNTH graph.
     replace(ROOT/"web"/"emu"/"felucca_web.c",
             "    autosave_boot(boot_clean);",

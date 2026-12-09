@@ -1,0 +1,137 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Browser-only adapter. The same physical geometry, directory and
+ * allocation code as the target, backed exclusively by the WASM NOR. */
+#include "../../synth/flash_layout.h"
+#define MS_WEB_EXPORT __attribute__((used,visibility("default")))
+static ms_nor_store ms_web_nor;
+static ms_catalog_io ms_web_io;
+enum { MS_WEB_BYTES=MS_WAVE_SECTORS*MS_FLASH_SECTOR+16+16*MS_SAMPLE_SLOTS };
+static uint8_t ms_web_buffer[MS_WEB_BYTES];
+static unsigned ms_web_used;
+static int ms_web_range(uint32_t off,unsigned n)
+{return ms_flash_dir_range(off,n)||ms_flash_project_range(off,n)||ms_flash_wave_range(off,n);}
+static int ms_web_read(void *ctx,uint32_t off,void *dst,unsigned n)
+{(void)ctx;if(!ms_web_range(off,n))return 0;memcpy(dst,nor+off,n);return 1;}
+static int ms_web_erase(void *ctx,uint32_t off)
+{(void)ctx;if((off&4095u)||!ms_web_range(off,4096))return 0;memset(nor+off,255,4096);++web_flash_writes;return 1;}
+static int ms_web_program(void *ctx,uint32_t off,const void *src,unsigned n)
+{
+    (void)ctx;const uint8_t *b=src;
+    if(!ms_web_range(off,n)||n>256||((off&255u)+n)>256)return 0;
+    for(unsigned i=0;i<n;++i)if((nor[off+i]&b[i])!=b[i])return 0;
+    for(unsigned i=0;i<n;++i)nor[off+i]&=b[i];
+    ++web_flash_writes;return 1;
+}
+static const void *ms_web_map(void *ctx,uint32_t off,unsigned n)
+{(void)ctx;return ms_flash_wave_range(off,n)?nor+off:0;}
+static int ms_web_no_recipe(void *ctx,unsigned t,const ms_recipe *r,const ms_live *l,const ms_render_spec *s)
+{(void)ctx;(void)t;(void)r;(void)l;(void)s;return 0;}
+static int ms_web_starters(void)
+{
+    /* Original synthetic fixtures; S13/14 approximate plucked/struck
+     * instruments, not recordings. All use the ordinary import path. */
+    static int16_t pcm[4096];
+    uint32_t rng=0x91f23ba1u;
+    for(unsigned k=0;k<16;++k) {
+        unsigned n=k<8?168:k<10?2048:k<12?1024:4096;
+        unsigned rate=k<8?44100:k<12?22050:16000;
+        unsigned loop=k<12?n:0;
+        double pink=0;
+        for(unsigned i=0;i<n;++i) {
+            double p=6.283185307179586*(double)i/(k>=10&&k<12?128.0:168.0);
+            double x=0,t=(double)i/rate;
+            rng=rng*1664525u+1013904223u;
+            double noise=(double)(rng>>16)/32767.5-1.0;
+            switch(k) {
+            case 0:x=sin(p);break;
+            case 1:x=2.0/3.141592653589793*asin(sin(p));break;
+            case 2:x=2.0*(double)i/n-1.0;break;
+            case 3:x=i<n/2?1.0:-1.0;break;
+            case 4:x=.65*sin(p)+.35*sin(2*p);break;
+            case 5:x=.5*sin(p)+.3*sin(3*p)+.2*sin(5*p);break;
+            case 6:x=.6*sin(p)+.4*sin(7*p);break;
+            case 7:x=sin(p+1.8*sin(2*p));break;
+            case 8:x=noise;break;
+            case 9:pink=.85*pink+.15*noise;x=pink*2.0;break;
+            case 10:x=(1.0-(i/128)/7.0)*sin(p)+(i/128)/7.0*sin(3*p);break;
+            case 11:x=sin(p+((i/128)/7.0)*3*sin(2*p));break;
+            case 12:x=exp(-10*t)*(.65*sin(1643.84*t)+.25*sin(3287.68*t)+.1*sin(6575.36*t));break;
+            case 13:x=exp(-13*t)*(.65*sin(1643.84*t)+.2*sin(4120*t)+.15*sin(6600*t));break;
+            case 14:x=.6*sin(1643.84*t+3*sin(34*t))+.3*noise;break;
+            default:x=.5*sin(1030*t)+.25*sin(2100*t+4*sin(89*t))+.15*noise;break;
+            }
+            if(k>=12){double fade=(double)(n-i)/128.0;if(fade<1)x*=fade;if(i<32)x*=i/32.0;}
+            if(x>1)x=1;if(x< -1)x=-1;pcm[i]=(int16_t)(x*24000);
+        }
+        ms_pcm_sample a={pcm,n,0,loop};
+        if(!ms_catalog_import(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,k,&a,rate,&ms_web_io,1))return 0;
+    }
+    return 1;
+}
+static void ms_web_init(void)
+{
+    const ms_nor_io hal={0,ms_web_read,ms_web_erase,ms_web_program,ms_web_map};
+    if(!ms_nor_init(&ms_web_nor,&hal))return;
+    unsigned fresh=1;
+    for(uint32_t i=MS_DIR_A;i<MS_PROJECT_A;++i)if(nor[i]!=255){fresh=0;break;}
+    if(fresh&&!ms_nor_clean_install(&ms_web_nor,1))return;
+    if(!ms_nor_mount(&ms_web_nor,&ms_demo_catalog,1,1))return;
+    ms_pool_init(&ms_fm1_pool,MS_NOTES,MS_READERS);
+    ms_pool_performance_limits(&ms_fm1_pool);
+    ms_web_io=ms_nor_catalog_io(&ms_web_nor);
+    if(!ms_catalog_connect_freezer(&ms_demo_freezer,&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,&ms_web_io,ms_web_no_recipe))return;
+    if(fresh&&!ms_web_starters())return;
+    for(unsigned t=0;t<MS_TRACKS;++t) {
+        ms_recipe r={0};
+        if(!t&&ms_demo_catalog.bank.slot[0].data)r.osc[0]=(ms_osc_recipe){1,0,24000,65536};
+        if(!ms_pool_patch(&ms_fm1_pool,t,&r,0))return;
+        ms_adsr_default(&ms_fm1_pool.part[t].adsr);
+    }
+    ms_fm1_ready=1;
+}
+MS_WEB_EXPORT unsigned web_synth_ready(void){return ms_fm1_ready;}
+MS_WEB_EXPORT uint8_t *web_synth_buffer(void){return ms_web_buffer;}
+MS_WEB_EXPORT unsigned web_synth_capacity(void){return MS_WEB_BYTES;}
+MS_WEB_EXPORT unsigned web_synth_slot(unsigned k,unsigned field)
+{
+    if(!ms_fm1_ready||k>=64)return 0;
+    const ms_pcm_sample *a=&ms_demo_catalog.bank.slot[k];
+    switch(field){
+    case 0:return a->frames;case 1:return ms_demo_catalog.bank.sample_rate[k];
+    case 2:return a->loop_start;case 3:return a->loop_end;
+    case 4:return ms_demo_catalog.space.track[k].count;
+    case 5:return catalog_locked(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,k);
+    default:return 0;}
+}
+MS_WEB_EXPORT unsigned web_synth_import(unsigned k,unsigned frames,unsigned rate,unsigned lo,unsigned hi)
+{
+    if(!ms_fm1_ready||k>=64||!frames||frames>MS_WEB_BYTES/2||rate<8000||rate>44100)return 0;
+    const ms_pcm_sample a={ms_web_buffer,frames,lo,hi};
+    unsigned rc=ms_catalog_import(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,k,&a,rate,&ms_web_io,1);
+    ui.force=1;return rc;
+}
+MS_WEB_EXPORT unsigned web_synth_delete(unsigned k)
+{
+    if(!ms_fm1_ready||k>=64||catalog_locked(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,k))return 0;
+    if(!ms_web_io.invalidate(ms_web_io.ctx,k))return 0;
+    unsigned rc=ms_catalog_invalidate(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,k);
+    ui.force=1;return rc;
+}
+MS_WEB_EXPORT unsigned web_synth_import_bank(unsigned n)
+{
+    if(!ms_fm1_ready||n>MS_WEB_BYTES)return 0;
+    uint64_t done=0;
+    unsigned rc=ms_catalog_import_bank(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,ms_web_buffer,n,&ms_web_io,1,&done);
+    ui.force=1;return rc;
+}
+static int ms_web_sink(void *ctx,const uint8_t *p,size_t n)
+{(void)ctx;if(n>MS_WEB_BYTES-ms_web_used)return 0;memcpy(ms_web_buffer+ms_web_used,p,n);ms_web_used+=(unsigned)n;return 1;}
+MS_WEB_EXPORT unsigned web_synth_export(void)
+{ms_web_used=0;return ms_fm1_ready&&ms_catalog_export(&ms_demo_catalog,0,ms_web_sink,0)?ms_web_used:0;}
+MS_WEB_EXPORT unsigned web_synth_audition(unsigned k)
+{
+    if(!ms_fm1_ready||k>=64)return 0;
+    const ms_pcm_sample *a=&ms_demo_catalog.bank.slot[k];
+    if(!ms_pcm_valid(a)||a->frames>MS_WEB_BYTES/2)return 0;
+    memcpy(ms_web_buffer,a->data,a->frames*2u);return a->frames;
+}

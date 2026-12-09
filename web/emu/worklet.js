@@ -92,7 +92,8 @@ if (typeof registerProcessor === "function") {
           const samples = ex.web_sample_count ? ex.web_sample_count() : 0;
           const kitReady = !!(samples && m.sampleKit && ex.web_sample_kit && !ex.web_sample_kit());
           this.ex = ex;
-          this.sentWrites = ex.web_flash_writes_count();
+          this.sentWrites = ex.web_synth_ready ? -1 : ex.web_flash_writes_count();
+          if(ex.web_synth_ready && !ex.web_synth_ready()) throw Error("SYNTH sample directory could not mount");
           this.port.postMessage({ type: "ready", rate: ex.web_sample_rate(), samples, kitReady });
         } catch (err) {
           this.port.postMessage({ type: "error", message: String(err && err.message || err) });
@@ -101,6 +102,32 @@ if (typeof registerProcessor === "function") {
       }
       const ex = this.ex;
       if (!ex) return;
+      if (m.type === "synth-pool" && ex.web_synth_ready) {
+        const mem=()=>ex.memory.buffer;
+        const bytes=n=>new Uint8Array(mem(),ex.web_synth_buffer(),n);
+        const slots=()=>Array.from({length:64},(_,k)=>Array.from({length:6},(_,f)=>ex.web_synth_slot(k,f)));
+        try {
+          let data=null,rate=0;
+          if(m.action==="import" || m.action==="bank") {
+            const input=new Uint8Array(m.bytes);
+            if(input.length>ex.web_synth_capacity()) throw Error("Sample or bank exceeds transfer capacity");
+            bytes(input.length).set(input);
+            const ok=m.action==="bank"?ex.web_synth_import_bank(input.length):
+              ex.web_synth_import(m.slot,input.length/2,m.rate,m.loopStart,m.loopEnd);
+            if(!ok)throw Error("Import refused: check sample format, locked slots, available space and fragmentation");
+          } else if(m.action==="delete") {
+            if(!ex.web_synth_delete(m.slot))throw Error("Slot is in use or could not be deleted");
+          } else if(m.action==="export") {
+            const n=ex.web_synth_export();if(!n)throw Error("No samples to export");
+            data=bytes(n).slice();
+          } else if(m.action==="audition") {
+            const n=ex.web_synth_audition(m.slot);if(!n)throw Error("Empty slot");
+            data=bytes(n*2).slice();rate=ex.web_synth_slot(m.slot,1);
+          }
+          this.port.postMessage({type:"synth-pool",id:m.id,slots:slots(),data,rate});
+        }catch(err){this.port.postMessage({type:"synth-pool",id:m.id,slots:slots(),error:String(err.message||err)});}
+        return;
+      }
       if (m.type === "flash-snapshot") {
         // Snapshot actual WASM NOR, not potentially stale browser storage.
         // Read-only: never changes an active sound, flash or project.
@@ -136,7 +163,7 @@ if (typeof registerProcessor === "function") {
       const ex = this.ex, mem = ex.memory.buffer;
       const msg = { type: "frame" };
       if(ex.web_ble_status){const state=ex.web_ble_status();if(state!==this.sentBle){this.sentBle=state;this.port.postMessage({type:"ble-state",state});}}
-      if (ex.web_drum_pad_note) {
+      if (!ex.web_synth_ready && ex.web_drum_pad_note) {
         const notes = Array.from({ length: 12 }, (_, i) => ex.web_drum_pad_note(i));
         const track = ex.web_drum_selected_track();
         const key = `${track}:${notes.join(",")}`;

@@ -36,3 +36,9 @@ jobs:
         run: EMU_VERSION=SYNTH-probe sh web/emu/build.sh
       - name: Verify SYNTH boot and screen access
         run: node web/emu/synth_probe_test.mjs
+      - name: Upload standalone browser preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: mashina-synth-emulator-preview
+          path: build/emu/
+          if-no-files-found: error
