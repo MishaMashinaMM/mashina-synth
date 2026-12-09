@@ -254,3 +254,28 @@ arBoot.web_boot();assert.equal(arBoot.web_synth_active_project(),1);
 assert.equal(arBoot.web_synth_arp_value(0,0),1);assert.equal(arBoot.web_synth_arp_value(0,6),1);
 assert.equal(arBoot.web_synth_arp_held(0),0);assert.equal(arBoot.web_synth_speaker_eq(),1);
 console.log("ARP local/MIDI, clock, latch and PANIC, project persistence and last-active boot/device preferences passed");
+
+/* Real panel sample browser: names, populated-only filter, exact use,
+ * details, bounded raw preview and no mutation of patch/project. */
+const sb=(await WebAssembly.instantiate(fs.readFileSync("build/emu/felucca.wasm"),{})).instance.exports;
+sb._initialize();sb.web_nor_erase();sb.web_boot();
+const sbRun=ms=>{let n=Math.round(ms*44.1);while(n>0){const m=Math.min(n,128);sb.web_render(m);n-=m;}};
+const sbTap=b=>{sb.web_buttons(1<<b);sbRun(80);sb.web_buttons(0);sbRun(80);};
+const sbTurn=(r,n)=>{sb.web_enc(r,n);sbRun(150);};
+const sbName=k=>String.fromCharCode(...Array.from({length:15},(_,i)=>sb.web_synth_name_char(k,i))).split("\0")[0];
+sbRun(2500);assert.equal(sbName(0),"SINE");sbTap(9);assert.equal(sb.web_synth_browser_open(),1);
+assert.equal(sb.web_synth_browser_count(),16);assert.equal(sb.web_synth_browser_use(0),1);
+sbTurn(3,1);assert.equal(sb.web_synth_browser_count(),1);assert.equal(sb.web_synth_browser_selected(),0);
+sbTurn(3,1);assert.equal(sb.web_synth_browser_count(),15);
+sbTurn(3,1);assert.equal(sb.web_synth_browser_count(),1);
+sbTurn(5,1);assert.equal(sb.web_synth_browser_count(),0);sbTurn(5,-1);
+sbTurn(0,1);assert.equal(sb.web_synth_browser_page(),1);
+sbTap(13);assert.equal(sb.web_synth_browser_preview(),1);sbTap(12);assert.equal(sb.web_synth_browser_preview(),0);
+sbTap(13);assert.equal(sb.web_synth_browser_preview(),1);
+sbTap(1);assert.equal(sb.web_synth_browser_open(),0);assert.equal(sb.web_synth_browser_preview(),0);assert.equal(sb.web_synth_osc_slot(0,0),0);
+const name="MY WAVE";for(let i=0;i<15;i++)sb.web_synth_set_name_char(i,name.charCodeAt(i)||0);
+const sbBuf=new Uint8Array(sb.memory.buffer,sb.web_synth_buffer(),sb.web_synth_capacity());sbBuf.fill(0,0,64);
+assert.equal(sb.web_synth_import(40,32,22050,0,0),1);assert.equal(sbName(40),name);
+const sbBank=sbBuf.slice(0,sb.web_synth_export());sbBuf.set(sbBank);
+assert.equal(sb.web_synth_import_bank(sbBank.length),1);assert.equal(sbName(40),name);
+console.log("SEQ browser filters, exact usage, audition, named import/bank roundtrip passed");

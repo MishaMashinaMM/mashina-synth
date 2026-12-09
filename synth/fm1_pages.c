@@ -5,6 +5,7 @@
 static void ms_ui_return_redraw(void);
 #include "../../synth/fm1_render.c"
 #include "../../synth/fm1_arp.c"
+#include "../../synth/fm1_samples.c"
 static unsigned ms_ui_section(void)
 {
     if(!ms_fm1_ready||ui.menu||ui.layer||name_on()||dlg_on()||gen_on()||mac_latch||cm_ui_open||ui.drum_map_open||ui.drum_perf_open)return MS_UI_NONE;

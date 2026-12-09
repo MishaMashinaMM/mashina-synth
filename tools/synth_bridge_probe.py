@@ -168,9 +168,9 @@ replace(SRC/"ui_input.c","        if (home_macros()) {                          
         if (home_macros()) {                            /* (0.8.5) HOME's MACROS / ROUTES:""")
 # PLAY owns a separate render panel, independent of the retired transport.
 replace(SRC/"ui_input.c","    fm6_poll();                                         /* FM6: PTCH turned -> its patch */",
-        "    if(ms_render_panel(pressed))return;\n    fm6_poll();                                         /* FM6: PTCH turned -> its patch */")
+        "    if(ms_render_panel(pressed))return;\n    if(ms_samples_panel(pressed))return;\n    fm6_poll();                                         /* FM6: PTCH turned -> its patch */")
 inject(SRC/"ui_draw.c","static void ui_draw_body(uint32_t counting)",
-       "if(ms_render_open){ms_render_draw();return;}")
+       "if(ms_render_open){ms_render_draw();return;}if(ms_samples_open){ms_samples_draw();return;}")
 # SAVE owns OCT confirmation and never invokes inherited project actions.
 replace(SRC/"ui_input.c","oct = oct_taps(pressed, ui.menu || ui.confirm || act_cols() || name_on() || layer_set_open());",
         "if(!ms_save_on()&&ms_save_action)ms_save_cancel();\n    oct = oct_taps(pressed, ms_save_on() || ui.menu || ui.confirm || act_cols() || name_on() || layer_set_open());")
@@ -268,3 +268,7 @@ replace(seq,"if ((uint32_t)(rng() & 127u) <= (uint32_t)t->p[P_APROB]) {",
 
 # The HOME menu keeps three populated pages; old restore toggle is hidden.
 # Restore is always on; legacy settings/project writers are never used.
+
+# Dedicated preview mixes raw PCM after project FX but before output correction.
+replace(SRC/"fx.c","    prf_blk[PRF_POST] = t0 - t1;","    ms_audition_mix(mix_l,mix_r,n);\n    prf_blk[PRF_POST] = t0 - t1;")
+replace(seq,"    if (panic_all_req) {\n        panic_all_req = 0;","    if (panic_all_req) {\n        ms_audition_stop();panic_all_req = 0;")

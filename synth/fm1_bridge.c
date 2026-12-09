@@ -69,6 +69,16 @@ static ms_catalog_freezer ms_demo_freezer;
 static ms_pool ms_fm1_pool;
 static uint8_t ms_fm1_ready;
 static volatile uint8_t ms_sample_changing;
+static ms_pcm_voice ms_audition;
+static uint32_t ms_audition_remaining;
+static void ms_audition_stop(void){ms_audition.active=0;ms_audition_remaining=0;}
+/* A dedicated raw preview reader, mixed after project effects. */
+static void ms_audition_mix(int32_t *l,int32_t *r,unsigned n){
+    for(unsigned i=0;i<n&&ms_audition.active&&ms_audition_remaining;++i){
+        int32_t x=ms_pcm_next(&ms_audition);l[i]+=x;r[i]+=x;
+        if(!--ms_audition_remaining)ms_audition_stop();
+    }
+}
 static ms_local_keys ms_keybed;
 static uint8_t ms_local_mode=MS_LOCAL_ALL;
 static uint8_t ms_mute_seen;

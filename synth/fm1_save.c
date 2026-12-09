@@ -90,7 +90,7 @@ static void ms_runtime_stop_all(void)
  * Physical flash writes remain locked; browser operations are serialized. */
 static void ms_sample_panic_locked(void)
 {
-    ms_pool_panic(&ms_fm1_pool);mo_flush_of((1u<<NTRK)-1u);
+    ms_audition_stop();ms_pool_panic(&ms_fm1_pool);mo_flush_of((1u<<NTRK)-1u);
     for(unsigned t=0;t<MS_TRACKS;++t){midi_silence_track(t);ms_fm1_stop(&trk[t]);}
     for(unsigned i=0;i<MIDI_STATE_CHANNELS;++i){midi_ch[i].pedal=0;midi_ch[i].targets=0;}
     mi_r=mi_w;kb_prev=fm1_in.notes;memset(kb_note,KB_SILENT,sizeof kb_note);

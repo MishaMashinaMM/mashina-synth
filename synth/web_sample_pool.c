@@ -128,6 +128,13 @@ static void ms_web_init(void)
     for(unsigned k=0;k<MS_PROJECT_SLOTS;++k)if(ms_hw_recall(k)==0){ms_save_slot=(uint8_t)k;break;}
 }
 MS_WEB_EXPORT unsigned web_synth_ready(void){return ms_fm1_ready;}
+MS_WEB_EXPORT unsigned web_synth_browser_open(void){return ms_samples_open;}
+MS_WEB_EXPORT unsigned web_synth_browser_page(void){return ms_samples_page;}
+MS_WEB_EXPORT unsigned web_synth_browser_selected(void){return ms_samples_selected;}
+MS_WEB_EXPORT unsigned web_synth_browser_count(void){ms_samples_refresh();return ms_samples_count;}
+MS_WEB_EXPORT unsigned web_synth_browser_item(unsigned i){ms_samples_refresh();return i<ms_samples_count?ms_samples_list[i]:255;}
+MS_WEB_EXPORT unsigned web_synth_browser_use(unsigned k){return k<64?ms_samples_usage(k):0;}
+MS_WEB_EXPORT unsigned web_synth_browser_preview(void){return ms_audition.active;}
 MS_WEB_EXPORT unsigned web_synth_arp_value(unsigned t,unsigned k){return t<MS_TRACKS&&k<8?trk[t].p[ms_arp_ids[k]]:255;}
 MS_WEB_EXPORT unsigned web_synth_arp_page(void){return ms_arp_page;}
 MS_WEB_EXPORT unsigned web_synth_arp_held(unsigned t){return t<MS_TRACKS?trk[t].nheld:0;}
