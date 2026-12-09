@@ -31,6 +31,7 @@ int main(void)
     assert(ms_pool_note_on(&p,1,60,127,65536));
     p.part[0].pan=-12345;p.part[2].enabled=0;
     assert(ms_project_capture(&pr,&p,&c,3,1)&&pr.track[0].recipe.route[0].amount==-12345&&pr.track[0].direct_slot==63);
+    pr.runtime_valid=1;pr.eq[0]=-9;pr.global[0]=135;pr.track[0].transpose=-12;pr.track[0].fine=25;pr.track[0].delay=20;pr.track[0].velocity=99;pr.track[0].fx[2]=73;
     uint32_t seq=0;assert(ms_project_load(&io,&got,&seq)==0);
     assert(!ms_project_save(&io,&pr,0,&seq)&&!m.calls);
     assert(ms_project_save(&io,&pr,1,&seq)&&seq==1);
@@ -43,7 +44,7 @@ int main(void)
     assert(ms_project_save_slot(&io,3,&pr,1,&seq)&&seq==2);
     saved=m;
     pr.track[0].recipe.fold=1234;
-    for(unsigned cut=1;cut<=52;++cut) {
+    for(unsigned cut=1;cut<=56;++cut) {
         m=saved;m.calls=0;m.fail=cut;
         (void)ms_project_save(&io,&pr,1,&seq);m.fail=0;
         assert(ms_project_load(&io,&got,&seq)==1);
@@ -65,6 +66,17 @@ int main(void)
     m.data[32]^=1;assert(ms_project_load(&io,&got,&seq)==1&&seq==2&&got.track[0].recipe.fold==0);
     assert(ms_project_load_slot(&io,1,&got,&seq)==1&&got.track[0].recipe.fold==100);
     assert(ms_project_load_slot(&io,3,&got,&seq)==1&&got.track[0].recipe.fold==300);
-    puts("Four project slots: paired journals, independent recall, PATCH/DIRECT, torn writes and sibling preservation passed");
+    assert(got.runtime_valid&&got.eq[0]==-9&&got.global[0]==135&&got.track[0].transpose==-12&&got.track[0].fine==25&&got.track[0].delay==20&&got.track[0].velocity==99&&got.track[0].fx[2]==73);
+    unsigned mask;assert(ms_project_presence(&io,&mask)&&mask==15);
+    saved=m;
+    for(unsigned cut=1;cut<=56;++cut) {
+        m=saved;m.calls=0;m.fail=cut;(void)ms_project_erase_slot(&io,0,1,&seq);m.fail=0;
+        assert(ms_project_load_slot(&io,1,&got,&seq)==1&&got.track[0].recipe.fold==100);
+        assert(ms_project_load_slot(&io,0,&got,&seq)>=0);
+    }
+    m=saved;m.calls=0;assert(ms_project_erase_slot(&io,0,1,&seq));assert(ms_project_erase_slot(&io,1,1,&seq));
+    assert(ms_project_presence(&io,&mask)&&mask==12&&ms_project_load(&io,&got,&seq)==0);
+    assert(ms_project_save(&io,&pr,1,&seq)&&ms_project_presence(&io,&mask)&&mask==13);
+    puts("MSP4 four slots, runtime fields, torn save/erase, tombstones, sibling preservation passed");
     return 0;
 }

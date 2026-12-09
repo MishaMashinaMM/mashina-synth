@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Included after the inherited vertical bar renderer, before ui_draw_body. */
 #include "../../synth/fm1_glo.c"
+#include "../../synth/fm1_save.c"
 static unsigned ms_ui_section(void)
 {
     if(!ms_fm1_ready||ui.menu||ui.layer||name_on()||dlg_on()||gen_on()||mac_latch||cm_ui_open||ui.drum_map_open||ui.drum_perf_open)return MS_UI_NONE;
     if(ui.home)return home_macros()?MS_UI_NONE:MS_UI_HOME;
     unsigned fam=PAGES[ui.page].fam;
+    if(fam==FAM_SAVE)return MS_UI_SAVE;
     if((fam==FAM_TRK||fam==FAM_GLO)&&!str_eq(PAGES[ui.page].title,"BLUETOOTH"))return MS_UI_GLO;
     return fam==FAM_SCL?MS_UI_SEL:fam==FAM_ENV?MS_UI_ENV:fam==FAM_LFO?MS_UI_LFO:fam==FAM_EDIT?MS_UI_EDIT:MS_UI_NONE;
 }
@@ -29,8 +31,9 @@ static void ms_ui_select(unsigned section,unsigned t,int32_t delta)
 static uint32_t ms_ui_draw_signature=UINT32_MAX;
 static void ms_ui_draw_pages(unsigned section)
 {
-    if(section==MS_UI_GLO){ms_glo_draw();ms_ui_draw_signature=UINT32_MAX;return;}
-    ms_glo_invalidate();
+    if(section==MS_UI_GLO){ms_glo_draw();ms_save_invalidate();ms_ui_draw_signature=UINT32_MAX;return;}
+    if(section==MS_UI_SAVE){ms_save_draw();ms_glo_invalidate();ms_ui_draw_signature=UINT32_MAX;return;}
+    ms_save_invalidate();ms_glo_invalidate();
     unsigned t=song.sel<MS_TRACKS?song.sel:0,page=ms_ui_page(section,t),route=ms_ui_target(section,t);
     ms_part *p=&ms_fm1_pool.part[t];
     uint32_t sig=section|(page<<4)|(t<<8)|((uint32_t)ms_active_project<<12)|((uint32_t)(p->direct_slot<64)<<20)|(route<<21);

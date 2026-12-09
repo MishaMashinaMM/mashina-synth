@@ -84,6 +84,18 @@ turn(3,1);turn(4,1);turn(6,1);assert.equal(ex.web_ble_status()&5,5);
 turn(3,-1);
 turn(0,-1);tap(4);tap(5);assert.equal(ex.web_synth_glo_page(),6,"GLO remembers last page");
 console.log("GLO four-track mixer, zones, tuning, sends, EQ, performance, system, simulated Bluetooth and page memory passed");
+// SAVE page: action knob arms; no write until OCT+.
+tap(7);
+turn(6,1);assert.equal(ex.web_synth_save_state(),3);assert.equal(ex.web_synth_project_mask(),0);
+tap(13);assert.equal(ex.web_synth_project_mask(),1);assert.equal(ex.web_synth_active_project(),0);
+turn(0,1);const tools=screen();turn(6,1);assert.equal(ex.web_synth_save_state(),7);
+tap(13);assert.equal(ex.web_synth_osc_slot(1,0),0,"copy track retains source slot reference");
+turn(3,1);tap(12);assert.equal(ex.web_synth_osc_slot(0,0),0,"cancel init");
+turn(3,1);tap(13);assert.equal(ex.web_synth_osc_slot(0,0),255);
+turn(0,-1);turn(4,1);tap(13);assert.equal(ex.web_synth_osc_slot(0,0),0);assert.equal(ex.web_synth_osc_slot(1,0),255);
+turn(3,1);turn(6,1);tap(13);assert.equal(ex.web_synth_project_mask(),3);
+turn(5,1);tap(13);assert.equal(ex.web_synth_project_mask(),1);
+console.log("SAVE panel: save/load/copy/init/cancel/erase; sibling preservation passed");
 
 assert.equal(ex.web_synth_ready(),1);
 assert.equal(Array.from({length:64},(_,k)=>ex.web_synth_slot(k,0)).filter(Boolean).length,16);

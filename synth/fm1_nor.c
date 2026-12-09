@@ -51,44 +51,9 @@ static int ms_hw_recipe_unavailable(void *ctx,unsigned t,const ms_recipe *r,cons
     (void)ctx;(void)t;(void)r;(void)l;(void)spec;
     return 0; /* FREEZE must not proceed without durable recipe save */
 }
-static ms_project ms_recall_scratch;
-/* Apply routing/mixer in the same exclusion window as the DSP graph.
- * The legacy level scale is quantized; choose the nearest knob value. */
-static void ms_hw_sync_project(const ms_project *project)
-{
-    song.sel=project->selected;
-    ms_local_mode=project->local_all?MS_LOCAL_ALL:MS_LOCAL_SELECTED;
-    for(unsigned t=0;t<MS_TRACKS;++t) {
-        const ms_project_track *p=&project->track[t];
-        trk[t].p[P_MUTE]=!p->enabled;
-        midi_rx[t]=p->channel;
-        midi_zone[t][Z_NOTE_MIN]=p->low;midi_zone[t][Z_NOTE_MAX]=p->high;
-        midi_zone[t][Z_VEL_MIN]=p->vlow;midi_zone[t][Z_VEL_MAX]=p->vhigh;
-        int32_t goal=(int32_t)p->volume/8,best=0,diff=INT32_MAX;
-        for(unsigned i=0;i<128;++i) {
-            int32_t d=(int32_t)LEVEL_Q12[i]-goal;if(d<0)d=-d;
-            if(d<diff){diff=d;best=(int32_t)i;}
-        }
-        trk[t].p[P_LEVEL]=(int16_t)best;
-        trk[t].p[P_PAN]=(int16_t)clamp(p->pan/512,-64,63);
-    }
-}
-static int ms_hw_recall(unsigned slot)
-{
-    if(!ms_fm1_ready||!ms_fm1_nor.mounted||slot>=MS_PROJECT_SLOTS||ms_fm1_stream.busy)return 2;
-    uint32_t seq;
-    int rc=ms_project_load_slot(&ms_fm1_nor.hal,slot,&ms_recall_scratch,&seq);
-    if(rc!=1||!ms_project_preflight(&ms_recall_scratch,&ms_fm1_pool,&ms_demo_catalog))return rc==0?1:2;
-    /* Flash reads and waveform fingerprint validation above are not in
-     * the IRQ-off section. Control loop owns all catalog mutations. */
-    uint32_t irq=irq_save();
-    for(unsigned i=0;i<MS_TRACKS;++i){midi_forget_track(i);ms_local_clear_track(&ms_keybed,i);}
-    midi_live_split_reset();
-    rc=ms_project_apply_prechecked(&ms_recall_scratch,&ms_fm1_pool,&ms_demo_catalog);
-    if(rc){ms_hw_sync_project(&ms_recall_scratch);ms_active_project=(uint8_t)slot;}
-    irq_restore(irq);
-    return rc?0:2;
-}
+static const ms_nor_io *ms_store_io(void){return ms_fm1_nor.mounted?&ms_fm1_nor.hal:0;}
+static unsigned ms_store_authorized(void){return ms_fm1_nor_write_authorized;}
+static void ms_device_pref_changed(void){} /* physical settings writes remain locked */
 static int ms_hw_synth_init(void)
 {
     int mounted=ms_hw_mount();
@@ -99,8 +64,8 @@ static int ms_hw_synth_init(void)
     ms_fm1_ready=1;
     /* First valid saved slot A..D on boot, without persisting every recall. */
     if(mounted)for(unsigned k=0;k<MS_PROJECT_SLOTS;++k)if(ms_hw_recall(k)==0)return 1;
-    ms_project_default(&ms_recall_scratch);
-    if(!ms_project_apply(&ms_recall_scratch,&ms_fm1_pool,&ms_demo_catalog)){ms_fm1_ready=0;return 0;}
-    ms_hw_sync_project(&ms_recall_scratch);
+    ms_runtime_defaults(&ms_save_scratch);
+    if(!ms_project_apply(&ms_save_scratch,&ms_fm1_pool,&ms_demo_catalog)){ms_fm1_ready=0;return 0;}
+    ms_runtime_sync(&ms_save_scratch);
     return 1;
 }

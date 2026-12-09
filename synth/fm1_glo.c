@@ -88,6 +88,7 @@ static void ms_glo_turn(unsigned k,int32_t delta)
     }
     if(page<=SG_SENDS)ms_glo_sync_track(t);
     irq_restore(irq);
+    if(page==SG_SYSTEM)ms_device_pref_changed();
     ui.hot_col=(uint8_t)k;ui.hot_t=40;
 }
 static void ms_glo_footer(unsigned page)

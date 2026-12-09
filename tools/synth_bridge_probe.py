@@ -34,7 +34,6 @@ if WEB:
     replace(ROOT/"tests"/"hostsim.c",
             '#include "../firmware/src/voice.c"',
             '#include "../synth/fm1_bridge.c"\n'
-            'static int ms_hw_recall(unsigned slot) { (void)slot; return 2; }\n'
             '#include "../firmware/src/voice.c"')
     replace(SRC/"project.c",
             "static void persist_boot(void)                    /* before settings_init / panel_init */\n{",
@@ -131,7 +130,7 @@ replace(SRC/"midi_control.c","pitch = (int32_t)note + ((drum_track(t) || t->eng_
 replace(SRC/"ui_draw.c","static void ui_draw_body(uint32_t counting)\n{",
         '#include "../../synth/fm1_pages.c"\nstatic void ui_draw_body(uint32_t counting)\n{')
 replace(SRC/"ui_draw.c","    if (ui.confirm == CF_DICE_ALL) {                    /* (0.8.5) GEN:",
-        """    {unsigned sec=ms_ui_section();if(sec){ms_ui_draw_pages(sec);return;}ms_ui_draw_signature=UINT32_MAX;ms_glo_invalidate();}
+        """    {unsigned sec=ms_ui_section();if(sec){ms_ui_draw_pages(sec);return;}ms_ui_draw_signature=UINT32_MAX;ms_glo_invalidate();ms_save_invalidate();}
     if (ui.confirm == CF_DICE_ALL) {                    /* (0.8.5) GEN:""")
 replace(SRC/"ui_input.c","if (!lay && (s = panel_enc(EN_PRESET)) != 0) {\n        if (gen_on())",
         """if (!lay && (s = panel_enc(EN_PRESET)) != 0) {
@@ -145,12 +144,14 @@ replace(SRC/"ui_input.c","if (!lay && (s = panel_enc(EN_PRESET)) != 0) {\n      
 replace(SRC/"ui_input.c","        else\n            nav_select(s);",
         """        else {
             unsigned sec=ms_ui_section();
-            if(sec&&sec!=MS_UI_HOME&&sec!=MS_UI_GLO) {
+            if(sec==MS_UI_SAVE){ms_save_cancel();nav_select(s);ui.act=0;}
+            else if(sec&&sec!=MS_UI_HOME&&sec!=MS_UI_GLO) {
                 ms_ui_select(sec,song.sel,s);ui.force=1;
             } else nav_select(s);
         }""")
 replace(SRC/"ui_input.c","        if (home_macros()) {                            /* (0.8.5) HOME's MACROS / ROUTES:",
         """        {unsigned sec=ms_ui_section();
+        if(sec==MS_UI_SAVE){ms_save_turn(k,s);continue;}
         if(sec==MS_UI_GLO) {
             ms_glo_turn(k,s);continue;
         }
@@ -162,6 +163,16 @@ replace(SRC/"ui_input.c","        if (home_macros()) {                          
             continue;
         }}
         if (home_macros()) {                            /* (0.8.5) HOME's MACROS / ROUTES:""")
+# SAVE owns OCT confirmation and never invokes inherited project actions.
+replace(SRC/"ui_input.c","oct = oct_taps(pressed, ui.menu || ui.confirm || act_cols() || name_on() || layer_set_open());",
+        "oct = oct_taps(pressed, ms_save_on() || ui.menu || ui.confirm || act_cols() || name_on() || layer_set_open());")
+replace(SRC/"ui_input.c","if (act_cols() || layer_set_open() || gen_on())",
+        "if (ms_save_on() || act_cols() || layer_set_open() || gen_on())")
+replace(SRC/"ui_input.c","if (gen_on() && (oct & 2u)) {",
+        "if(ms_save_on()){if(oct)ms_save_oct(oct);ui.act=0;} else if (gen_on() && (oct & 2u)) {")
+# Prevent legacy SAVE action selection by page entry.
+replace(SRC/"ui_lens.c","if (PAGES[i].graph == GR_USER || PAGES[i].graph == GR_SLOTS)",
+        "if (sec!=SEC_SAVE && (PAGES[i].graph == GR_USER || PAGES[i].graph == GR_SLOTS))")
 # Preserve the REC 700 ms toggle; the four physical shortcuts load
 # SYNTH projects, not legacy project sections.
 replace(SRC/"ui_input.c", "int result = project_live_sounds(slot[i]);\n                    if (result == 2) ui_message(\"INVALID PROJECT\");", """int result = ms_hw_recall(slot[i]);
