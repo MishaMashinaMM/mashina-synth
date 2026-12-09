@@ -4,8 +4,8 @@
 #include "space.h"
 #include "freeze_stream.h"
 #include "bank.h"
-/* One catalog owns immutable mappings and all twelve disjoint allocations.
- * Existing source/frozen formats are transport containers, not flash quotas.
+/* One catalog owns immutable mappings and all 64 disjoint allocations.
+ * MSU1 is the universal sparse transport format.
  * Generation is stable across guarded per-slot changes. Full bank changes
  * still use ms_stream_bank. Calls are serialized with audio/control. */
 typedef struct { ms_bank bank; ms_space space; } ms_catalog;
@@ -25,7 +25,7 @@ int ms_catalog_publish(ms_catalog *,unsigned slot,ms_extent,const ms_pcm_sample 
 int ms_catalog_play_direct(ms_catalog *,ms_pool *,ms_stream *,unsigned track,unsigned slot);
 /* Safe external import of one sample using the same chunked IO contract.
  * Existing active/configured references must be detached before import.
- * frozen/source slots are absolute 0..11. No full waveform scratch. */
+ * Universal slots are absolute 0..63. No full waveform scratch. */
 typedef struct {
     void *ctx;
     int (*invalidate)(void *,unsigned);
@@ -58,7 +58,7 @@ int ms_catalog_freeze_begin(ms_catalog_freezer *,unsigned track,unsigned destina
  * entire bank. completed is an absolute slot bitmask on return. */
 int ms_catalog_import_bank(ms_catalog *,ms_pool *,ms_stream *,const uint8_t *,size_t,
     const ms_catalog_io *,unsigned confirmed,uint64_t *completed);
-/* Export a sparse mask within the selected bank (0..7 or 0..3). Mask 0
+/* Export a sparse 64-bit slot mask. Mask 0
  * means all populated entries. Writer consumes bytes synchronously.
  * Catalog mappings must remain immutable during export. */
 typedef int (*ms_catalog_sink)(void *,const uint8_t *,size_t);

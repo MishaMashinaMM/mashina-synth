@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Build portable MSB1 banks from prepared mono PCM16 WAV files.
-v1 deliberately requires 44100 Hz and MIDI root 60. No resampling here."""
+"""Build universal sparse MSU1 banks (64 slots) from mono PCM16 WAV files.
+Supported rates: 44100, 22050, 11025 Hz; root MIDI 60. No resampling."""
 import argparse
 import struct
 import wave

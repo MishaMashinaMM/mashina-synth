@@ -7,6 +7,7 @@
 #if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
 #error "MASHINA SYNTH PCM requires a little-endian host"
 #endif
+/* Old fixture reader limits only; not limits on the universal catalog. */
 enum { MS_PCM_SLOTS=8, MS_FROZEN_SLOTS=4, MS_SAMPLE_SLOTS=64, MS_PCM_OSCS=4, MS_PCM_ONE=32768 };
 /* Samples are signed PCM16 mono. loop_end is exclusive; zero disables loop.
  * The caller owns immutable sample data for the entire active voice lifetime. */

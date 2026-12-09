@@ -51,6 +51,10 @@ int main(void)
         } else assert(rc==MS_SPACE_FULL||rc==MS_SPACE_FRAGMENTED);
         assert(ms_space_valid(&s));
     }
+    assert(ms_space_init(&s,64,4096));
+    for(unsigned k=0;k<64;++k)assert(ms_space_reserve(&s,k,2,&e)&&e.first==k);
+    assert(ms_space_valid(&s)&&ms_space_plan(&s,63,4097,&i)==MS_SPACE_FULL);
+    assert(ms_space_release(&s,63)&&ms_space_reserve(&s,63,4096,&e)&&e.first==63);
     puts("Dynamic sector pool: unequal extents, exact capacity, reclaim preflight, fragmentation, nonoverlap compaction proposal and full-pool single sample passed");
     return 0;
 }
