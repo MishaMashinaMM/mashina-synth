@@ -265,3 +265,6 @@ replace(seq,"rec_note(t, t->arp_note, 100);","rec_note(t, t->arp_note-1u, 100);"
 replace(seq,"seq_note_on(t, t->arp_note, 100);","seq_note_on(t, t->arp_note-1u, 100);")
 replace(seq,"if ((uint32_t)(rng() & 127u) <= (uint32_t)t->p[P_APROB]) {",
         "if (t->p[P_APROB]==127||((uint32_t)(rng() & 127u)<(uint32_t)t->p[P_APROB])) {")
+
+# The HOME menu keeps three populated pages; old restore toggle is hidden.
+# Restore is always on; legacy settings/project writers are never used.

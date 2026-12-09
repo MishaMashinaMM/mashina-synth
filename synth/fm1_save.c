@@ -135,7 +135,9 @@ static int ms_hw_recall(unsigned slot)
     int rc=ms_project_load_slot(io,slot,&ms_save_scratch,&seq);
     if(rc!=1)return rc==0?1:2;
     if(!ms_runtime_apply(&ms_save_scratch))return 2;
-    ms_active_project=(uint8_t)slot;ms_save_slot=(uint8_t)slot;ms_save_action=SA_NONE;ms_save_invalidate();return 0;
+    ms_active_project=(uint8_t)slot;ms_save_slot=(uint8_t)slot;ms_save_action=SA_NONE;
+    if(ms_last_project!=slot){ms_last_project=(uint8_t)slot;ms_device_pref_changed();}
+    ms_save_invalidate();return 0;
 }
 static void ms_save_cancel(void){ms_save_action=SA_NONE;ms_save_notice="";ms_save_invalidate();}
 static void ms_save_turn(unsigned k,int32_t delta)
@@ -168,8 +170,9 @@ static void ms_save_oct(unsigned oct)
         if(action==SA_SAVE&&(!ms_runtime_capture(&ms_save_scratch)||!ms_runtime_preflight(&ms_save_scratch))){ms_save_notice="INVALID PROJECT";ms_save_invalidate();return;}
         uint32_t irq=irq_save();ms_runtime_stop_all();irq_restore(irq);
         ok=action==SA_SAVE?ms_project_save_slot(io,ms_save_slot,&ms_save_scratch,1,&seq):ms_project_erase_slot(io,ms_save_slot,1,&seq);
-        if(ok&&action==SA_SAVE)ms_active_project=ms_save_slot;
-        if(ok&&action==SA_ERASE&&ms_active_project==ms_save_slot)ms_active_project=MS_NONE;
+        if(ok&&action==SA_SAVE){ms_active_project=ms_last_project=ms_save_slot;ms_device_pref_changed();}
+        if(ok&&action==SA_ERASE){if(ms_active_project==ms_save_slot)ms_active_project=MS_NONE;
+            if(ms_last_project==ms_save_slot){ms_last_project=MS_NONE;ms_device_pref_changed();}}
         ms_save_refresh();ms_save_notice=ok?(action==SA_SAVE?"SAVED":"ERASED"):"WRITE FAILED";
     } else if(action==SA_PROJECT) {
         ms_runtime_defaults(&ms_save_scratch);ok=ms_runtime_apply(&ms_save_scratch);

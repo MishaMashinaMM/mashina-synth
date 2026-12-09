@@ -583,7 +583,7 @@ static void enc_drop(void)                             /* knob turns nobody take
 
 static void menu_close(void)
 {
-    settings_save();                                   /* palette / panel table, if changed */
+    ms_device_pref_changed(); /* SYNTH device preferences; never write legacy layout */
     ui.menu = 0;
     ui.force = 1;
     go_home();
@@ -623,10 +623,7 @@ static void menu_input(uint32_t oct)                  /* oct: ui_input.c oct_tap
     if ((s = panel_enc(EN_SELECT)) != 0)                /* SELECT: the pages, one a detent */
         menu_page_go((uint32_t)clamp((int32_t)menu_page() + s, 0, MP_COUNT - 1));
     if ((s = panel_enc(EN_ALGO)) != 0) {
-        if (menu_tab() == MTAB_MIDI)                  /* edit all six, including sleeping tracks */
-            track_select((uint32_t)clamp((int32_t)song.sel + s, 0, NTRK - 1));
-        else
-            menu_page_go(mtab_page((uint32_t)clamp((int32_t)menu_tab() + s, 0, MTAB_COUNT - 1)));
+        menu_page_go((uint32_t)clamp((int32_t)menu_page()+s,0,MP_COUNT-1));
     }
     for (k = 0; k < 4u; k++) {                         /* KNOB n: the page's setting n */
         uint32_t r = MPAGE[menu_page()].row[k];

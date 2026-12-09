@@ -33,7 +33,7 @@ static unsigned ms_web_pref_current(uint32_t *seq)
 {
     unsigned best=0;*seq=0;
     for(unsigned i=0;i<2;++i){uint32_t off=MS_WEB_PREF_A+i*4096u;const uint8_t *p=nor+off;
-        if(mp_get(p,4)!=0x3150534du||p[8]>2||p[9]>1||p[10]>1||p[11]||mp_get(p+12,4)!=~mp_crc(UINT32_MAX,p,12))continue;
+        if(mp_get(p,4)!=0x3250534du||p[8]>2||p[9]>1||p[10]>1||(p[11]>=4&&p[11]!=MS_NONE)||p[12]>2||p[13]>3||p[14]>4||p[15]>5||p[16]>5||p[17]>1||p[18]>1||p[19]||mp_get(p+20,4)!=~mp_crc(UINT32_MAX,p,20))continue;
         uint32_t s=mp_get(p+4,4);if(!best||(s!=*seq&&(uint32_t)(s-*seq)<0x80000000u)){best=i+1;*seq=s;}}
     return best;
 }
@@ -42,13 +42,17 @@ static void ms_web_prefs_load(void)
     uint32_t seq;unsigned i=ms_web_pref_current(&seq);if(!i)return;
     const uint8_t *p=nor+MS_WEB_PREF_A+(i-1)*4096u;
     load_put(p[8]);audio_out_mono=p[9];if(p[10])ui_prefs&=(uint8_t)~PREF_ACCEL_OFF;else ui_prefs|=PREF_ACCEL_OFF;
+    ms_last_project=p[11];menu_put(MI_LOWCUT,p[12]);menu_put(MI_HOLD,p[13]);menu_put(MI_SCROFF,p[14]);
+    menu_put(MI_SERIAL,p[15]);menu_put(MI_USB,p[16]);cpu_put(0,p[17]);cpu_put(1,p[18]);
 }
 static void ms_device_pref_changed(void)
 {
     uint32_t seq;unsigned i=ms_web_pref_current(&seq),off=i==1?MS_WEB_PREF_B:MS_WEB_PREF_A;
-    uint8_t b[16]={0};mp_put(b,0x3150534du,4);mp_put(b+4,seq+1,4);
-    b[8]=(uint8_t)load_get();b[9]=!!audio_out_mono;b[10]=!(ui_prefs&PREF_ACCEL_OFF);
-    mp_put(b+12,~mp_crc(UINT32_MAX,b,12),4);
+    uint8_t b[24]={0};mp_put(b,0x3250534du,4);mp_put(b+4,seq+1,4);
+    b[8]=(uint8_t)load_get();b[9]=!!audio_out_mono;b[10]=!(ui_prefs&PREF_ACCEL_OFF);b[11]=ms_last_project;
+    b[12]=menu_get(MI_LOWCUT);b[13]=menu_get(MI_HOLD);b[14]=menu_get(MI_SCROFF);b[15]=menu_get(MI_SERIAL);b[16]=menu_get(MI_USB);b[17]=cpu_get(0);b[18]=cpu_get(1);
+    if(i&&!memcmp(b+8,nor+MS_WEB_PREF_A+(i-1)*4096u+8,12))return;
+    mp_put(b+20,~mp_crc(UINT32_MAX,b,20),4);
     if(ms_web_erase(0,off))ms_web_program(0,off,b,sizeof b);
 }
 static int ms_web_no_recipe(void *ctx,unsigned t,const ms_recipe *r,const ms_live *l,const ms_render_spec *s)
@@ -114,11 +118,20 @@ static void ms_web_init(void)
         if(!ms_pool_patch(&ms_fm1_pool,t,&r,0))return;
         ms_adsr_default(&ms_fm1_pool.part[t].adsr);
     }
-    ms_fm1_ready=1;ms_web_prefs_load();
+    ms_fm1_ready=1;ui_prefs|=PREF_RESTORE_ON;ms_web_prefs_load();
     ms_save_refresh();
+    /* Always restore the most recently saved/recalled slot, or first valid. */
+    if(ms_last_project<MS_PROJECT_SLOTS&&ms_hw_recall(ms_last_project)==0)return;
     for(unsigned k=0;k<MS_PROJECT_SLOTS;++k)if(ms_hw_recall(k)==0){ms_save_slot=(uint8_t)k;break;}
 }
 MS_WEB_EXPORT unsigned web_synth_ready(void){return ms_fm1_ready;}
+MS_WEB_EXPORT unsigned web_synth_arp_value(unsigned t,unsigned k){return t<MS_TRACKS&&k<8?trk[t].p[ms_arp_ids[k]]:255;}
+MS_WEB_EXPORT unsigned web_synth_arp_page(void){return ms_arp_page;}
+MS_WEB_EXPORT unsigned web_synth_arp_held(unsigned t){return t<MS_TRACKS?trk[t].nheld:0;}
+MS_WEB_EXPORT unsigned web_synth_arp_step(unsigned t){return t<MS_TRACKS?trk[t].arp_idx:0;}
+MS_WEB_EXPORT unsigned web_synth_arp_note(unsigned t){return t<MS_TRACKS?trk[t].arp_note:0;}
+MS_WEB_EXPORT unsigned web_synth_menu_page(void){return ui.menu==1?menu_page():255;}
+MS_WEB_EXPORT unsigned web_synth_speaker_eq(void){return fx_lowcut;}
 MS_WEB_EXPORT unsigned web_synth_macro_count(void){return cm_count;}
 MS_WEB_EXPORT unsigned web_synth_macro_wait(void){return cm_wait;}
 MS_WEB_EXPORT unsigned web_synth_macro_field(unsigned i,unsigned j){return i<cm_count&&j<7?cm_rows[i][j]:255;}

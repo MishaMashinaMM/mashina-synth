@@ -218,3 +218,39 @@ u.set([100,97,116,97],36);v.setUint32(40,4,true);v.setInt16(44,-32768,true);v.se
 const parsed=parseWav(wav);assert.equal(parsed.rate,22050);assert.deepEqual(Array.from(parsed.bytes),[0,128,255,127]);
 assert.throws(()=>parseWav(wav.slice(0,46)));
 console.log("MSU2 import, raw audition, capacity rejection and WAV rate/PCM validation passed");
+
+/* Independent clean instance: actual panel, local and MIDI arp entry, HOLD,
+ * sample PANIC, and last-active-project/device preferences across restart. */
+const ar=(await WebAssembly.instantiate(fs.readFileSync("build/emu/felucca.wasm"),{})).instance.exports;
+ar._initialize();ar.web_nor_erase();ar.web_boot();
+const arRun=ms=>{let n=Math.round(ms*44.1);while(n>0){const m=Math.min(n,128);ar.web_render(m);n-=m;}};
+const arTap=b=>{ar.web_buttons(1<<b);arRun(80);ar.web_buttons(0);arRun(80);};
+const arTurn=(r,n)=>{ar.web_enc(r,n);arRun(150);};
+arRun(2500);arTap(8);assert.equal(ar.web_synth_arp_page(),0);
+arTurn(3,1);assert.equal(ar.web_synth_arp_value(0,0),1);
+assert.equal(ar.web_synth_arp_value(1,0),0);
+ar.web_midi(0x90,60,100);ar.web_midi(0x90,64,100);ar.web_midi(0x90,67,100);arRun(20);
+assert.equal(ar.web_synth_arp_held(0),3);assert.ok(ar.web_synth_arp_note(0)>0);
+const initialStep=ar.web_synth_arp_step(0);arRun(390);assert.ok(ar.web_synth_arp_step(0)>=initialStep+3);
+ar.web_midi(0x80,60,0);ar.web_midi(0x80,64,0);ar.web_midi(0x80,67,0);arRun(150);
+assert.equal(ar.web_synth_arp_held(0),0);assert.equal(ar.web_synth_arp_note(0),0);
+ar.web_keys(1);arRun(30);assert.equal(ar.web_synth_arp_held(0),1);
+ar.web_keys(0);arRun(100);assert.equal(ar.web_synth_arp_held(0),0);
+arTurn(0,1);assert.equal(ar.web_synth_arp_page(),1);
+arTurn(5,1);assert.equal(ar.web_synth_arp_value(0,6),1);
+ar.web_midi(0x90,60,100);arRun(30);ar.web_midi(0x80,60,0);arRun(300);
+assert.equal(ar.web_synth_arp_held(0),1,"HOLD retains chord");
+arTap(1);arTurn(3,1);assert.equal(ar.web_synth_arp_held(0),0,"sample PANIC clears latched arps");
+arTap(7);arTurn(6,1);arTap(13);
+assert.equal(ar.web_synth_project_mask(),1);
+arTurn(3,1);arTurn(6,1);arTap(13);assert.equal(ar.web_synth_active_project(),1);
+ar.web_buttons(1<<6);arRun(1000);ar.web_buttons(0);arRun(150);
+assert.equal(ar.web_synth_menu_page(),0);arTurn(0,1);assert.equal(ar.web_synth_menu_page(),1);
+arTurn(3,1);assert.equal(ar.web_synth_speaker_eq(),1);arTap(6);
+const arSaved=new Uint8Array(ar.memory.buffer,ar.web_nor(),ar.web_nor_size()).slice();
+const arBoot=(await WebAssembly.instantiate(fs.readFileSync("build/emu/felucca.wasm"),{})).instance.exports;
+arBoot._initialize();arBoot.web_nor_erase();new Uint8Array(arBoot.memory.buffer,arBoot.web_nor(),arBoot.web_nor_size()).set(arSaved);
+arBoot.web_boot();assert.equal(arBoot.web_synth_active_project(),1);
+assert.equal(arBoot.web_synth_arp_value(0,0),1);assert.equal(arBoot.web_synth_arp_value(0,6),1);
+assert.equal(arBoot.web_synth_arp_held(0),0);assert.equal(arBoot.web_synth_speaker_eq(),1);
+console.log("ARP local/MIDI, clock, latch and PANIC, project persistence and last-active boot/device preferences passed");
