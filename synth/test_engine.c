@@ -54,7 +54,7 @@ int main(void)
     assert(ms_plan_compile(&p,&bank,&ring));
     assert(!ms_freeze_root(&c,&p,dst,4));
     assert(ms_voice_start(&v,&p,65536,32768));
-    ring.osc[1].slot=8;
+    ring.osc[1].slot=MS_SAMPLE_SLOTS;
     assert(!ms_plan_compile(&p,&bank,&ring));
     puts("Unified engine: layering, ring, specialization, root freeze, live controls and invalidation passed");
     return 0;

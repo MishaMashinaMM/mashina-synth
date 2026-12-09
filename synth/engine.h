@@ -8,7 +8,7 @@ enum { MS_PAIRS_COUNT=2 };
 /* Bank and sample memory must remain stable while voices are active.
  * Stop voices before replacing the bank, then advance its generation.
  * Persistent bank content identity is a later storage feature. */
-typedef struct { ms_pcm_sample slot[MS_PCM_SLOTS]; uint64_t generation; } ms_bank;
+typedef struct { ms_pcm_sample slot[MS_SAMPLE_SLOTS]; uint64_t generation; } ms_bank;
 typedef struct {
     uint8_t enabled, slot;
     uint16_t gain;
@@ -98,6 +98,7 @@ typedef struct {
 typedef struct { uint16_t level, cutoff, attack, release; } ms_live;
 int ms_plan_compile(ms_plan *, const ms_bank *, const ms_recipe *);
 int ms_plan_current(const ms_plan *);
+unsigned ms_recipe_uses_slot(const ms_recipe *,unsigned slot);
 int32_t ms_pair_mix(unsigned mode,int32_t a,int32_t b,int32_t amount);
 int32_t ms_filter_tick(ms_filter_state *,unsigned mode,int32_t sample,int32_t cutoff,int32_t resonance,int32_t drive);
 int32_t ms_mod_env_value(const ms_plan *,unsigned env,uint32_t frame);

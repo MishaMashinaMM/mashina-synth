@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#ifndef MS_CATALOG_H
+#define MS_CATALOG_H
+#include "space.h"
+#include "freeze_stream.h"
+#include "bank.h"
+/* One catalog owns immutable mappings and all twelve disjoint allocations.
+ * Existing source/frozen formats are transport containers, not flash quotas.
+ * Generation is stable across guarded per-slot changes. Full bank changes
+ * still use ms_stream_bank. Calls are serialized with audio/control. */
+typedef struct { ms_bank bank; ms_space space; } ms_catalog;
+enum { MS_CATALOG_IN_USE=4 };
+int ms_catalog_init(ms_catalog *,uint32_t sectors,uint32_t sector_bytes,uint64_t generation);
+/* Read-only. A slot referenced by any configured recipe or another active
+ * cache is locked. Target's own direct frozen playback may be detached
+ * explicitly before replacement. No implicit rewriting of recipes. */
+unsigned ms_catalog_preflight(const ms_catalog *,const ms_pool *,const ms_stream *,unsigned slot,uint32_t frames,ms_space_info *);
+/* Transaction backend owns durable invalidate/erase/write/verify/commit.
+ * Publication only after successful verification; mapping must describe
+ * the exact committed extent. Never calls flash hardware itself. */
+int ms_catalog_invalidate(ms_catalog *,const ms_pool *,const ms_stream *,unsigned slot);
+int ms_catalog_publish(ms_catalog *,unsigned slot,ms_extent,const ms_pcm_sample *);
+/* Attach an imported waveform directly, without inventing its original
+ * recipe. The simple PCM recipe is an explicit new recipe on that track. */
+int ms_catalog_play_frozen(ms_catalog *,ms_pool *,ms_stream *,unsigned track);
+/* Safe external import of one sample using the same chunked IO contract.
+ * Existing active/configured references must be detached before import.
+ * frozen/source slots are absolute 0..11. No full waveform scratch. */
+typedef struct {
+    void *ctx;
+    int (*invalidate)(void *,unsigned);
+    int (*erase)(void *,unsigned,ms_extent);
+    int (*write)(void *,unsigned,ms_extent,uint32_t,const int16_t *,unsigned);
+    int (*read)(void *,unsigned,ms_extent,uint32_t,int16_t *,unsigned);
+    const void *(*map)(void *,unsigned,ms_extent);
+    int (*commit)(void *,unsigned,ms_extent,const ms_render_record *);
+} ms_catalog_io;
+/* Caller owns immutable nonoverlapping input until return. This synchronous
+ * control-path operation streams at most 128 frames per write/read. */
+int ms_catalog_import(ms_catalog *,ms_pool *,ms_stream *,unsigned slot,const ms_pcm_sample *,const ms_catalog_io *,unsigned confirmed);
+#endif

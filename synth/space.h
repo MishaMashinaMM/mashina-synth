@@ -3,12 +3,12 @@
 #define MS_SPACE_H
 #include "pool.h"
 /* Relative sector numbers, not physical flash addresses. One contiguous
- * extent per frozen sound, so real-time playback needs no extent lookup.
+ * extent per source or frozen sound, so real-time playback needs no extent lookup.
  * The backend owns durable records and validates data before restoring. */
 typedef struct { uint32_t first,count; } ms_extent;
 typedef struct {
     uint32_t sectors, sector_bytes;
-    ms_extent track[MS_TRACKS];
+    ms_extent track[MS_SAMPLE_SLOTS]; /* slot 0..7 S1..8; 8..11 F1..4 */
 } ms_space;
 enum { MS_SPACE_BAD, MS_SPACE_OK, MS_SPACE_FULL, MS_SPACE_FRAGMENTED };
 typedef struct {

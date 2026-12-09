@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "catalog.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+enum { SECTORS=24, FRAMES=16 };
+typedef struct { int16_t pcm[SECTORS*FRAMES]; unsigned valid[MS_SAMPLE_SLOTS],calls,fail; } mock_catalog;
+static int invalid(void *x,unsigned k){mock_catalog *m=x;++m->calls;m->valid[k]=0;return 1;}
+static int erase(void *x,unsigned k,ms_extent e){mock_catalog *m=x;assert(!m->valid[k]);memset(m->pcm+e.first*FRAMES,255,e.count*FRAMES*2u);return 1;}
+static int write_chunk(void *x,unsigned k,ms_extent e,uint32_t pos,const int16_t *v,unsigned n){mock_catalog *m=x;assert(!m->valid[k]&&pos+n<=e.count*FRAMES);memcpy(m->pcm+e.first*FRAMES+pos,v,n*2u);return 1;}
+static int read_chunk(void *x,unsigned k,ms_extent e,uint32_t pos,int16_t *v,unsigned n){mock_catalog *m=x;(void)k;assert(pos+n<=e.count*FRAMES);memcpy(v,m->pcm+e.first*FRAMES+pos,n*2u);if(m->fail)v[0]^=1;return 1;}
+static const void *map_chunk(void *x,unsigned k,ms_extent e){mock_catalog *m=x;(void)k;return m->pcm+e.first*FRAMES;}
+static int commit(void *x,unsigned k,ms_extent e,const ms_render_record *r){mock_catalog *m=x;assert(!m->valid[k]&&r->frames<=e.count*FRAMES);m->valid[k]=1;return 1;}
+int main(void)
+{
+    ms_catalog c;ms_pool p;ms_stream s;mock_catalog m={0};
+    const ms_catalog_io io={&m,invalid,erase,write_chunk,read_chunk,map_chunk,commit};
+    static int16_t src[SECTORS*FRAMES],small[32];
+    for(unsigned i=0;i<32;++i)small[i]=(int16_t)(1000+i);
+    ms_pcm_sample a={src,SECTORS*FRAMES,0,0},b={small,32,0,32};
+    assert(ms_catalog_init(&c,SECTORS,FRAMES*2,1));ms_pool_init(&p,24,48);ms_stream_init(&s,0);ms_stream_bank(&s,&p,&c.bank);
+    /* Either type can occupy the entire physical pool. */
+    assert(ms_catalog_import(&c,&p,&s,0,&a,&io,1));
+    assert(c.space.track[0].count==SECTORS);
+    assert(!ms_catalog_import(&c,&p,&s,8,&b,&io,1));
+    assert(ms_catalog_import(&c,&p,&s,0,&b,&io,1));
+    assert(ms_catalog_import(&c,&p,&s,8,&b,&io,1));
+    assert(ms_catalog_import(&c,&p,&s,11,&b,&io,1));
+    assert(ms_catalog_play_frozen(&c,&p,&s,0));
+    p.part[0].live=(ms_live){32768,32768,32768,64};
+    assert(ms_pool_note_on(&p,0,60,127,65536));
+    int32_t out[32];ms_pool_render_track(&p,0,out,32);
+    for(unsigned i=0;i<32;++i)assert(out[i]==small[i]);
+    assert(ms_pool_readers(&p)==1&&ms_pool_cost(&p)==MS_FROZEN_COST);
+    /* Another recipe uses F1 without duplicating waveform data. */
+    ms_recipe r={0};r.osc[0]=(ms_osc_recipe){1,8,32768,65536};
+    assert(ms_pool_patch(&p,1,&r,0));ms_plan plan;
+    assert(ms_plan_compile(&plan,&c.bank,&r));
+    ms_voice v;assert(ms_voice_start(&v,&plan,65536,32768));
+    assert(v.osc[0].sample->data==c.bank.slot[8].data);
+    unsigned calls=m.calls;ms_space_info inf;
+    assert(ms_catalog_preflight(&c,&p,&s,8,32,&inf)==MS_CATALOG_IN_USE);
+    assert(!ms_catalog_import(&c,&p,&s,8,&b,&io,1)&&m.calls==calls);
+    /* Unrelated slot replacement preserves existing active voices. */
+    assert(ms_catalog_import(&c,&p,&s,7,&b,&io,1)&&ms_pool_notes(&p)==1);
+    assert(ms_catalog_import(&c,&p,&s,11,&b,&io,1));
+    m.fail=1;assert(!ms_catalog_import(&c,&p,&s,11,&b,&io,1));
+    assert(!c.bank.slot[11].data&&!m.valid[11]&&!c.space.track[11].count);
+    m.fail=0;
+    assert(ms_space_valid(&c.space));
+    ms_pool_bank(&p,0);assert(ms_catalog_init(&c,SECTORS,FRAMES*2,2));ms_stream_bank(&s,&p,&c.bank);
+    /* Reset configured recipes explicitly for this all-frozen setup. */
+    ms_pool_init(&p,24,48);ms_stream_bank(&s,&p,&c.bank);
+    assert(ms_catalog_import(&c,&p,&s,11,&a,&io,1)&&c.space.track[11].count==SECTORS);
+    puts("Unified 12-slot allocator, full capacity for either type, zero-copy frozen source, imported fast playback, dependency locks and readback failure passed");
+    return 0;
+}

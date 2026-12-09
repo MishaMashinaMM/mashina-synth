@@ -59,6 +59,10 @@ int ms_stream_begin(ms_stream *s,ms_pool *p,unsigned t,const ms_render_spec *spe
        !ms_plan_current(&part->plan)) return 0;
     for(unsigned i=0;i<MS_TRACKS;++i)
         if(i!=t && p->part[i].cache==&s->cache[t]) return 0;
+    /* Guard all configured dependencies, including the target recipe itself.
+     * A frozen slot is a legal source, but destructive self-resampling is not. */
+    for(unsigned i=0;i<MS_TRACKS;++i)
+        if(p->part[i].configured&&ms_recipe_uses_slot(&p->part[i].recipe,MS_PCM_SLOTS+t)) return 0;
     if(!s->io.fits(s->io.ctx,t,spec->frames)) return 0;
     s->plan=part->plan;
     if(!ms_voice_start(&s->voice,&s->plan,65536,32768)) return 0;

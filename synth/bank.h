@@ -2,7 +2,7 @@
 #ifndef MASHINA_SYNTH_BANK_H
 #define MASHINA_SYNTH_BANK_H
 #include "engine.h"
-enum { MS_BANK_HEADER=144 };
+enum { MS_BANK_HEADER=144, MS_FROZEN_HEADER=80 };
 typedef struct {
     uint32_t offset,frames,loop_start,loop_end;
 } ms_bank_entry;
@@ -14,6 +14,9 @@ typedef struct {
  * inspect validates the ENTIRE source before returning an index. */
 uint32_t ms_bank_crc32(const uint8_t *,size_t);
 int ms_bank_inspect(ms_bank_info *,const uint8_t *,size_t);
+/* MFB1: four frozen PCM slots, optional sparse entries, identical entry
+ * encoding. No recipe promised by a waveform-only transfer. */
+int ms_frozen_inspect(ms_bank_info *,const uint8_t *,size_t);
 /* Source pool preflight counts the whole bank including header. */
 typedef struct { uint32_t used,free_bytes; uint8_t samples; } ms_source_usage;
 int ms_bank_usage(ms_source_usage *,const ms_bank_info *,uint32_t capacity);

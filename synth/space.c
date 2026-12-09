@@ -12,7 +12,7 @@ int ms_space_init(ms_space *s,uint32_t sectors,uint32_t bytes)
 int ms_space_valid(const ms_space *s)
 {
     if(!s||!s->sectors||!s->sector_bytes||s->sectors>UINT32_MAX/s->sector_bytes) return 0;
-    for(unsigned i=0;i<MS_TRACKS;++i) {
+    for(unsigned i=0;i<MS_SAMPLE_SLOTS;++i) {
         ms_extent a=s->track[i];
         if(!a.count) { if(a.first) return 0; continue; }
         if(a.first>=s->sectors||a.count>s->sectors-a.first) return 0;
@@ -22,7 +22,7 @@ int ms_space_valid(const ms_space *s)
 }
 int ms_space_restore(ms_space *s,unsigned t,ms_extent e)
 {
-    if(!s||t>=MS_TRACKS) return 0;
+    if(!s||t>=MS_SAMPLE_SLOTS) return 0;
     ms_space next=*s; next.track[t]=e;
     if(!ms_space_valid(&next)) return 0;
     *s=next; return 1;
@@ -34,7 +34,7 @@ int ms_space_release(ms_space *s,unsigned t)
 static unsigned space_sorted(const ms_space *s,unsigned skip,ms_extent *v,unsigned *idx)
 {
     unsigned n=0;
-    for(unsigned i=0;i<MS_TRACKS;++i) if(i!=skip&&s->track[i].count) {
+    for(unsigned i=0;i<MS_SAMPLE_SLOTS;++i) if(i!=skip&&s->track[i].count) {
         unsigned j=n++;
         while(j&&v[j-1].first>s->track[i].first) {
             v[j]=v[j-1]; idx[j]=idx[j-1]; --j;
@@ -47,13 +47,13 @@ unsigned ms_space_plan(const ms_space *s,unsigned t,uint32_t bytes,ms_space_info
 {
     if(!out) return MS_SPACE_BAD;
     *out=(ms_space_info){0};
-    if(!ms_space_valid(s)||t>=MS_TRACKS||!bytes) return MS_SPACE_BAD;
+    if(!ms_space_valid(s)||t>=MS_SAMPLE_SLOTS||!bytes) return MS_SPACE_BAD;
     out->required=1u+(bytes-1u)/s->sector_bytes;
     out->free_now=s->sectors;
-    for(unsigned i=0;i<MS_TRACKS;++i) out->free_now-=s->track[i].count;
+    for(unsigned i=0;i<MS_SAMPLE_SLOTS;++i) out->free_now-=s->track[i].count;
     out->reclaim=s->track[t].count;
     out->available=out->free_now+out->reclaim;
-    ms_extent v[MS_TRACKS]; unsigned idx[MS_TRACKS];
+    ms_extent v[MS_SAMPLE_SLOTS]; unsigned idx[MS_SAMPLE_SLOTS];
     unsigned n=space_sorted(s,t,v,idx);
     uint32_t end=0,best=UINT32_MAX;
     for(unsigned i=0;i<=n;++i) {
@@ -72,7 +72,7 @@ unsigned ms_space_plan(const ms_space *s,unsigned t,uint32_t bytes,ms_space_info
 }
 int ms_space_reserve(ms_space *s,unsigned t,uint32_t bytes,ms_extent *e)
 {
-    if(!s||t>=MS_TRACKS||s->track[t].count) return 0;
+    if(!s||t>=MS_SAMPLE_SLOTS||s->track[t].count) return 0;
     ms_space_info info;
     if(ms_space_plan(s,t,bytes,&info)!=MS_SPACE_OK) return 0;
     if(!ms_space_restore(s,t,info.place)) return 0;
@@ -82,8 +82,8 @@ int ms_space_reserve(ms_space *s,unsigned t,uint32_t bytes,ms_extent *e)
 int ms_space_move(const ms_space *s,unsigned *track,ms_extent *dst)
 {
     if(!ms_space_valid(s)||!track||!dst) return 0;
-    ms_extent v[MS_TRACKS]; unsigned idx[MS_TRACKS];
-    unsigned n=space_sorted(s,MS_TRACKS,v,idx);
+    ms_extent v[MS_SAMPLE_SLOTS]; unsigned idx[MS_SAMPLE_SLOTS];
+    unsigned n=space_sorted(s,MS_SAMPLE_SLOTS,v,idx);
     uint32_t end=0;
     for(unsigned i=0;i<n;++i) {
         uint32_t gap=v[i].first-end;

@@ -51,7 +51,7 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
         const ms_osc_recipe *o = &r->osc[i];
         if (!o->enabled) continue;
         ++enabled; gains+=o->gain;
-        if (o->slot >= MS_PCM_SLOTS || !o->rate_q16 || o->gain > MS_PCM_ONE) return 0;
+        if (o->slot >= MS_SAMPLE_SLOTS || !o->rate_q16 || o->gain > MS_PCM_ONE) return 0;
         const ms_wave *w=&r->wave[i];
         const ms_pcm_sample *s=&b->slot[o->slot];
         const ms_pcm_edit *e=&r->pcm[i];
@@ -97,6 +97,13 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
     p->audio_mask&=p->osc_mask;
     p->bank=b; p->generation=b->generation; p->recipe=*r;
     return 1;
+}
+unsigned ms_recipe_uses_slot(const ms_recipe *r,unsigned slot)
+{
+    if(!r||slot>=MS_SAMPLE_SLOTS) return 0;
+    for(unsigned i=0;i<MS_PCM_OSCS;++i)
+        if(r->osc[i].enabled&&r->osc[i].slot==slot) return 1;
+    return 0;
 }
 int ms_plan_current(const ms_plan *p)
 {

@@ -10,12 +10,14 @@ from pathlib import Path
 
 HEADER = 144
 
-def pack(slots):
-    if not slots or any(not 1 <= k <= 8 for k in slots):
-        raise ValueError("Specify at least one slot in range 1..8")
-    index = bytearray(128)
+def pack(slots, frozen=False):
+    count = 4 if frozen else 8
+    header = 16 + 16 * count
+    if not slots or any(not 1 <= k <= count for k in slots):
+        raise ValueError(f"Specify at least one slot in range 1..{count}")
+    index = bytearray(16 * count)
     payload = bytearray()
-    for i in range(1,9):
+    for i in range(1,count+1):
         if i not in slots:
             continue
         raw,lo,hi = slots[i]
@@ -24,10 +26,10 @@ def pack(slots):
         n=len(raw)//2
         if not (0<=lo<hi<=n or lo==hi==0):
             raise ValueError(f"Invalid loop in slot {i}")
-        struct.pack_into("<IIII",index,(i-1)*16,HEADER+len(payload),n,lo,hi)
+        struct.pack_into("<IIII",index,(i-1)*16,header+len(payload),n,lo,hi)
         payload.extend(raw)
     body=index+payload
-    return struct.pack("<4sIII",b"MSB1",16+len(body),zlib.crc32(body),0)+body
+    return struct.pack("<4sIII",b"MFB1" if frozen else b"MSB1",16+len(body),zlib.crc32(body),0)+body
 
 def read_wav(path):
     with wave.open(str(path),"rb") as w:
@@ -41,6 +43,7 @@ def read_wav(path):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("output",type=Path)
+    p.add_argument("--frozen", action="store_true", help="MFB1 four-slot frozen waveform bank")
     p.add_argument("--slot",action="append",required=True,metavar="N=FILE")
     p.add_argument("--loop",action="append",default=[],metavar="N:START:END")
     a=p.parse_args()
@@ -49,13 +52,13 @@ def main():
         loops={}
         for spec in a.slot:
             k,path=spec.split("=",1); k=int(k)
-            if k in wavs or not 1<=k<=8: raise ValueError("Duplicate or invalid slot")
+            if k in wavs or not 1<=k<=(4 if a.frozen else 8): raise ValueError("Duplicate or invalid slot")
             wavs[k]=read_wav(Path(path))
         for spec in a.loop:
             k,lo,hi=map(int,spec.split(":"))
             if k not in wavs or k in loops: raise ValueError("Loop must reference a unique loaded slot")
             loops[k]=(lo,hi)
-        bank=pack({k:(raw,*loops.get(k,(0,0))) for k,raw in wavs.items()})
+        bank=pack({k:(raw,*loops.get(k,(0,0))) for k,raw in wavs.items()},frozen=a.frozen)
     except (ValueError,OSError,wave.Error,struct.error) as exc:
         p.error(str(exc))
     a.output.write_bytes(bank)

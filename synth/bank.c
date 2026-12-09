@@ -13,16 +13,18 @@ uint32_t ms_bank_crc32(const uint8_t *p,size_t n)
     }
     return ~c;
 }
-int ms_bank_inspect(ms_bank_info *out,const uint8_t *data,size_t len)
+static int bank_inspect_kind(ms_bank_info *out,const uint8_t *data,size_t len,unsigned frozen)
 {
-    if(!out || !data || len<MS_BANK_HEADER || len>UINT32_MAX) return 0;
-    if(data[0]!='M'||data[1]!='S'||data[2]!='B'||data[3]!='1' ||
+    unsigned header=frozen?MS_FROZEN_HEADER:MS_BANK_HEADER;
+    unsigned slots=frozen?MS_FROZEN_SLOTS:MS_PCM_SLOTS;
+    if(!out || !data || len<header || len>UINT32_MAX) return 0;
+    if(data[0]!='M'||data[1]!=(frozen?'F':'S')||data[2]!='B'||data[3]!='1' ||
        bank_u32(data+4)!=(uint32_t)len || bank_u32(data+12)!=0) return 0;
     ms_bank_info info={0};
     info.bytes=(uint32_t)len; info.crc=bank_u32(data+8);
     if(info.crc!=ms_bank_crc32(data+16,len-16)) return 0;
-    uint32_t pos=MS_BANK_HEADER;
-    for(unsigned i=0;i<MS_PCM_SLOTS;++i) {
+    uint32_t pos=header;
+    for(unsigned i=0;i<slots;++i) {
         const uint8_t *p=data+16+16*i;
         ms_bank_entry e={bank_u32(p),bank_u32(p+4),bank_u32(p+8),bank_u32(p+12)};
         if(!e.frames) {
@@ -37,6 +39,10 @@ int ms_bank_inspect(ms_bank_info *out,const uint8_t *data,size_t len)
     *out=info;
     return 1;
 }
+int ms_bank_inspect(ms_bank_info *out,const uint8_t *data,size_t len)
+{ return bank_inspect_kind(out,data,len,0); }
+int ms_frozen_inspect(ms_bank_info *out,const uint8_t *data,size_t len)
+{ return bank_inspect_kind(out,data,len,1); }
 int ms_bank_decode(ms_bank *bank,int16_t *pcm,size_t capacity,const uint8_t *data,size_t len,uint64_t generation)
 {
     ms_bank_info info;

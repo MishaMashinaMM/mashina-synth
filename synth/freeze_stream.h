@@ -13,8 +13,8 @@ typedef struct {
 } ms_render_record;
 
 /* All storage callbacks return 1 on success, 0 on failure.
- * Four dynamically allocated, mutually exclusive extents, disjoint from source banks,
- * recipe storage and system flash. The backend owns range enforcement.
+ * Frozen extents share the source allocator, but must be disjoint from all
+ * other extents, recipe storage and system flash. The backend owns range enforcement.
  * save_recipe and invalidate must be durable before erase begins.
  * commit writes a validity record LAST, after the verified payload. A boot
  * loader must require recipe/bank identity, geometry and CRC before mapping.

@@ -41,7 +41,7 @@ int main(void)
     uint32_t rnd=17;
     for(unsigned j=0;j<2000;++j) {
         rnd=rnd*1664525u+1013904223u;
-        unsigned track=(rnd>>16)%4; uint32_t bytes=((rnd>>8)%100000u)+1u;
+        unsigned track=(rnd>>16)%MS_SAMPLE_SLOTS; uint32_t bytes=((rnd>>8)%100000u)+1u;
         ms_space prior=s;
         unsigned rc=ms_space_plan(&s,track,bytes,&i);
         assert(!memcmp(&s,&prior,sizeof s));
