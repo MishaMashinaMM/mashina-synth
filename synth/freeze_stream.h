@@ -10,6 +10,7 @@ typedef struct {
 } ms_render_spec;
 typedef struct {
     uint32_t frames, loop_start, loop_end, crc;
+    uint8_t rate_shift;
 } ms_render_record;
 
 /* All storage callbacks return 1 on success, 0 on failure.

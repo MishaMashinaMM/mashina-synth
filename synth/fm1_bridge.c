@@ -103,10 +103,13 @@ static void ms_fm1_init(void)
     if(!ms_catalog_init(&ms_demo_catalog,MS_DEMO_SECTORS,MS_DEMO_SECTOR_FRAMES*2u,1)) return;
     const ms_catalog_io io={0,ms_demo_invalidate,ms_demo_erase,ms_demo_write,ms_demo_read,ms_demo_map,ms_demo_commit};
     if(!ms_catalog_connect_freezer(&ms_demo_freezer,&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,&io,ms_demo_save)) return;
-    ms_bank source;
-    if(!ms_bank_map(&source,ms_demo_blob,sizeof ms_demo_blob,1)) return;
-    for(unsigned i=0;i<MS_PCM_SLOTS;++i) if(source.slot[i].data)
-        if(!ms_catalog_import(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,i,&source.slot[i],&io,1)) return;
+    ms_bank_info source;
+    if(!ms_bank_inspect(&source,ms_demo_blob,sizeof ms_demo_blob)) return;
+    for(unsigned i=0;i<MS_PCM_SLOTS;++i) if(source.slot[i].frames) {
+        ms_bank_entry e=source.slot[i];
+        ms_pcm_sample a={ms_demo_blob+e.offset,e.frames,e.loop_start,e.loop_end};
+        if(!ms_catalog_import(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,i,&a,0,&io,1)) return;
+    }
     for (unsigned i=0;i<MS_TRACKS;++i) {
         ms_recipe r={0};
         r.osc[0]=(ms_osc_recipe){1,0,16384,65536};
@@ -154,7 +157,7 @@ static void ms_fm1_init(void)
      * from the same recipe, before audio starts. No external render required. */
     for(unsigned i=0;i<MS_TRACKS;++i) {
         const ms_render_spec spec={384u+i*160u,168,32,1};
-        if(!ms_stream_begin(&ms_fm1_stream,&ms_fm1_pool,i,&spec,1)) return;
+        if(!ms_catalog_freeze_begin(&ms_demo_freezer,i,60+i,&spec,1)) return;
         int rc;
         do { rc=ms_stream_step(&ms_fm1_stream,&ms_fm1_pool); } while(!rc);
         if(rc!=1) return;

@@ -87,3 +87,30 @@ int ms_bank_usage(ms_source_usage *out,const ms_bank_info *info,uint32_t capacit
     out->free_bytes=capacity-info->bytes;
     return out->samples!=0;
 }
+
+int ms_universal_entry(const uint8_t *data,size_t len,unsigned i,uint32_t *pos,unsigned *slot,unsigned *shift,ms_pcm_sample *a)
+{
+    if(!data||!pos||!slot||!shift||!a||len<16||len>UINT32_MAX||i>=MS_SAMPLE_SLOTS||
+       i>=bank_u32(data+12)||len<32u+16u*i||*pos>len)return 0;
+    const uint8_t *e=data+16u+16u*i;
+    uint32_t tag=bank_u32(e),frames=bank_u32(e+4);
+    if((tag&255u)>=MS_SAMPLE_SLOTS||(tag>>8)>2||!frames||frames>(len-*pos)/2u)return 0;
+    ms_pcm_sample next={data+*pos,frames,bank_u32(e+8),bank_u32(e+12)};
+    if(!ms_pcm_valid(&next))return 0;
+    *slot=tag&255u;*shift=tag>>8;*a=next;*pos+=frames*2u;return 1;
+}
+int ms_universal_inspect(const uint8_t *data,size_t len,unsigned *count)
+{
+    if(!data||!count||len<16||len>UINT32_MAX||data[0]!='M'||data[1]!='S'||data[2]!='U'||data[3]!='1'||
+       bank_u32(data+4)!=len||bank_u32(data+8)!=ms_bank_crc32(data+16,len-16))return 0;
+    unsigned n=bank_u32(data+12);
+    if(!n||n>MS_SAMPLE_SLOTS||len<16u+16u*n)return 0;
+    uint32_t pos=16u+16u*n;unsigned last=0;
+    for(unsigned i=0;i<n;++i) {
+        unsigned k,shift;ms_pcm_sample a;
+        if(!ms_universal_entry(data,len,i,&pos,&k,&shift,&a)||(i&&k<=last))return 0;
+        last=k;
+    }
+    if(pos!=len)return 0;
+    *count=n;return 1;
+}

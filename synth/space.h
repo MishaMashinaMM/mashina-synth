@@ -8,7 +8,7 @@
 typedef struct { uint32_t first,count; } ms_extent;
 typedef struct {
     uint32_t sectors, sector_bytes;
-    ms_extent track[MS_SAMPLE_SLOTS]; /* slot 0..7 S1..8; 8..11 F1..4 */
+    ms_extent track[MS_SAMPLE_SLOTS]; /* universal slots S01..S64 */
 } ms_space;
 enum { MS_SPACE_BAD, MS_SPACE_OK, MS_SPACE_FULL, MS_SPACE_FRAGMENTED };
 typedef struct {

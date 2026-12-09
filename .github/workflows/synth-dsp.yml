@@ -16,7 +16,7 @@ jobs:
       - name: PCM, freeze and shared pool tests
         run: |
           set -eu
-          for t in pcm engine pool freeze table four stream space grain vertical env filter pair cost pcm_edit local_keys catalog; do
+          for t in pcm engine pool freeze table four stream space grain vertical env filter pair cost pcm_edit local_keys catalog rate; do
             cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie synth/pcm.c synth/engine.c synth/pool.c synth/freeze.c synth/freeze_slots.c synth/freeze_stream.c synth/space.c synth/grain_page.c synth/env_page.c synth/filter_page.c synth/pair_page.c synth/pcm_page.c synth/bank.c synth/catalog.c synth/test_$t.c -o /tmp/test-$t
             /tmp/test-$t
           done
@@ -24,7 +24,7 @@ jobs:
       - name: Portable sample bank interoperability
         run: |
           python3 - <<'PY'
-          from tools.synth_bank import pack
+          from tools.synth_bank import pack_legacy as pack
           from pathlib import Path
           import struct
           Path('/tmp/test.smp').write_bytes(pack({1:(struct.pack('<hh',-32768,32767),0,0),8:(struct.pack('<hh',1000,-1000),0,2)}))

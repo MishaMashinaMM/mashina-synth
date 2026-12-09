@@ -8,7 +8,7 @@ enum { MS_PAIRS_COUNT=2 };
 /* Bank and sample memory must remain stable while voices are active.
  * Stop voices before replacing the bank, then advance its generation.
  * Persistent bank content identity is a later storage feature. */
-typedef struct { ms_pcm_sample slot[MS_SAMPLE_SLOTS]; uint64_t generation; } ms_bank;
+typedef struct { ms_pcm_sample slot[MS_SAMPLE_SLOTS]; uint64_t generation; uint8_t rate_shift[MS_SAMPLE_SLOTS]; } ms_bank;
 typedef struct {
     uint8_t enabled, slot;
     uint16_t gain;
@@ -84,7 +84,7 @@ typedef struct {
     uint64_t generation;
     ms_recipe recipe;
     ms_pcm_sample sample;
-    uint8_t valid;
+    uint8_t valid, rate_shift; /* 0=44100, 1=22050, 2=11025 */
 } ms_cache;
 typedef struct {
     ms_pcm_voice osc[MS_PCM_OSCS];
