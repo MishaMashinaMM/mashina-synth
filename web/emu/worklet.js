@@ -1,3 +1,4 @@
+import {exportSynth,restoreSynth} from "./synth-collection.mjs";
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
 // Felucca in an AudioWorklet: felucca.wasm is the whole FM-1 firmware against a simulated FM-1
@@ -57,8 +58,9 @@ if (typeof registerProcessor === "function") {
     async onMessage(m) {
       if (m.type === "load") {
         try {
+          this.module=await WebAssembly.compile(m.wasm);this.master=m.master??700;
           const boot = async (sectors) => {
-            const { instance } = await WebAssembly.instantiate(m.wasm, {});
+            const instance=new WebAssembly.Instance(this.module,{});
             const ex = instance.exports;
             ex._initialize();
             ex.web_nor_erase();
@@ -100,7 +102,7 @@ if (typeof registerProcessor === "function") {
         }
         return;
       }
-      const ex = this.ex;
+      let ex = this.ex;
       if (!ex) return;
       if (m.type === "synth-pool" && ex.web_synth_ready) {
         const mem=()=>ex.memory.buffer;
@@ -121,6 +123,17 @@ if (typeof registerProcessor === "function") {
           } else if(m.action==="export") {
             const n=ex.web_synth_export();if(!n)throw Error("No samples to export");
             data=bytes(n).slice();
+          } else if(m.action==="collection-export") {
+            data=exportSynth(ex,!!m.includePrefs);
+          } else if(m.action==="collection-import") {
+            const candidate=new WebAssembly.Instance(this.module,{}).exports;
+            candidate._initialize();candidate.web_nor_erase();
+            candidate.web_master(this.master);candidate.web_boot();
+            restoreSynth(candidate,ex,new Uint8Array(m.bytes),!!m.restorePrefs);
+            this.ex=ex=candidate;this.queue=[];this.nextOk=0;
+            this.sentDraws=-1;this.sentWrites=-1;this.sentLeds="";this.sentRenderRevision=-1;
+            this.sentBle=undefined;
+            this.port.postMessage({type:"frame",sectors:storeSectors(new Uint8Array(ex.memory.buffer,ex.web_nor(),ex.web_nor_size()))});
           } else if(m.action==="resource-export") {
             const n=ex.web_synth_resource_export(m.kind,m.source);
             if(!n)throw Error("No valid resource at the selected source");
@@ -154,7 +167,7 @@ if (typeof registerProcessor === "function") {
       }
       else if (m.type === "buttons" || m.type === "keys") this.queue.push(m);
       else if (m.type === "enc") ex.web_enc(m.role, m.n | 0);
-      else if (m.type === "master") ex.web_master(m.value | 0);
+      else if (m.type === "master") {this.master=m.value|0;ex.web_master(this.master);}
       else if (m.type === "ble-control" && ex.web_ble_control) {
         if(ex.web_ble_select && m.peer!==undefined)ex.web_ble_select(m.peer|0);
         if(m.cmd!==undefined)ex.web_ble_control(m.cmd|0);
