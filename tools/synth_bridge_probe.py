@@ -113,6 +113,12 @@ replace(SRC/"ui_input.c","        if (home_macros()) {                          
             ui.force=1; continue;
         }
         if (home_macros()) {                            /* (0.8.5) HOME's MACROS / ROUTES:""")
+# Preserve the REC 700 ms toggle; the four physical shortcuts load
+# SYNTH projects, not legacy project sections.
+replace(SRC/"ui_input.c", "int result = project_live_sounds(slot[i]);\n                    if (result == 2) ui_message(\"INVALID PROJECT\");", """int result = ms_hw_recall(slot[i]);
+                    static const char *const names[4]={"PROJECT A","PROJECT B","PROJECT C","PROJECT D"};
+                    ui_message(result==0?names[i]:result==1?"EMPTY PROJECT":"INVALID PROJECT");
+                    ui.force=1u;""")
 # Keep render serial until event/voice ownership is designed for two cores.
 # Force the old mixer to process blocks even though old voice slots are empty.
 replace(SRC/"fx.c","if (!perf && mix_hush())","if (0 && !perf && mix_hush())")

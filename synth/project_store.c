@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "project_store.h"
-#define MP_MAGIC UINT32_C(0x3150534d) /* MSP1 */
+#define MP_MAGIC UINT32_C(0x3250534d) /* MSP2, paired project records */
 enum { MP_HEAD=32, MP_USED=353 };
-_Static_assert(MP_HEAD+MS_PROJECT_BYTES<=MS_FLASH_SECTOR,"project must fit one sector");
+enum { MP_RECORD=MS_PROJECT_BYTES+4, MP_PAIR_BYTES=2*MP_RECORD };
+_Static_assert(MP_HEAD+MP_PAIR_BYTES<=MS_FLASH_SECTOR,"two projects must fit one sector");
 static uint32_t mp_get(const uint8_t *p,unsigned n)
 {uint32_t v=0;for(unsigned i=0;i<n;++i)v|=(uint32_t)p[i]<<(8*i);return v;}
 static void mp_put(uint8_t *p,uint32_t v,unsigned n)
@@ -491,7 +492,7 @@ int ms_project_capture(ms_project *s,const ms_pool *p,const ms_catalog *c,unsign
     }
     return ms_project_valid(s);
 }
-int ms_project_apply(const ms_project *s,ms_pool *p,const ms_catalog *c)
+int ms_project_preflight(const ms_project *s,const ms_pool *p,const ms_catalog *c)
 {
     if(!p||!c||p->bank!=&c->bank||p->generation!=c->bank.generation||!ms_project_valid(s))return 0;
     for(unsigned i=0;i<MS_TRACKS;++i) {
@@ -500,6 +501,11 @@ int ms_project_apply(const ms_project *s,ms_pool *p,const ms_catalog *c)
         if(t->direct_slot<MS_SAMPLE_SLOTS&&(!ms_pcm_valid(&c->bank.slot[t->direct_slot])||
            mp_fingerprint(&c->bank,t->direct_slot)!=t->direct_crc))return 0;
     }
+    return 1;
+}
+int ms_project_apply_prechecked(const ms_project *s,ms_pool *p,const ms_catalog *c)
+{
+    if(!s||!p||!c||p->bank!=&c->bank||p->generation!=c->bank.generation)return 0;
     ms_pool_panic(p);
     for(unsigned i=0;i<MS_TRACKS;++i) {
         const ms_project_track *t=&s->track[i];ms_part *a=&p->part[i];
@@ -512,63 +518,104 @@ int ms_project_apply(const ms_project *s,ms_pool *p,const ms_catalog *c)
     }
     return 1;
 }
-static int mp_scan(const ms_nor_io *io,uint32_t base,uint32_t *seq,ms_project *out)
+int ms_project_apply(const ms_project *s,ms_pool *p,const ms_catalog *c)
+{return ms_project_preflight(s,p,c)&&ms_project_apply_prechecked(s,p,c);}
+static uint32_t mp_pair_base(unsigned group)
+{return MS_PROJECT_A+group*2u*MS_FLASH_SECTOR;}
+/* Header: magic, sequence, payload length, presence bitmask, pair index,
+ * reserved, CRC, reserved. Each slot record: selected/local_all/zero/zero,
+ * then 4 canonical track records. Absent slot must be all zero. */
+static int mp_scan(const ms_nor_io *io,uint32_t base,unsigned group,uint32_t *seq,unsigned *mask,unsigned want,ms_project *out)
 {
-    uint8_t h[MP_HEAD],buf[MS_PROJECT_TRACK_BYTES];
+    uint8_t h[MP_HEAD],b[MS_PROJECT_TRACK_BYTES],meta[4];
     if(!io->read(io->ctx,base,h,sizeof h))return -1;
-    if(mp_get(h,4)!=MP_MAGIC||mp_get(h+8,4)!=MS_PROJECT_BYTES||
-       h[12]>=MS_TRACKS||h[13]>1||mp_get(h+14,2)||mp_get(h+20,4)||
+    if(mp_get(h,4)!=MP_MAGIC||mp_get(h+8,4)!=MP_PAIR_BYTES||
+       !h[12]||h[12]>3||h[13]!=group||mp_get(h+14,2)||mp_get(h+20,4)||
        mp_get(h+24,4)||mp_get(h+28,4))return 0;
     uint32_t crc=mp_crc(UINT32_MAX,h,16);
-    for(unsigned i=0;i<MS_TRACKS;++i) {
-        ms_project_track t;
-        if(!io->read(io->ctx,base+MP_HEAD+i*MS_PROJECT_TRACK_BYTES,buf,sizeof buf))return -1;
-        crc=mp_crc(crc,buf,sizeof buf);
-        if(!mp_decode(&t,buf)||!mp_track_valid(&t))return 0;
-        if(out)out->track[i]=t;
+    for(unsigned k=0;k<2;++k) {
+        unsigned present=(h[12]>>k)&1u;
+        uint32_t off=base+MP_HEAD+k*MP_RECORD;
+        if(!io->read(io->ctx,off,meta,4))return -1;
+        crc=mp_crc(crc,meta,4);
+        if(meta[2]||meta[3]||(present?(meta[0]>=MS_TRACKS||meta[1]>1):(meta[0]||meta[1])))return 0;
+        for(unsigned i=0;i<MS_TRACKS;++i) {
+            if(!io->read(io->ctx,off+4+i*MS_PROJECT_TRACK_BYTES,b,sizeof b))return -1;
+            crc=mp_crc(crc,b,sizeof b);
+            if(present) {
+                ms_project_track t;
+                if(!mp_decode(&t,b)||!mp_track_valid(&t))return 0;
+                if(out&&want==k)out->track[i]=t;
+            } else for(unsigned j=0;j<sizeof b;++j)if(b[j])return 0;
+        }
+        if(out&&want==k&&present){out->selected=meta[0];out->local_all=meta[1];}
     }
     if(~crc!=mp_get(h+16,4))return 0;
-    if(out){out->selected=h[12];out->local_all=h[13];}
-    *seq=mp_get(h+4,4);return 1;
+    *seq=mp_get(h+4,4);*mask=h[12];return 1;
 }
-static int mp_select(const ms_nor_io *io,uint32_t *base,uint32_t *seq)
+static int mp_select(const ms_nor_io *io,unsigned group,uint32_t *base,uint32_t *seq,unsigned *mask)
 {
-    uint32_t a=0,b=0;int va=mp_scan(io,MS_PROJECT_A,&a,0),vb=mp_scan(io,MS_PROJECT_B,&b,0);
+    uint32_t lo=mp_pair_base(group),a=0,b=0;unsigned ma=0,mb=0;
+    int va=mp_scan(io,lo,group,&a,&ma,2,0),vb=mp_scan(io,lo+MS_FLASH_SECTOR,group,&b,&mb,2,0);
     if(va<0||vb<0)return -1;
     if(!va&&!vb)return 0;
-    if(vb&&(!va||(b!=a&&(uint32_t)(b-a)<UINT32_C(0x80000000)))) {*base=MS_PROJECT_B;*seq=b;}
-    else {*base=MS_PROJECT_A;*seq=a;}
+    if(vb&&(!va||(b!=a&&(uint32_t)(b-a)<UINT32_C(0x80000000)))) {*base=lo+MS_FLASH_SECTOR;*seq=b;*mask=mb;}
+    else {*base=lo;*seq=a;*mask=ma;}
     return 1;
 }
-int ms_project_load(const ms_nor_io *io,ms_project *s,uint32_t *seq)
+int ms_project_load_slot(const ms_nor_io *io,unsigned slot,ms_project *s,uint32_t *seq)
 {
-    if(!io||!io->read||!s||!seq)return -1;
-    uint32_t base;int rc=mp_select(io,&base,seq);
+    if(!io||!io->read||!s||!seq||slot>=MS_PROJECT_SLOTS)return -1;
+    uint32_t base;unsigned mask=0,group=slot/2,k=slot%2;
+    int rc=mp_select(io,group,&base,seq,&mask);
     if(rc!=1)return rc;
-    return mp_scan(io,base,seq,s)==1?1:-1;
+    if(!(mask&(1u<<k)))return 0;
+    return mp_scan(io,base,group,seq,&mask,k,s)==1?1:-1;
 }
-int ms_project_save(const ms_nor_io *io,const ms_project *s,unsigned auth,uint32_t *seq)
+static int mp_write_chunk(const ms_nor_io *io,uint32_t off,const uint8_t *b,unsigned n,uint32_t *crc)
 {
-    if(!auth||!io||!io->read||!io->erase||!io->program||!seq||!ms_project_valid(s))return 0;
-    uint32_t base=0,old=0;
-    if(mp_select(io,&base,&old)<0)return 0;
-    uint32_t dest=base==MS_PROJECT_A?MS_PROJECT_B:MS_PROJECT_A,next=old+1;
-    uint8_t h[MP_HEAD]={0},buf[MS_PROJECT_TRACK_BYTES],readback[64];
-    mp_put(h,MP_MAGIC,4);mp_put(h+4,next,4);mp_put(h+8,MS_PROJECT_BYTES,4);
-    h[12]=s->selected;h[13]=s->local_all;
+    uint8_t verify[64];
+    *crc=mp_crc(*crc,b,n);
+    for(unsigned i=0;i<n;i+=sizeof verify) {
+        unsigned len=n-i;if(len>sizeof verify)len=sizeof verify;
+        if(!io->program(io->ctx,off+i,b+i,len)||!io->read(io->ctx,off+i,verify,len))return 0;
+        for(unsigned j=0;j<len;++j)if(verify[j]!=b[i+j])return 0;
+    }
+    return 1;
+}
+int ms_project_save_slot(const ms_nor_io *io,unsigned slot,const ms_project *s,unsigned auth,uint32_t *seq)
+{
+    if(!auth||!io||!io->read||!io->erase||!io->program||!seq||slot>=MS_PROJECT_SLOTS||!ms_project_valid(s))return 0;
+    unsigned group=slot/2,k=slot%2,mask=0;
+    uint32_t base=0,old=0,lo=mp_pair_base(group);
+    if(mp_select(io,group,&base,&old,&mask)<0)return 0;
+    uint32_t dest=base==lo?lo+MS_FLASH_SECTOR:lo,next=old+1;
+    uint8_t h[MP_HEAD]={0},buf[MS_PROJECT_TRACK_BYTES];
+    mp_put(h,MP_MAGIC,4);mp_put(h+4,next,4);mp_put(h+8,MP_PAIR_BYTES,4);
+    h[12]=(uint8_t)(mask|(1u<<k));h[13]=(uint8_t)group;
     uint32_t crc=mp_crc(UINT32_MAX,h,16);
     if(!io->erase(io->ctx,dest))return 0;
-    for(unsigned i=0;i<MS_TRACKS;++i) {
-        mp_encode(buf,&s->track[i]);crc=mp_crc(crc,buf,sizeof buf);
-        uint32_t off=dest+MP_HEAD+i*MS_PROJECT_TRACK_BYTES;
-        for(unsigned j=0;j<sizeof buf;j+=sizeof readback) {
-            unsigned n=sizeof buf-j;if(n>sizeof readback)n=sizeof readback;
-            if(!io->program(io->ctx,off+j,buf+j,n)||!io->read(io->ctx,off+j,readback,n))return 0;
-            for(unsigned z=0;z<n;++z)if(buf[j+z]!=readback[z])return 0;
+    for(unsigned j=0;j<2;++j) {
+        uint32_t from=base+MP_HEAD+j*MP_RECORD,to=dest+MP_HEAD+j*MP_RECORD;
+        uint8_t meta[4]={0};
+        if(j==k){meta[0]=s->selected;meta[1]=s->local_all;}
+        else if((mask&(1u<<j))&&!io->read(io->ctx,from,meta,4))return 0;
+        if(!mp_write_chunk(io,to,meta,4,&crc))return 0;
+        for(unsigned i=0;i<MS_TRACKS;++i) {
+            if(j==k)mp_encode(buf,&s->track[i]);
+            else if(mask&(1u<<j)) {
+                if(!io->read(io->ctx,from+4+i*MS_PROJECT_TRACK_BYTES,buf,sizeof buf))return 0;
+            } else for(unsigned z=0;z<sizeof buf;++z)buf[z]=0;
+            if(!mp_write_chunk(io,to+4+i*MS_PROJECT_TRACK_BYTES,buf,sizeof buf,&crc))return 0;
         }
     }
     mp_put(h+16,~crc,4);
     if(!io->program(io->ctx,dest,h,sizeof h))return 0;
-    uint32_t got;if(mp_scan(io,dest,&got,0)!=1||got!=next)return 0;
+    uint32_t got;unsigned gotmask;
+    if(mp_scan(io,dest,group,&got,&gotmask,2,0)!=1||got!=next||gotmask!=h[12])return 0;
     *seq=next;return 1;
 }
+int ms_project_load(const ms_nor_io *io,ms_project *s,uint32_t *seq)
+{return ms_project_load_slot(io,0,s,seq);}
+int ms_project_save(const ms_nor_io *io,const ms_project *s,unsigned auth,uint32_t *seq)
+{return ms_project_save_slot(io,0,s,auth,seq);}

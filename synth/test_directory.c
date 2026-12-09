@@ -16,12 +16,12 @@ int main(void)
     static md_mock m,initial;
     memset(m.nor,255,sizeof m.nor);const ms_dir_io io={&m,read_dir,erase_dir,program_dir};
     ms_directory d={0},got={0};uint32_t seq=0;
-    assert(MS_WAVE_SECTORS==69&&ms_flash_wave_range(MS_WAVE_LO,69*4096));
+    assert(MS_WAVE_SECTORS==67&&ms_flash_wave_range(MS_WAVE_LO,67*4096));
     assert(!ms_flash_wave_range(MS_WAVE_LO-1,1)&&!ms_flash_wave_range(MS_WAVE_HI-1,2)&&!ms_flash_wave_range(UINT32_MAX,2));
     assert(!ms_directory_load(&io,&got,&seq));
     assert(!ms_directory_commit(&io,&d,0,&seq)&&!m.calls);
     d.slot[0]=(ms_dir_entry){0,2,16000,3000,100,2900,123};
-    d.slot[63]=(ms_dir_entry){68,1,8000,100,0,0,456};
+    d.slot[63]=(ms_dir_entry){66,1,8000,100,0,0,456};
     assert(ms_directory_valid(&d)&&ms_directory_commit(&io,&d,1,&seq)&&seq==1);
     assert(ms_directory_load(&io,&got,&seq)==1&&got.slot[63].rate==8000&&got.slot[0].frames==3000);
     initial=m;
@@ -37,11 +37,11 @@ int main(void)
     assert(ms_directory_load(&io,&got,&seq)==1&&!got.slot[0].frames);
     m.nor[MS_FLASH_SECTOR+32]^=1;
     assert(ms_directory_load(&io,&got,&seq)==1&&seq==1&&got.slot[0].frames==3000);
-    d.slot[0]=(ms_dir_entry){68,1,44100,1,0,0,111};
+    d.slot[0]=(ms_dir_entry){66,1,44100,1,0,0,111};
     assert(!ms_directory_valid(&d));unsigned calls=m.calls;
     assert(!ms_directory_commit(&io,&d,0,&seq)&&m.calls==calls);
     m.read_fail=1;d.slot[0]=(ms_dir_entry){0};
     assert(ms_directory_load(&io,&got,&seq)==-1&&!ms_directory_commit(&io,&d,1,&seq)&&m.calls==calls);
-    puts("69-sector layout, dual-copy directory, torn writes, CRC fallback, overlap/range and read-failure guards passed");
+    puts("67-sector layout, dual-copy directory, torn writes, CRC fallback, overlap/range and read-failure guards passed");
     return 0;
 }

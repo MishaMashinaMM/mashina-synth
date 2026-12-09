@@ -2,9 +2,9 @@
 #include "render_page.h"
 const unsigned ms_render_rates[3]={11025,22050,44100};
 const ms_grain_control ms_render_controls[MS_RENDER_PAGES][MS_KNOBS]={
-    {{"DEST",1,64,MS_BAR_SELECTOR},{"DURATION",1,10000,MS_BAR_UNIPOLAR},
+    {{"DEST",1,64,MS_BAR_SELECTOR},{"LENGTH",1,10000,MS_BAR_UNIPOLAR},
      {"RATE",0,2,MS_BAR_SELECTOR},{"LOOP",0,1,MS_BAR_TOGGLE}},
-    {{"LOOP START",0,9999,MS_BAR_UNIPOLAR},{"CROSSFADE",0,1000,MS_BAR_UNIPOLAR},
+    {{"LOOP START",0,9999,MS_BAR_UNIPOLAR},{"XFADE",0,1000,MS_BAR_UNIPOLAR},
      {"",0,0,MS_BAR_TEXT},{"",0,0,MS_BAR_TEXT}}
 };
 void ms_render_default(ms_render_settings *s)

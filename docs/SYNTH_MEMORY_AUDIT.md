@@ -28,3 +28,6 @@ MSD1 two-copy snapshot: 32-byte header and 64 x 24-byte canonical entries, 1568 
 
 ## RAM
 Largest inherited allocations: trk 16536 B (six tracks, including retired voice state); project scratch 12876 B, user banks 6160 B, project wire 3840 B, mutation anchor 3840 B, upf 3728 B; legacy .noinit project slots 15360 B. Pool FX/UI: canvas 72000 B, delay 65536 B, slicer 32768 B, reverb 32768+9874 B, resampling table 15360 B, UAC 8192 B. Keep audio/UI buffers until new UX and effects policy is decided. Legacy code has cross-references and cannot safely be declared removed based on symbol sizes alone. Four-track compile probe reduces NPART from six to four, with no legacy-format compatibility promise, plus shrinks temporary demo waveform RAM from 8192 to 5120 bytes. Both are compile-only; actual storage removes the demo RAM entirely. Do not flash this probe. Next replace old project/settings/editor and track state, then enable physical backend behind explicit first-install guard.
+
+## MSP2 revision
+Four selectable projects use two redundant two-project sector pairs at 0x99000–0x9D000. Sample pool now 67 sectors (268 KiB), not the earlier single-project estimate. Earlier table above retained as audit history.

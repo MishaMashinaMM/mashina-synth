@@ -3,11 +3,11 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-typedef struct {uint8_t data[8192];unsigned calls,fail;} mock_project;
+typedef struct {uint8_t data[4*MS_FLASH_SECTOR];unsigned calls,fail;} mock_project;
 static int rd(void *x,uint32_t off,void *p,unsigned n)
 {mock_project *m=x;assert(ms_flash_project_range(off,n));memcpy(p,m->data+off-MS_PROJECT_A,n);return 1;}
 static int er(void *x,uint32_t off)
-{mock_project *m=x;assert(off==MS_PROJECT_A||off==MS_PROJECT_B);if(++m->calls==m->fail)return 0;memset(m->data+off-MS_PROJECT_A,255,4096);return 1;}
+{mock_project *m=x;assert(ms_flash_project_range(off,4096)&&!(off&4095));if(++m->calls==m->fail)return 0;memset(m->data+off-MS_PROJECT_A,255,4096);return 1;}
 static int pg(void *x,uint32_t off,const void *p,unsigned n)
 {mock_project *m=x;assert(ms_flash_project_range(off,n));const uint8_t *a=p;uint8_t *b=m->data+off-MS_PROJECT_A;
  unsigned lim=++m->calls==m->fail?n/2:n;for(unsigned i=0;i<lim;++i){assert((b[i]&a[i])==a[i]);b[i]&=a[i];}return lim==n;}
@@ -18,7 +18,7 @@ int main(void)
     static ms_catalog c;static ms_pool p;static ms_project pr,got;
     static int16_t wave[64],wave2[64];for(unsigned i=0;i<64;++i){wave[i]=(int16_t)(i*100);wave2[i]=(int16_t)(i*200);}
     ms_pcm_sample a={wave,64,0,64},b={wave2,64,8,64};
-    assert(ms_catalog_init(&c,69,4096,1));
+    assert(ms_catalog_init(&c,MS_WAVE_SECTORS,4096,1));
     assert(ms_catalog_publish(&c,0,(ms_extent){0,1},&a,16000));
     assert(ms_catalog_publish(&c,63,(ms_extent){1,1},&b,11025));
     ms_pool_init(&p,24,48);ms_pool_bank(&p,&c.bank);
@@ -34,16 +34,24 @@ int main(void)
     uint32_t seq=0;assert(ms_project_load(&io,&got,&seq)==0);
     assert(!ms_project_save(&io,&pr,0,&seq)&&!m.calls);
     assert(ms_project_save(&io,&pr,1,&seq)&&seq==1);
+    assert(ms_project_load_slot(&io,1,&got,&seq)==0);
+    pr.track[0].recipe.fold=100;
+    assert(ms_project_save_slot(&io,1,&pr,1,&seq)&&seq==2);
+    pr.track[0].recipe.fold=200;
+    assert(ms_project_save_slot(&io,2,&pr,1,&seq)&&seq==1);
+    pr.track[0].recipe.fold=300;
+    assert(ms_project_save_slot(&io,3,&pr,1,&seq)&&seq==2);
     saved=m;
     pr.track[0].recipe.fold=1234;
-    for(unsigned cut=1;cut<=26;++cut) {
+    for(unsigned cut=1;cut<=52;++cut) {
         m=saved;m.calls=0;m.fail=cut;
         (void)ms_project_save(&io,&pr,1,&seq);m.fail=0;
         assert(ms_project_load(&io,&got,&seq)==1);
         assert(got.track[0].recipe.fold==0||got.track[0].recipe.fold==1234);
         assert(got.track[0].direct_slot==63&&got.track[0].pan==-12345&&got.selected==3);
+        for(unsigned k=1;k<4;++k)assert(ms_project_load_slot(&io,k,&got,&seq)==1&&got.track[0].recipe.fold==100*k);
     }
-    m=saved;m.calls=0;assert(ms_project_save(&io,&pr,1,&seq)&&seq==2);
+    m=saved;m.calls=0;assert(ms_project_save(&io,&pr,1,&seq)&&seq==3);
     assert(ms_project_load(&io,&got,&seq)==1&&got.track[0].recipe.fold==1234);
     ms_pool_init(&p,24,48);ms_pool_bank(&p,&c.bank);
     assert(ms_project_apply(&got,&p,&c)&&p.part[0].direct_slot==63&&p.part[0].recipe.fold==1234&&p.part[0].recipe.route[0].amount==-12345);
@@ -54,7 +62,9 @@ int main(void)
     assert(!ms_project_apply(&got,&p,&c)&&p.part[0].direct_slot==MS_NONE);
     c.bank.sample_rate[63]=11025;
     assert(ms_project_apply(&got,&p,&c));
-    m.data[4096+32]^=1;assert(ms_project_load(&io,&got,&seq)==1&&seq==1&&got.track[0].recipe.fold==0);
-    puts("Project journal: direct mode preserves editable recipe, mixed-rate identity, four tracks, torn writes and CRC fallback passed");
+    m.data[32]^=1;assert(ms_project_load(&io,&got,&seq)==1&&seq==2&&got.track[0].recipe.fold==0);
+    assert(ms_project_load_slot(&io,1,&got,&seq)==1&&got.track[0].recipe.fold==100);
+    assert(ms_project_load_slot(&io,3,&got,&seq)==1&&got.track[0].recipe.fold==300);
+    puts("Four project slots: paired journals, independent recall, PATCH/DIRECT, torn writes and sibling preservation passed");
     return 0;
 }

@@ -69,6 +69,7 @@ static uint8_t ms_fm1_ready;
 static ms_local_keys ms_keybed;
 static uint8_t ms_local_mode=MS_LOCAL_ALL;
 static uint8_t ms_mute_seen;
+static int ms_hw_recall(unsigned slot);
 /* Shared RAM mock only; the eventual NOR layout must be audited. */
 enum { MS_DEMO_SECTORS=20, MS_DEMO_SECTOR_FRAMES=128 };
 static int16_t ms_demo_samples[MS_DEMO_SECTORS*MS_DEMO_SECTOR_FRAMES];
@@ -197,11 +198,7 @@ static uint32_t ms_fm1_render(track_t *t,int32_t *out,uint32_t n)
         for(unsigned j=0;j<n;++j) out[j]=0;
         return 0;
     }
-    ms_part *p=&ms_fm1_pool.part[i];
-    /* Temporary mapping to the inherited envelope controls; old mixer
-     * already applies track level and pan, so do not apply them twice. */
-    unsigned a=(unsigned)t->p[P_ATK]&127u, r=(unsigned)t->p[P_REL]&127u;
-    p->live.attack=(uint16_t)(32768u/(1u+a*64u));
-    p->live.release=(uint16_t)(32768u/(1u+r*128u));
+    /* The active project owns the live envelope. Never overwrite a
+     * restored PATCH's increments with unrelated legacy UI parameters. */
     return ms_pool_render_track(&ms_fm1_pool,i,out,n);
 }
