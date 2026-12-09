@@ -1,0 +1,76 @@
+name: SYNTH current native memory audit (compile only)
+on:
+  push:
+    branches: [synth-memory-audit]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git curl xz-utils
+          python3 -m pip install --break-system-packages Pillow fonttools
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.jieli
+            ~/fw-AC79_AIoT_SDK/cpu/wl82/tools
+          key: jieli-ac79-v1.2.1
+      - name: Pinned compiler and SDK
+        run: |
+          retry() { for d in 0 5 15 30; do sleep "$d"; "$@" && return 0; done; return 1; }
+          T=$HOME/fw-AC79_AIoT_SDK/cpu/wl82/tools
+          [ -x "$HOME/.jieli/toolchain/pi32v2/bin/clang" ] || retry sh tools/get_toolchain.sh "$HOME/.jieli"
+          if [ ! -s "$T/uboot.boot" ] || [ ! -s "$T/cfg_tool.bin" ] || [ ! -s "$T/cfg/eq_cfg_hw.bin" ]; then
+            rm -rf "$HOME/fw-AC79_AIoT_SDK"
+            retry git clone --filter=blob:none --no-checkout https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git "$HOME/fw-AC79_AIoT_SDK"
+            git -C "$HOME/fw-AC79_AIoT_SDK" sparse-checkout set --no-cone /cpu/wl82/tools/uboot.boot /cpu/wl82/tools/cfg_tool.bin /cpu/wl82/tools/cfg/eq_cfg_hw.bin
+            retry git -C "$HOME/fw-AC79_AIoT_SDK" checkout d179b4484759423312073f5fbb232501aa491047
+          fi
+      - name: Connect SYNTH to note events and mixer (compile only)
+        env:
+          JIELI_TOOLCHAIN: /home/runner/.jieli/toolchain
+          AC79_SDK: /home/runner/fw-AC79_AIoT_SDK
+        run: |
+          set -euo pipefail
+          sh tools/fetch_ble_experiment.sh
+          python3 tools/synth_engine_removal_probe.py --sever
+          python3 tools/synth_bridge_probe.py
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('tools/build.py')
+          s=p.read_text()
+          marker='    errors, notes = check(img, syms, dis, rt)'
+          assert s.count(marker)==1
+          s=s.replace(marker,marker+'\n    for note in notes: print(note)\n    if errors: raise SystemExit("\\n".join(errors))\n    return',1)
+          p.write_text(s)
+          PY
+          python3 tools/build.py --release 1.0 2>&1 | tee bridge-build.log
+          python3 tools/synth_engine_removal_probe.py --symbols build/felucca.symbols.txt > bridge-dependencies.json
+          python3 - <<'PY'
+          from pathlib import Path
+          n=Path('build/felucca.bin').stat().st_size
+          free=0x8EA90-n
+          print(f'CURRENT APP {n} B; FREE {free} B; 32 KiB engineering reserve')
+          print(f'Tail reclaim with 32 KiB reserve: {max(0,(free-32768)//4096)*4} KiB')
+          for k in (32,48,64,76,96): print(f'{k} KiB tail: remaining headroom {free-k*1024} B')
+          Path('bridge-size.txt').write_text(f'baseline=566948\nprobe={n}\nreclaimed={566948-n}\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-memory-audit-not-firmware
+          path: |
+            bridge-build.log
+            bridge-dependencies.json
+            bridge-size.txt
+            build/felucca.symbols.txt
+          if-no-files-found: ignore
