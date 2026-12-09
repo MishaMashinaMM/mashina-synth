@@ -310,13 +310,13 @@ const uTurn=(r,n)=>{uiProbe.web_enc(r,n);uRun(150);};
 const uFooter=()=>region(new Uint16Array(uiProbe.memory.buffer,uiProbe.web_screen(),240*240),212,222,240,240);
 const uActive=b=>{assert.equal(uiProbe.web_lit_buttons()&0xfff,1<<b,"exactly foreground section LED must be bright: "+b);assert.equal(uiProbe.web_dim_buttons()&0xfff,0xfff^(1<<b));};
 uRun(2500);
-for(const b of [0,1,2,3,4,5,7,8,9,10]){
-    uTap(b);uActive(b);const first=uFooter();
-    uTurn(0,1);const second=uFooter();
+for(const b of [6,0,1,2,3,4,5,7,8,9,10]){
+    uTap(b);uActive(b);assert.equal(uiProbe.web_synth_foreground_page(),0,"first visit starts at page one: "+b);const first=uFooter();
+    uTurn(0,1);assert.equal(uiProbe.web_synth_foreground_page(),1);const second=uFooter();
     assert.notDeepEqual(second,first,"SELECT must advance page on button "+b);
-    uTap(6);uActive(6);uTap(b);uActive(b);
+    const away=b===6?1:6;uTap(away);uActive(away);uTap(b);uActive(b);assert.equal(uiProbe.web_synth_foreground_page(),1);
     assert.deepEqual(uFooter(),second,"return must retain last page on button "+b);
-    uTurn(0,-1);assert.deepEqual(uFooter(),first,"return to page one "+b);
+    uTurn(0,-1);assert.equal(uiProbe.web_synth_foreground_page(),0);assert.deepEqual(uFooter(),first,"return to page one "+b);
 }
 uTap(8);uActive(8);
 let clear=uiProbe.web_screen_full_clears(),pix=uiProbe.web_screen_pixels_written();
@@ -331,5 +331,15 @@ uTap(7);uActive(7);clear=uiProbe.web_screen_full_clears();
 uTurn(3,1);assert.equal(uiProbe.web_screen_full_clears(),clear,"SAVE slot selection must not clear full display");
 uTap(10);uActive(10);clear=uiProbe.web_screen_full_clears();
 uTurn(4,1);assert.equal(uiProbe.web_screen_full_clears(),clear,"RENDER length must not clear full display");
-uTap(11);uActive(11);uTap(1);uActive(1);
+uTap(11);uActive(11);assert.equal(uiProbe.web_synth_foreground_page(),0);uTap(1);uActive(1);
+uTap(5);uTurn(0,7);assert.equal(uiProbe.web_synth_foreground_page(),7);
+uTap(6);uTap(5);assert.equal(uiProbe.web_synth_foreground_page(),7);uActive(5);
+clear=uiProbe.web_screen_full_clears();uTurn(3,1);assert.equal(uiProbe.web_screen_full_clears(),clear,"Bluetooth control must not clear display");
+uTap(6);uiProbe.web_buttons(1<<6);uRun(1000);uiProbe.web_buttons(0);uRun(150);
+assert.equal(uiProbe.web_synth_foreground_page(),0);uActive(6);
+uTurn(0,1);assert.equal(uiProbe.web_synth_foreground_page(),1);
+uTap(6);uiProbe.web_buttons(1<<6);uRun(1000);uiProbe.web_buttons(0);uRun(150);
+assert.equal(uiProbe.web_synth_foreground_page(),1,"HOME menu retains page");uTap(6);
+uTap(0);clear=uiProbe.web_screen_full_clears();pix=uiProbe.web_screen_pixels_written();
+uTurn(3,1);assert.equal(uiProbe.web_screen_full_clears(),clear,"FX control must not clear display");
 console.log("SYNTH page memory, exclusive section LEDs and measured incremental redraw passed");
