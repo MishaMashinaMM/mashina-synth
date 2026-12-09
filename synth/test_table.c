@@ -62,7 +62,8 @@ int main(void)
     for(unsigned i=0;i<512;++i) different+=ms_voice_next(&v,&l)!=out[i];
     assert(different>100);
     r.routes=1; r.route[0]=(ms_route){MS_SOURCE_OSC+1,MS_MOD_GAIN,0,1};
-    assert(!ms_plan_compile(&p,&b,&r));
+    assert(ms_plan_compile(&p,&b,&r)&&!p.route_mask);
+    r.route[0].source=MS_SOURCES;assert(!ms_plan_compile(&p,&b,&r));
     r.route[0]=(ms_route){0,MS_MOD_PHASE,3,1}; r.wave[3].mode=MS_MODE_PCM;
     assert(!ms_plan_compile(&p,&b,&r));
     puts("Wavetable scan, interpolation, audio-rate FM/PM, freeze equivalence and invalidation passed");

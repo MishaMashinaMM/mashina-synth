@@ -53,7 +53,8 @@ int main(void)
     ++bank.generation;
     assert(ms_freeze_step(&j,1)==-1 && !ms_freeze_finish(&j,&cache) && !ms_cache_matches(&cache,&p));
     assert(ms_plan_compile(&p,&bank,&r));
-    r.route[0].osc=2; assert(!ms_plan_compile(&p,&bank,&r));
+    r.route[0].osc=2; assert(ms_plan_compile(&p,&bank,&r)&&!(p.route_mask&1u));
+    r.route[0].osc=4; assert(!ms_plan_compile(&p,&bank,&r));
     puts("Modulated multi-source freeze, incremental rendering, shared pool equality, loop blend and stale-bank rejection passed");
     return 0;
 }
