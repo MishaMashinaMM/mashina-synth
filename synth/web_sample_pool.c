@@ -5,7 +5,7 @@
 #define MS_WEB_EXPORT __attribute__((used,visibility("default")))
 static ms_nor_store ms_web_nor;
 static ms_catalog_io ms_web_io;
-enum { MS_WEB_BYTES=MS_WAVE_SECTORS*MS_FLASH_SECTOR+16+32*MS_SAMPLE_SLOTS };
+enum { MS_WEB_BYTES=NS_UNITS*NS_UNIT_BYTES+16+32*MS_SAMPLE_SLOTS };
 static uint8_t ms_web_buffer[MS_WEB_BYTES];
 static unsigned ms_web_used;
 /* Browser-only device settings in two separately reserved virtual sectors.
@@ -168,6 +168,8 @@ MS_WEB_EXPORT uint8_t *web_synth_buffer(void){return ms_web_buffer;}
 MS_WEB_EXPORT unsigned web_synth_capacity(void){return MS_WEB_BYTES;}
 MS_WEB_EXPORT unsigned web_synth_name_char(unsigned k,unsigned i){return k<64&&i<MS_SAMPLE_NAME?(uint8_t)ms_demo_catalog.name[k][i]:0;}
 MS_WEB_EXPORT void web_synth_set_name_char(unsigned i,unsigned c){if(i<MS_SAMPLE_NAME-1)ms_demo_catalog.next_name[i]=(char)(c>=32&&c<=126?c:c?'_':0);}
+MS_WEB_EXPORT unsigned web_synth_pool_bytes(void){return ms_demo_catalog.space.sectors*ms_demo_catalog.space.sector_bytes;}
+MS_WEB_EXPORT unsigned web_synth_allocation_unit(void){return ms_demo_catalog.space.sector_bytes;}
 MS_WEB_EXPORT unsigned web_synth_slot(unsigned k,unsigned field)
 {
     if(!ms_fm1_ready||k>=64)return 0;
@@ -175,7 +177,7 @@ MS_WEB_EXPORT unsigned web_synth_slot(unsigned k,unsigned field)
     switch(field){
     case 0:return a->frames;case 1:return ms_demo_catalog.bank.sample_rate[k];
     case 2:return a->loop_start;case 3:return a->loop_end;
-    case 4:return ms_demo_catalog.space.track[k].count;
+    case 4:return ms_demo_catalog.space.track[k].count*ms_demo_catalog.space.sector_bytes;
     case 5:return catalog_locked(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,k);
     case 6:return a->pcm8?8:16;
     default:return 0;}
