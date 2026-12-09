@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Compile-only integration harness, not a release firmware. Included after
  * core.h and engines.c in a disposable inherited checkout. */
+#define MS_ENABLE_COMPACT_POOL_PROBE 1
 #include "../../synth/pcm.c"
 #define mul ms_engine_private_mul
 #define combine ms_engine_private_combine
@@ -15,6 +16,7 @@
 #include "../../synth/space.c"
 #include "../../synth/catalog.c"
 #include "../../synth/directory.c"
+#include "../../synth/compact_recovery.c"
 #include "../../synth/nor_store.c"
 #include "../../synth/project_store.c"
 #include "../../synth/grain_page.c"
