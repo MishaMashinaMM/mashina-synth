@@ -9,6 +9,7 @@ enum { SA_NONE,SA_LOAD,SA_ERASE,SA_SAVE,SA_TRACK,SA_PATCH,SA_PROJECT,SA_COPY };
 static uint8_t ms_save_slot,ms_save_action,ms_save_src,ms_save_dest,ms_save_mask;
 static const char *ms_save_notice="";
 static uint32_t ms_save_sig=UINT32_MAX;
+static uint8_t ms_save_view=255;
 static unsigned ms_save_on(void){return ms_fm1_ready&&!ui.home&&!ui.menu&&!ui.layer&&!name_on()&&!dlg_on()&&PAGES[ui.page].fam==FAM_SAVE;}
 static unsigned ms_save_tools(void){return str_eq(PAGES[ui.page].title,"TOOLS");}
 static void ms_save_invalidate(void){ms_save_sig=UINT32_MAX;}
@@ -208,7 +209,8 @@ static void ms_save_draw(void)
     uint32_t sig=tools|(ms_save_slot<<1)|(ms_save_action<<3)|(ms_save_dest<<6)|(song.sel<<8)|(ms_save_mask<<10)|(ms_active_project<<14);
     for(const char *p=ms_save_notice;*p;++p)sig=sig*31u+(uint8_t)*p;
     if(sig==ms_save_sig&&!ui.force)return;
-    ms_save_sig=sig;lcd_fill(0,0,240,240,T_BG);
+    unsigned full=ms_save_view!=tools;ms_save_view=(uint8_t)tools;
+    ms_save_sig=sig;if(full)lcd_fill(0,0,240,240,T_BG);ui.force=(uint8_t)full;
     cv_begin(240,36,T_BG);cv_text(4,4,&AF_M,tools?"TOOLS":"PROJECTS A-D",T_VALUE);
     char tr[4]={'T',(char)('1'+song.sel),0};cv_text_r(236,4,&AF_M,tr,T_VALUE,T_BG);cv_blit(0,0);
     if(!tools){
@@ -236,7 +238,5 @@ static void ms_save_draw(void)
     else if(!tools&&ms_save_action){char b[10]="SLOT A";b[5]=(char)('A'+ms_save_slot);cv_text(4,22,&AF_M,b,T_TEXT);}
     else if(tools&&ms_save_action)cv_text(4,22,&AF_S,"WORKING STATE ONLY",T_TEXT);
     cv_blit(0,176);
-    cv_begin(240,18,T_BG);cv_rect(3,1,43,16,T_VALUE);cv_text_in(5,1,39,&AF_S,"SAVE",T_INK,T_VALUE);
-    cv_rect(48,1,92,16,RGB(58,58,58));cv_text_in(54,1,80,&AF_S,tools?"TOOLS":"PROJECT",T_TEXT,RGB(58,58,58));
-    cv_text_r(237,1,&AF_S,tools?"2/2":"1/2",T_VALUE,T_BG);cv_blit(0,222);ui.force=0;
+    ms_footer("SAVE",tools?"TOOLS":"PROJECT","",0,tools,2);ui.force=0;
 }
