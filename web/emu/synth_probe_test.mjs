@@ -372,16 +372,17 @@ let size=restored.web_synth_resource_export(2,0);
 assert.deepEqual(new Uint8Array(restored.memory.buffer,restored.web_synth_buffer(),size).slice(),working);
 console.log("Portable resources: working/saved project roundtrip, patch isolation, corruption rejection and persistence passed");
 
+{
 // MSA1 complete collection regression using actual firmware, not mock data.
 const {exportSynth,inspectSynth,restoreSynth}=await import("./synth-collection.mjs");
 const newCollectionDevice=async()=>{const e=(await WebAssembly.instantiate(fs.readFileSync("build/emu/felucca.wasm"),{})).instance.exports;e._initialize();e.web_nor_erase();e.web_boot();assert.equal(e.web_synth_ready(),1);return e;};
 const backup=await newCollectionDevice(),dest=await newCollectionDevice();
-const buf=(e,n)=>new Uint8Array(e.memory.buffer,e.web_synth_buffer(),n);
+const collectionBuf=(e,n)=>new Uint8Array(e.memory.buffer,e.web_synth_buffer(),n);
 function saveWorking(e,k){const n=e.web_synth_resource_export(2,4);assert.ok(n);assert.equal(e.web_synth_resource_import(2,k,n),1);}
-function sample(e,k,size,depth=8){buf(e,size).fill(127);for(let i=0;i<15;i++)e.web_synth_set_name_char(i,i<4?"TEST".charCodeAt(i):0);assert.equal(e.web_synth_import_format(k,size/(depth/8),22050,0,0,depth),1);}
+function sample(e,k,size,depth=8){collectionBuf(e,size).fill(127);for(let i=0;i<15;i++)e.web_synth_set_name_char(i,i<4?"TEST".charCodeAt(i):0);assert.equal(e.web_synth_import_format(k,size/(depth/8),22050,0,0,depth),1);}
 assert.equal(backup.web_synth_delete(2),1);sample(backup,63,336);sample(backup,40,1024,16);
 saveWorking(backup,0);saveWorking(backup,3);assert.equal(backup.web_synth_resource_load(0),1);
-const n=backup.web_synth_resource_export(2,4),p=buf(backup,n+10);
+const n=backup.web_synth_resource_export(2,4),p=collectionBuf(backup,n+10);
 p.set(Uint8Array.from({length:10},(_,i)=>backup.web_synth_backup_pref(i)),n);
 p[n+3]=1;assert.equal(backup.web_synth_backup_finish(0,0,n+10),1);
 const runBackup=ms=>{let left=Math.round(ms*44.1);while(left>0){const f=Math.min(left,128);backup.web_render(f);left-=f;}};
@@ -416,3 +417,5 @@ const full=exportSynth(empty,false),fullDest=await newCollectionDevice();restore
 assert.deepEqual(inspectSynth(exportSynth(fullDest,false)).bank,inspectSynth(full).bank);
 assert.equal(fullDest.web_synth_slot(0,4)+fullDest.web_synth_slot(12,4)+fullDest.web_synth_slot(63,4),304*1024);
 console.log("MSA1 complete collection: sparse and empty banks, full segmented pool, exact saved and working projects, optional preferences, isolated restore and CRC rejection passed");
+
+}
