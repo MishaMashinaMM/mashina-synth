@@ -4,7 +4,7 @@ static void ms_macro_capture_ui(unsigned sec,unsigned k)
 {
     unsigned t=song.sel,type=0,id=0;
     if(t>=MS_TRACKS||cm_count>=MS_MACROS)return;
-    if(sec==MS_UI_HOME){type=MS_MC_HOME;id=k;}
+    if(sec==MS_UI_HOME){if(ms_ui_page(sec,t)){type=MS_MC_OSC;id=k*4+1;}else{type=MS_MC_HOME;id=k;}}
     else if(sec==MS_UI_ENV){type=MS_MC_ENV;id=ms_ui_page(sec,t)*4+k;}
     else if(sec==MS_UI_LFO){unsigned page=ms_ui_page(sec,t);type=MS_MC_LFO;id=page*64+(page==2?ms_pages.route[t]*4:0)+k;}
     else if(sec==MS_UI_EDIT){
