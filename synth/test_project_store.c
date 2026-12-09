@@ -89,6 +89,30 @@ int main(void)
     assert(ms_project_presence(&io,&mask)&&mask==12&&ms_project_load(&io,&got,&seq)==0);
     assert(ms_project_save(&io,&pr,1,&seq)&&ms_project_presence(&io,&mask)&&mask==13);
     assert(ms_project_load_slot(&io,0,&got,&seq)==1&&got.macro_count==MS_MACROS&&!memcmp(got.macro,pr.macro,sizeof pr.macro));
+    /* Portable roundtrip is independent of NOR slot geometry. */
+    static uint8_t portable[MS_PORTABLE_PROJECT_BYTES],again[MS_PORTABLE_PROJECT_BYTES];
+    assert(ms_portable_encode(portable,sizeof portable,&pr,MS_PORTABLE_PROJECT,0)==sizeof portable);
+    assert(portable[8]==1&&portable[15]==128); /* S01 and S64 */
+    assert(ms_portable_decode(portable,sizeof portable,MS_PORTABLE_PROJECT,&got,0));
+    assert(ms_portable_encode(again,sizeof again,&got,MS_PORTABLE_PROJECT,0)==sizeof again&&!memcmp(again,portable,sizeof portable));
+    for(unsigned i=0;i<sizeof portable;++i){
+        portable[i]^=1;
+        assert(!ms_portable_decode(portable,sizeof portable,MS_PORTABLE_PROJECT,&got,0));
+        portable[i]^=1;
+    }
+    assert(!ms_portable_decode(portable,sizeof portable-1,MS_PORTABLE_PROJECT,&got,0));
+    assert(ms_portable_encode(again,sizeof again,&got,MS_PORTABLE_PROJECT,0)==sizeof again&&!memcmp(again,portable,sizeof portable));
+    unsigned size=ms_portable_encode(portable,sizeof portable,&pr,MS_PORTABLE_PATCH,0);
+    assert(size==MS_PORTABLE_PATCH_BYTES&&portable[8]==1&&portable[15]==0);
+    int16_t pan=got.track[2].pan;unsigned channel=got.track[2].channel;
+    assert(ms_portable_decode(portable,size,MS_PORTABLE_PATCH,&got,2));
+    assert(got.track[2].configured&&got.track[2].recipe.fold==pr.track[0].recipe.fold);
+    assert(got.track[2].pan==pan&&got.track[2].channel==channel&&got.track[2].direct_slot==MS_NONE);
+    assert(got.macro_count==pr.macro_count&&!memcmp(got.macro,pr.macro,sizeof pr.macro));
+    assert(got.track[0].direct_slot==63);
+    assert(!ms_portable_decode(portable,size,MS_PORTABLE_PROJECT,&got,0));
+    assert(ms_portable_encode(again,sizeof again,&got,MS_PORTABLE_PATCH,2)==size&&!memcmp(again,portable,size));
+    puts("Portable PATCH and PROJECT byte-exact roundtrip, dependencies, corruption rejection and track isolation passed");
     puts("MSP5 four slots, all 32 CC macros, runtime fields, torn save/erase, tombstones, sibling preservation passed");
     return 0;
 }
