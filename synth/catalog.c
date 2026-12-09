@@ -25,13 +25,15 @@ static int catalog_locked(const ms_catalog *c,const ms_pool *p,const ms_stream *
     }
     return 0;
 }
-unsigned ms_catalog_preflight(const ms_catalog *c,const ms_pool *p,const ms_stream *s,unsigned k,uint32_t frames,ms_space_info *info)
+unsigned ms_catalog_preflight_format(const ms_catalog *c,const ms_pool *p,const ms_stream *s,unsigned k,uint32_t frames,unsigned pcm8,ms_space_info *info)
 {
-    if(!c||k>=MS_SAMPLE_SLOTS||!frames||frames>UINT32_MAX/2u||!info) return MS_SPACE_BAD;
-    unsigned rc=ms_space_plan(&c->space,k,frames*2u,info);
+    if(!c||k>=MS_SAMPLE_SLOTS||!frames||frames>UINT32_MAX/2u||pcm8>1||!info) return MS_SPACE_BAD;
+    unsigned rc=ms_space_plan(&c->space,k,frames*(pcm8?1u:2u),info);
     if(rc==MS_SPACE_OK&&catalog_locked(c,p,s,k)) {info->status=MS_CATALOG_IN_USE;return MS_CATALOG_IN_USE;}
     return rc;
 }
+unsigned ms_catalog_preflight(const ms_catalog *c,const ms_pool *p,const ms_stream *s,unsigned k,uint32_t frames,ms_space_info *info)
+{return ms_catalog_preflight_format(c,p,s,k,frames,0,info);}
 int ms_catalog_invalidate(ms_catalog *c,const ms_pool *p,const ms_stream *s,unsigned k)
 {
     if(!c||k>=MS_SAMPLE_SLOTS||catalog_locked(c,p,s,k)) return 0;
@@ -95,7 +97,7 @@ int ms_catalog_import(ms_catalog *c,ms_pool *p,ms_stream *s,unsigned k,const ms_
     }
     const void *data=io->map(io->ctx,k,e);
     if(!data||ms_bank_crc32(data,ms_pcm_bytes(a))!=crc) goto fail;
-    ms_render_record rec={a->frames,a->loop_start,a->loop_end,crc,(uint16_t)ms_rate_hz(hz)};
+    ms_render_record rec={a->frames,a->loop_start,a->loop_end,crc,(uint16_t)ms_rate_hz(hz),a->pcm8};
     ms_pcm_sample mapped={data,a->frames,a->loop_start,a->loop_end,a->pcm8};
     if(!io->commit(io->ctx,k,e,&rec)||!ms_catalog_publish(c,k,e,&mapped,hz)) goto fail;
     return 1;
@@ -120,7 +122,7 @@ static int catalog_freeze_fits(void *x,unsigned t,uint32_t frames)
         if(i!=t&&cache&&cache->valid&&catalog_overlap(a->data,ms_pcm_bytes(a),
             cache->sample.data,ms_pcm_bytes(&cache->sample))) return 0;
     }
-    ms_space_info info;return ms_space_plan(&c->space,k,frames*2u,&info)==MS_SPACE_OK;
+    ms_space_info info;return ms_space_plan(&c->space,k,frames*(f->pcm8?1u:2u),&info)==MS_SPACE_OK;
 }
 static int catalog_freeze_save(void *x,unsigned t,const ms_recipe *r,const ms_live *l,const ms_render_spec *spec)
 {
@@ -143,13 +145,13 @@ static int catalog_freeze_reserve(void *x,unsigned t,uint32_t frames)
 {
     (void)t;
     ms_catalog_freezer *f=x;
-    return frames<=UINT32_MAX/2u&&ms_space_reserve(&f->catalog->space,f->destination,frames*2u,0);
+    return frames<=UINT32_MAX/2u&&ms_space_reserve(&f->catalog->space,f->destination,frames*(f->pcm8?1u:2u),0);
 }
 static int catalog_freeze_erase(void *x,unsigned t)
 {
     (void)t;
     ms_catalog_freezer *f=x;unsigned k=f->destination;
-    return f->io.erase(f->io.ctx,k,f->catalog->space.track[k]);
+    f->catalog->next_pcm8=f->pcm8;int ok=f->io.erase(f->io.ctx,k,f->catalog->space.track[k]);f->catalog->next_pcm8=0;return ok;
 }
 static int catalog_freeze_write(void *x,unsigned t,uint32_t pos,const int16_t *data,unsigned n)
 {
@@ -176,8 +178,8 @@ static int catalog_freeze_commit(void *x,unsigned t,const ms_recipe *r,uint64_t 
     (void)r;
     if(gen!=f->catalog->bank.generation) return 0;
     const void *data=f->io.map(f->io.ctx,k,e);
-    ms_pcm_sample a={data,record->frames,record->loop_start,record->loop_end};
-    if(!ms_pcm_valid(&a)||ms_bank_crc32(data,(size_t)a.frames*2u)!=record->crc) return 0;
+    ms_pcm_sample a={data,record->frames,record->loop_start,record->loop_end,record->pcm8};
+    if(record->pcm8!=f->pcm8||!ms_pcm_valid(&a)||ms_bank_crc32(data,ms_pcm_bytes(&a))!=record->crc) return 0;
     return f->io.commit(f->io.ctx,k,e,record)&&ms_catalog_publish(f->catalog,k,e,&a,record->sample_rate);
 }
 int ms_catalog_connect_freezer(ms_catalog_freezer *f,ms_catalog *c,ms_pool *p,ms_stream *s,const ms_catalog_io *io,
@@ -196,15 +198,16 @@ int ms_catalog_connect_freezer(ms_catalog_freezer *f,ms_catalog *c,ms_pool *p,ms
 int ms_catalog_freeze_begin(ms_catalog_freezer *f,unsigned t,unsigned k,const ms_render_spec *spec,unsigned confirmed)
 {
     if(!f||!confirmed||f->stream->busy||t>=MS_TRACKS||k>=MS_SAMPLE_SLOTS||f->pool->part[t].direct_slot<MS_SAMPLE_SLOTS) return 0;
-    f->destination=k;
+    if(!ms_render_spec_valid(spec))return 0;
+    f->destination=k;f->pcm8=spec->pcm8;
     return ms_stream_begin(f->stream,f->pool,t,spec,confirmed);
 }
 int ms_catalog_render_begin(ms_catalog_freezer *f,unsigned t,unsigned k,const ms_render_spec *spec,unsigned confirmed)
 {
     ms_space_info info;
     if(!f||!confirmed||!ms_render_spec_valid(spec)||t>=MS_TRACKS||
-       ms_catalog_preflight(f->catalog,f->pool,f->stream,k,spec->frames,&info)!=MS_SPACE_OK)return 0;
-    f->destination=k;
+       ms_catalog_preflight_format(f->catalog,f->pool,f->stream,k,spec->frames,spec->pcm8,&info)!=MS_SPACE_OK)return 0;
+    f->destination=k;f->pcm8=spec->pcm8;
     return ms_stream_begin_export(f->stream,f->pool,t,spec,confirmed);
 }
 int ms_catalog_import_bank(ms_catalog *c,ms_pool *p,ms_stream *s,const uint8_t *data,size_t len,

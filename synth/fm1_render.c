@@ -28,7 +28,7 @@ static unsigned ms_render_check(ms_render_spec *spec,ms_space_info *info,const c
     const ms_part *a=&ms_fm1_pool.part[song.sel];
     if(!ms_render_build(&ms_render_cfg,spec)){*why="INVALID LOOP";return 0;}
     unsigned k=ms_render_cfg.destination;
-    unsigned rc=ms_catalog_preflight(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,k,spec->frames,info);
+    unsigned rc=ms_catalog_preflight_format(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,k,spec->frames,spec->pcm8,info);
     if(!ms_store_authorized()){*why="WRITE LOCKED";return 0;}
     if(a->direct_slot<64){*why="SELECT SYNTH";return 0;}
     if(!a->configured||!a->plan.count){*why="EMPTY PATCH";return 0;}
@@ -53,14 +53,14 @@ static void ms_render_begin_ui(void)
 }
 static void ms_render_turn(unsigned k,int32_t steps)
 {
-    if(!steps||(ms_render_page&&k>=2)||(ms_render_page&&!ms_render_cfg.loop))return;
+    if(!steps||(ms_render_page&&k>=3)||(ms_render_page&&k<2&&!ms_render_cfg.loop))return;
     const ms_grain_control *d=&ms_render_controls[ms_render_page][k];
     int32_t lo=d->min,hi=d->max,v=ms_render_get(&ms_render_cfg,ms_render_page,k);
-    if(ms_render_page){
+    if(ms_render_page&&k<2){
         if(!k)hi=(int32_t)ms_render_cfg.duration_ms-1;
         else {hi=(int32_t)(ms_render_cfg.duration_ms-ms_render_cfg.loop_start_ms-1)/2;if(hi>1000)hi=1000;}
     }
-    int32_t step=ms_render_page?10:k==1?10:1;
+    int32_t step=ms_render_page?(k<2?10:1):k==1?10:1;
     int32_t delta=accel(EN_K1+k,steps,(hi-lo)/step)*step;
     if(ms_render_set(&ms_render_cfg,ms_render_page,k,clamp(v+delta,lo,hi))){
         ms_render_notice="";ms_render_armed=0;ms_render_preview=MS_NONE;ms_render_invalidate();
@@ -139,7 +139,7 @@ static void ms_render_draw(void)
     unsigned ok=ms_render_check(&spec,&info,&why);
     uint32_t sig=(song.sel+1u)|(ms_render_page<<3)|(s->busy<<4)|(ms_render_armed<<5)|(progress<<6);
     sig=sig*31u+ms_render_cfg.destination;sig=sig*31u+ms_render_cfg.duration_ms;sig=sig*31u+ms_render_cfg.quality;
-    sig=sig*31u+ms_render_cfg.loop;sig=sig*31u+ms_render_cfg.loop_start_ms;sig=sig*31u+ms_render_cfg.crossfade_ms;
+    sig=sig*31u+ms_render_cfg.pcm8;sig=sig*31u+ms_render_cfg.loop;sig=sig*31u+ms_render_cfg.loop_start_ms;sig=sig*31u+ms_render_cfg.crossfade_ms;
     sig=sig*31u+info.free_now;sig=sig*31u+ms_render_revision;
     for(const char *p=ms_render_notice;*p;++p)sig=sig*31u+(uint8_t)*p;
     for(const char *p=why;*p;++p)sig=sig*31u+(uint8_t)*p;
@@ -150,7 +150,7 @@ static void ms_render_draw(void)
     if(ms_fm1_pool.part[song.sel].direct_slot<64)str_cpy(track+4,"DIRECT",sizeof track-4);
     cv_begin(240,27,T_BG);cv_text(4,0,&AF_M,track,T_VALUE);
     fmt_int(b,info.free_now*4u);str_cpy(b+str_len(b),"K FREE",sizeof b-str_len(b));cv_text_r(236,0,&AF_S,b,T_VALUE,T_BG);
-    fmt_int(b,info.required*4u);str_cpy(b+str_len(b),"K REQUIRED",sizeof b-str_len(b));cv_text(4,17,&AF_X,b,T_TEXT);
+    fmt_int(b,info.required*4u);str_cpy(b+str_len(b),ms_render_cfg.pcm8?"K REQUIRED / PCM8":"K REQUIRED / PCM16",sizeof b-str_len(b));cv_text(4,17,&AF_X,b,T_TEXT);
     cv_text_r(236,17,&AF_X,s->busy?"WRITING":ms_render_notice[0]?ms_render_notice:why,T_VALUE,T_BG);cv_blit(0,0);
     if(s->busy){
         cv_begin(240,74,T_BG);cv_text_in(0,6,240,&AF_M,s->written<s->spec.frames?"RENDERING":"VERIFYING",T_VALUE,T_BG);
@@ -176,7 +176,7 @@ static void ms_render_draw(void)
             fmt_int(b,ms_render_get(&ms_render_cfg,1,k));str_cpy(b+str_len(b)," MS",sizeof b-str_len(b));
             cv_text_in(x+2,27,108,&AF_M,ms_render_cfg.loop?b:"OFF",ms_render_cfg.loop?T_VALUE:T_DIM,RGB(36,36,36));
         }cv_blit(0,110);
-        cv_begin(240,34,T_BG);cv_text(4,4,&AF_S,ms_render_notice[0]?ms_render_notice:ok?"OCT+ RENDER":why,T_VALUE);cv_blit(0,187);
+        cv_begin(240,34,T_BG);cv_text(4,0,&AF_X,"K3 FORMAT",T_TEXT);cv_text(4,12,&AF_M,ms_render_cfg.pcm8?"PCM8":"PCM16",T_VALUE);cv_text_r(236,12,&AF_X,ms_render_notice[0]?ms_render_notice:ok?"OCT+ RENDER":why,T_VALUE,T_BG);cv_blit(0,187);
         ms_render_footer(ms_render_armed?"OCT+ YES":ok?"OCT+ RENDER":why);
     }
     ui.force=0;

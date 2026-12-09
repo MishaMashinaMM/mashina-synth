@@ -16,6 +16,7 @@ int ms_catalog_init(ms_catalog *,uint32_t sectors,uint32_t sector_bytes,uint64_t
  * cache is locked. Target's own direct frozen playback may be detached
  * explicitly before replacement. No implicit rewriting of recipes. */
 unsigned ms_catalog_preflight(const ms_catalog *,const ms_pool *,const ms_stream *,unsigned slot,uint32_t frames,ms_space_info *);
+unsigned ms_catalog_preflight_format(const ms_catalog *,const ms_pool *,const ms_stream *,unsigned slot,uint32_t frames,unsigned pcm8,ms_space_info *);
 /* Transaction backend owns durable invalidate/erase/write/verify/commit.
  * Publication only after successful verification; mapping must describe
  * the exact committed extent. Never calls flash hardware itself. */
@@ -48,6 +49,7 @@ typedef struct {
     ms_catalog_io io;
     unsigned destination;
     int (*save_recipe)(void *,unsigned,const ms_recipe *,const ms_live *,const ms_render_spec *);
+    uint8_t pcm8;
 } ms_catalog_freezer;
 int ms_catalog_connect_freezer(ms_catalog_freezer *,ms_catalog *,ms_pool *,ms_stream *,const ms_catalog_io *,
     int (*save_recipe)(void *,unsigned,const ms_recipe *,const ms_live *,const ms_render_spec *));

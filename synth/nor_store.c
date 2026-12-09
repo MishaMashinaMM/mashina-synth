@@ -123,7 +123,7 @@ static const void *ns_map(void *x,unsigned k,ms_extent e)
 static int ns_commit(void *x,unsigned k,ms_extent e,const ms_render_record *r)
 {
     ms_nor_store *s=x;uint32_t off,bytes;
-    if(!r||!ns_pending(s,k,e,&off,&bytes)||!r->frames||r->frames!=s->written||
+    if(!r||!ns_pending(s,k,e,&off,&bytes)||!r->frames||r->frames!=s->written||r->pcm8!=s->pcm8||
        r->frames>bytes/(s->pcm8?1u:2u)||!ms_rate_valid(r->sample_rate))return 0;
     const void *p=s->hal.map(s->hal.ctx,off,r->frames*(s->pcm8?1u:2u));
     ms_pcm_sample a={p,r->frames,r->loop_start,r->loop_end,s->pcm8};

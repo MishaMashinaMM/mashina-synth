@@ -8,10 +8,12 @@ typedef struct {
     uint32_t frames, loop_start, crossfade;
     uint8_t loop;
     uint16_t sample_rate; /* 0 or 44100, 22050, 11025; all lengths in output frames */
+    uint8_t pcm8;
 } ms_render_spec;
 typedef struct {
     uint32_t frames, loop_start, loop_end, crc;
     uint16_t sample_rate;
+    uint8_t pcm8;
 } ms_render_record;
 
 /* All storage callbacks return 1 on success, 0 on failure.

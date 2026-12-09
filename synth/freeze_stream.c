@@ -11,7 +11,7 @@ unsigned ms_render_rate(const ms_render_spec *r)
 { return r?ms_rate_hz(r->sample_rate):0; }
 int ms_render_spec_valid(const ms_render_spec *r)
 {
-    if(!r||!r->frames||r->frames>UINT32_MAX/2u||r->loop>1) return 0;
+    if(!r||!r->frames||r->frames>UINT32_MAX/2u||r->loop>1||r->pcm8>1) return 0;
     unsigned hz=ms_render_rate(r);
     if(hz!=44100&&hz!=22050&&hz!=11025) return 0;
     return r->loop?r->loop_start<r->frames&&r->crossfade<=65535u&&
@@ -47,11 +47,12 @@ static int32_t stream_decimate(ms_stream *s,ms_pcm_voice *const *osc)
     return y>32767?32767:y< -32768?-32768:y;
 }
 
-static uint32_t stream_crc(uint32_t c,const int16_t *p,unsigned n)
+static uint32_t stream_crc(uint32_t c,const int16_t *p,unsigned n,unsigned pcm8)
 {
     for(unsigned i=0;i<n;++i) {
         uint32_t x=(uint16_t)p[i];
-        for(unsigned j=0;j<2;++j) {
+        if(pcm8)x>>=8;
+        for(unsigned j=0;j<(pcm8?1u:2u);++j) {
             c^=x&255u; x>>=8;
             for(unsigned k=0;k<8;++k) c=(c>>1)^(0xEDB88320u&(0u-(c&1u)));
         }
@@ -149,12 +150,13 @@ int ms_stream_step(ms_stream *s,ms_pool *p)
                 uint32_t w=(s->written+i-tail+1u)*32768u/r->crossfade;
                 x=(x*(int32_t)(32768u-w)+s->head[i]*(int32_t)w)/32768;
             }
+            if(r->pcm8){int32_t q=x<0?-((-x+128)/256):(x+128)/256;if(q>127)q=127;if(q< -128)q=-128;x=q*256;}
             s->chunk[i]=(int16_t)x;
         }
         if(!s->io.write(s->io.ctx,t,s->written,s->chunk,n)) {
             ms_stream_cancel(s,p); return -1;
         }
-        s->crc=stream_crc(s->crc,s->chunk,n); s->written+=n;
+        s->crc=stream_crc(s->crc,s->chunk,n,r->pcm8); s->written+=n;
         return 0;
     }
     if(s->verified<r->frames) {
@@ -163,14 +165,14 @@ int ms_stream_step(ms_stream *s,ms_pool *p)
         if(!s->io.read(s->io.ctx,t,s->verified,s->chunk,n)) {
             ms_stream_cancel(s,p); return -1;
         }
-        s->verify_crc=stream_crc(s->verify_crc,s->chunk,n); s->verified+=n;
+        s->verify_crc=stream_crc(s->verify_crc,s->chunk,n,r->pcm8); s->verified+=n;
         return 0;
     }
     if(s->crc!=s->verify_crc) { ms_stream_cancel(s,p); return -1; }
     const void *data=s->io.map(s->io.ctx,t);
-    ms_render_record record={r->frames,r->loop_start+r->crossfade,r->loop?r->frames:0,~s->crc,(uint16_t)ms_render_rate(r)};
+    ms_render_record record={r->frames,r->loop_start+r->crossfade,r->loop?r->frames:0,~s->crc,(uint16_t)ms_render_rate(r),r->pcm8};
     if(s->export_only) {
-        const ms_pcm_sample a={data,record.frames,record.loop_start,record.loop_end};
+        const ms_pcm_sample a={data,record.frames,record.loop_start,record.loop_end,record.pcm8};
         if(!ms_pcm_valid(&a)||!s->io.commit(s->io.ctx,t,&s->plan.recipe,s->plan.generation,&record)) {
             ms_stream_cancel(s,p);return -1;
         }
@@ -179,7 +181,7 @@ int ms_stream_step(ms_stream *s,ms_pool *p)
     ms_cache *c=&s->cache[t];
     *c=(ms_cache){0}; c->bank=s->plan.bank; c->generation=s->plan.generation;
     c->recipe=s->plan.recipe;c->sample_rate=record.sample_rate;
-    c->sample=(ms_pcm_sample){data,record.frames,record.loop_start,record.loop_end};
+    c->sample=(ms_pcm_sample){data,record.frames,record.loop_start,record.loop_end,record.pcm8};
     if(!ms_pcm_valid(&c->sample)||
        !s->io.commit(s->io.ctx,t,&s->plan.recipe,s->plan.generation,&record)) {
         ms_stream_cancel(s,p); return -1;

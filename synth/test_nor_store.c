@@ -70,7 +70,11 @@ int main(void)
     assert(ms_pool_patch(&p,0,&r,0));
     ms_render_spec spec={128,32,8,1,11025};
     assert(ms_catalog_freeze_begin(&f,0,62,&spec,1)&&finish(&s,&p)==1);
+    ms_render_spec spec8={3000,32,8,1,22050,1};
+    assert(ms_catalog_render_begin(&f,0,61,&spec8,1)&&finish(&s,&p)==1);
+    assert(c.bank.slot[61].pcm8&&c.space.track[61].count==1&&c.bank.slot[61].frames==3000);
     assert(ms_nor_init(&store,&hal)&&ms_nor_mount(&store,&c,6,1)&&c.bank.sample_rate[62]==11025&&c.bank.slot[62].loop_start==40);
+    assert(c.bank.slot[61].pcm8&&c.bank.slot[61].frames==3000&&c.bank.slot[61].loop_start==40);
     uint32_t off=(uint32_t)((const uint8_t *)c.bank.slot[62].data-m.flash);
     m.flash[off]^=1;
     assert(!ms_nor_mount(&store,&c,7,1)&&!c.bank.slot[0].data&&!store.writable);
