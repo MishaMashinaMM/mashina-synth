@@ -12,7 +12,7 @@ static void seal(uint8_t *p,size_t n) { u32(p+8,ms_bank_crc32(p+16,n-16)); }
 int main(int argc,char **argv)
 {
     uint8_t blob[152]={0};
-    assert(argc==2);
+    assert(argc==3);
     FILE *f=fopen(argv[1],"rb"); assert(f);
     assert(fread(blob,1,sizeof blob,f)==sizeof blob && fgetc(f)==EOF); fclose(f);
     assert(ms_bank_crc32((const uint8_t *)"123456789",9)==0xcbf43926u);
@@ -73,6 +73,10 @@ int main(int argc,char **argv)
     assert(ms_plan_compile(&plan,&mapped,&r));
     assert(ms_freeze_root(&cache,&plan,frozen,2));
     assert(frozen[0]==1000 && frozen[1]==-1000);
+    uint8_t frozen_blob[84];f=fopen(argv[2],"rb");assert(f);
+    assert(fread(frozen_blob,1,sizeof frozen_blob,f)==sizeof frozen_blob&&fgetc(f)==EOF);fclose(f);
+    assert(ms_frozen_inspect(&info,frozen_blob,sizeof frozen_blob)&&info.slot[3].frames==2&&info.slot[3].offset==80);
+    assert(!ms_bank_inspect(&info,frozen_blob,sizeof frozen_blob));
     puts("MSB1 validation, unaligned zero-copy playback, freeze and bank replacement passed");
     return 0;
 }

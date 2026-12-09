@@ -183,3 +183,84 @@ int ms_catalog_connect_freezer(ms_catalog_freezer *f,ms_catalog *c,ms_pool *p,ms
     ms_stream_bank(s,p,&c->bank);
     return 1;
 }
+
+int ms_catalog_import_bank(ms_catalog *c,ms_pool *p,ms_stream *s,const uint8_t *data,size_t len,unsigned frozen,
+    const ms_catalog_io *io,unsigned confirmed,uint16_t *completed)
+{
+    if(completed) *completed=0;
+    if(!c||!confirmed||frozen>1||!io) return 0;
+    ms_bank_info info;
+    if(!(frozen?ms_frozen_inspect(&info,data,len):ms_bank_inspect(&info,data,len))) return 0;
+    unsigned count=frozen?MS_FROZEN_SLOTS:MS_PCM_SLOTS,base=frozen?MS_PCM_SLOTS:0;
+    /* Reject a transport blob backed by a slot that could be erased. */
+    for(unsigned k=0;k<MS_SAMPLE_SLOTS;++k) {
+        const ms_pcm_sample *a=&c->bank.slot[k];
+        if(catalog_overlap(data,len,a->data,(size_t)a->frames*2u)) return 0;
+    }
+    ms_space simulated=c->space;
+    for(unsigned i=0;i<count;++i) {
+        const ms_bank_entry *e=&info.slot[i];unsigned k=base+i;
+        if(!e->frames) continue;
+        if(catalog_locked(c,p,s,k)||!ms_space_release(&simulated,k)||
+           !ms_space_reserve(&simulated,k,e->frames*2u,0)) return 0;
+    }
+    for(unsigned i=0;i<count;++i) {
+        const ms_bank_entry *e=&info.slot[i];unsigned k=base+i;
+        if(!e->frames) continue;
+        ms_pcm_sample a={data+e->offset,e->frames,e->loop_start,e->loop_end};
+        if(!ms_catalog_import(c,p,s,k,&a,io,1)) return 0;
+        if(completed) *completed|=(uint16_t)(1u<<k);
+    }
+    return 1;
+}
+static void catalog_put32(uint8_t *p,uint32_t x)
+{
+    for(unsigned i=0;i<4;++i)p[i]=(uint8_t)(x>>(8u*i));
+}
+static uint32_t catalog_crc_update(uint32_t crc,const uint8_t *p,size_t n)
+{
+    for(size_t i=0;i<n;++i) {
+        crc^=p[i];
+        for(unsigned j=0;j<8;++j)crc=(crc>>1)^(0xEDB88320u&(0u-(crc&1u)));
+    }
+    return crc;
+}
+int ms_catalog_export(const ms_catalog *c,unsigned frozen,unsigned mask,ms_catalog_sink sink,void *ctx)
+{
+    if(!c||frozen>1||!sink||!ms_space_valid(&c->space)) return 0;
+    unsigned count=frozen?MS_FROZEN_SLOTS:MS_PCM_SLOTS,base=frozen?MS_PCM_SLOTS:0;
+    unsigned allowed=(1u<<count)-1u;
+    if(mask&~allowed) return 0;
+    if(!mask) mask=allowed;
+    uint8_t header[MS_BANK_HEADER]={0};
+    uint32_t header_size=16+16*count,total=header_size;
+    unsigned present=0;
+    for(unsigned i=0;i<count;++i) {
+        const ms_pcm_sample *a=&c->bank.slot[base+i];
+        if(!(mask&(1u<<i))||!a->data) continue;
+        if(!ms_pcm_valid(a)||a->frames>(UINT32_MAX-total)/2u) return 0;
+        uint8_t *e=header+16+16*i;
+        catalog_put32(e,total);catalog_put32(e+4,a->frames);
+        catalog_put32(e+8,a->loop_start);catalog_put32(e+12,a->loop_end);
+        total+=a->frames*2u;present|=1u<<i;
+    }
+    if(!present) return 0;
+    uint32_t crc=catalog_crc_update(UINT32_MAX,header+16,header_size-16);
+    for(unsigned i=0;i<count;++i) if(present&(1u<<i)) {
+        const ms_pcm_sample *a=&c->bank.slot[base+i];
+        crc=catalog_crc_update(crc,a->data,(size_t)a->frames*2u);
+    }
+    header[0]='M';header[1]=frozen?'F':'S';header[2]='B';header[3]='1';
+    catalog_put32(header+4,total);catalog_put32(header+8,~crc);
+    if(!sink(ctx,header,header_size)) return 0;
+    for(unsigned i=0;i<count;++i) if(present&(1u<<i)) {
+        const ms_pcm_sample *a=&c->bank.slot[base+i];const uint8_t *data=a->data;
+        size_t left=(size_t)a->frames*2u;
+        while(left) {
+            size_t n=left>MS_STREAM_FRAMES*2u?MS_STREAM_FRAMES*2u:left;
+            if(!sink(ctx,data,n)) return 0;
+            data+=n;left-=n;
+        }
+    }
+    return 1;
+}

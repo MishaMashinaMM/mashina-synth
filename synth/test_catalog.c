@@ -14,6 +14,9 @@ static int commit(void *x,unsigned k,ms_extent e,const ms_render_record *r){mock
 static int save(void *x,unsigned t,const ms_recipe *r,const ms_live *l,const ms_render_spec *spec)
 { (void)x;(void)t;(void)r;(void)l;(void)spec;return 1; }
 static int finish(ms_stream *s,ms_pool *p){int rc;do{rc=ms_stream_step(s,p);}while(!rc);return rc;}
+typedef struct {uint8_t data[2048];size_t len;} blob_sink;
+static int collect(void *x,const uint8_t *p,size_t n)
+{blob_sink *b=x;if(n>sizeof b->data-b->len)return 0;memcpy(b->data+b->len,p,n);b->len+=n;return 1;}
 int main(void)
 {
     ms_catalog c;ms_pool p;ms_stream s;mock_catalog m={0};
@@ -70,6 +73,22 @@ int main(void)
     assert(ms_pool_patch(&p,2,&(ms_recipe){.osc={{1,10,32768,65536}}},0));
     assert(!ms_stream_begin(&s,&p,2,&spec,1));
     assert(ms_space_valid(&c.space));
+    blob_sink sb={0},fb={0};
+    assert(ms_catalog_export(&c,0,0,collect,&sb)&&ms_catalog_export(&c,1,0,collect,&fb));
+    ms_bank_info index;
+    assert(ms_bank_inspect(&index,sb.data,sb.len)&&index.slot[0].frames==32);
+    assert(ms_frozen_inspect(&index,fb.data,fb.len)&&index.slot[0].frames==64&&index.slot[1].frames==64);
+    assert(!ms_bank_inspect(&index,fb.data,fb.len));
+    static mock_catalog m2;ms_catalog c2;ms_pool p2;ms_stream s2;
+    const ms_catalog_io io2={&m2,invalid,erase,write_chunk,read_chunk,map_chunk,commit};
+    assert(ms_catalog_init(&c2,SECTORS,FRAMES*2,4));ms_pool_init(&p2,24,48);ms_stream_init(&s2,0);ms_stream_bank(&s2,&p2,&c2.bank);
+    uint16_t completed=0;
+    assert(ms_catalog_import_bank(&c2,&p2,&s2,fb.data,fb.len,1,&io2,1,&completed)&&completed==0x300);
+    assert(!memcmp(c2.bank.slot[8].data,c.bank.slot[8].data,128));
+    assert(ms_catalog_import_bank(&c2,&p2,&s2,sb.data,sb.len,0,&io2,1,&completed)&&completed==1);
+    assert(ms_catalog_play_frozen(&c2,&p2,&s2,1));
+    calls=m2.calls;assert(!ms_catalog_import_bank(&c2,&p2,&s2,fb.data,fb.len,1,&io2,1,&completed)&&!completed&&m2.calls==calls);
+    fb.data[fb.len-1]^=1;assert(!ms_catalog_import_bank(&c2,&p2,&s2,fb.data,fb.len,1,&io2,1,&completed)&&m2.calls==calls);
     puts("Unified 12-slot allocator, full capacity for either type, zero-copy frozen source, imported fast playback, dependency locks and readback failure passed");
     return 0;
 }

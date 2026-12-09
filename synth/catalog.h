@@ -50,4 +50,15 @@ typedef struct {
 } ms_catalog_freezer;
 int ms_catalog_connect_freezer(ms_catalog_freezer *,ms_catalog *,ms_pool *,ms_stream *,const ms_catalog_io *,
     int (*save_recipe)(void *,unsigned,const ms_recipe *,const ms_live *,const ms_render_spec *));
+/* Complete portable bank transfer. Sparse import is a merge: unlisted
+ * slots are untouched. All included slots are validated and simulated
+ * before the first erase; individual slots are transactional, not the
+ * entire bank. completed is an absolute slot bitmask on return. */
+int ms_catalog_import_bank(ms_catalog *,ms_pool *,ms_stream *,const uint8_t *,size_t,unsigned frozen,
+    const ms_catalog_io *,unsigned confirmed,uint16_t *completed);
+/* Export a sparse mask within the selected bank (0..7 or 0..3). Mask 0
+ * means all populated entries. Writer consumes bytes synchronously.
+ * Catalog mappings must remain immutable during export. */
+typedef int (*ms_catalog_sink)(void *,const uint8_t *,size_t);
+int ms_catalog_export(const ms_catalog *,unsigned frozen,unsigned mask,ms_catalog_sink,void *);
 #endif
