@@ -18,3 +18,42 @@ Portable PATCH and PROJECT headers are 20 bytes: four-byte magic, little-endian 
 4. Verify each sample's name, format, rate, frames, loop and bytes, exact canonical project roundtrip, and clean boot/recall in emulator and physical device. Leave all resources user-editable. Warn that updates may erase content; require separate exports before upgrades.
 
 The present adapter is WASM/browser-only. Actual FM1 USB/MIDI resource transfer, flash authorization and installation are not yet implemented or approved by this change. No hardware installer produced. Future physical transfer should reuse the same codec, stream through bounded buffers and preserve validation/PANIC/write gates; do not copy the large WASM transfer buffer into device RAM.
+
+## Complete collection: .SYNTH (MSA1)
+
+EXPORT ALL captures the complete sparse MSU4 bank (zero-length if empty),
+every saved A-D project, and the current working project, including unsaved
+changes, as independent MSJ1 records. IMPORT ALL is replacement, not merge:
+unlisted samples and saved slots are empty afterward. Import preserves missing
+logical references, and reports them before confirmation. Device preferences
+can be omitted from export or ignored on import. Active and last-saved/loaded
+slot are musical metadata, always restored.
+
+Canonical byte layout (all integers little-endian):
+- 32-byte header: MSA1, total size u32, CRC32 u32 (all bytes except CRC field),
+  bank length u32, saved-slot mask u8, active slot u8, last slot u8 (255=none),
+  preferences-present u8, 12 reserved zero bytes.
+- 64-byte sample restore order: populated logical slot IDs, then 255 padding.
+  Export orders existing allocations by physical segment size (4, 32, 268 KiB),
+  so best-fit allocation in an empty pool can rebuild even a full valid pool.
+  No raw flash offsets are exposed or required.
+- 10 bytes optional logical preferences (zero if absent): load, mono output,
+  acceleration, speaker EQ, hold time, sleep, USB audio, USB level, core
+  count and clock setting. No Bluetooth bonding secrets, calibration or
+  physical MASTER position.
+- MSU4 bank bytes, then a canonical MSJ1 per populated saved slot in A-D order,
+  then mandatory working MSJ1. Max file size 330 KiB (actual worst-case upper
+  bound 323086 bytes, including headers and all four saved projects).
+
+Browser restoration stages into a separate WASM FM1, verifies every sample
+bank byte and project record, active/last selection and effective preferences,
+then swaps the running instance and publishes completed NOR. Errors discard
+the candidate. This does not authorize physical flash writes or imply
+whole-collection atomicity on hardware. Imported unsaved working edits are
+live RAM, not an autosave: SAVE them into a project to retain across restart.
+Normal device startup restores the last saved/recalled project.
+
+For factory preparation the .SYNTH file can replace separate .SMP and
+.PROJECT exports. The build must explicitly select saved A as startup,
+leave B-D empty if agreed, and exclude device-specific preferences. The
+factory build pipeline still requires implementation and hardware validation.
