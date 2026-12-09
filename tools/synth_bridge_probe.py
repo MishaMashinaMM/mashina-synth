@@ -131,20 +131,22 @@ replace(SRC/"ui_input.c","if (!lay && (s = panel_enc(EN_PRESET)) != 0) {\n      
         unsigned sec=ms_ui_section();
         if(sec==MS_UI_LFO&&ms_pages.page[sec]==2) {
             ms_pages.route[song.sel]=(uint8_t)clamp((int32_t)ms_pages.route[song.sel]+s,0,15);ui.force=1;
+        } else if(sec==MS_UI_EDIT) {
+            ms_pages.edit_target[song.sel]=(uint8_t)clamp((int32_t)ms_pages.edit_target[song.sel]+s,0,MS_EDIT_PATCH);ui.force=1;
         } else if(sec) { /* no legacy preset loading on SYNTH pages */ }
         else if (gen_on())""")
 replace(SRC/"ui_input.c","        else\n            nav_select(s);",
         """        else {
             unsigned sec=ms_ui_section();
             if(sec&&sec!=MS_UI_HOME) {
-                ms_pages.page[sec]=(uint8_t)clamp((int32_t)ms_pages.page[sec]+s,0,(int32_t)ms_control_count(sec)-1);ui.force=1;
+                ms_ui_select(sec,song.sel,s);ui.force=1;
             } else nav_select(s);
         }""")
 replace(SRC/"ui_input.c","        if (home_macros()) {                            /* (0.8.5) HOME's MACROS / ROUTES:",
         """        {unsigned sec=ms_ui_section();
         if(sec) {
             uint32_t irq=irq_save();
-            int changed=ms_control_turn(&ms_fm1_pool,song.sel,sec,ms_pages.page[sec],ms_pages.route[song.sel],k,s);
+            int changed=ms_control_turn(&ms_fm1_pool,song.sel,sec,ms_ui_page(sec,song.sel),ms_ui_target(sec,song.sel),k,s);
             irq_restore(irq);
             if(changed){ui.hot_col=(uint8_t)k;ui.hot_t=40;ui.force=1;}
             continue;

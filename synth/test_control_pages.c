@@ -66,6 +66,34 @@ int main(void)
     assert(ms_control_ratio(&q,0,MS_UI_LFO,0,0,0)==500);
     assert(ms_control_turn(&q,0,MS_UI_LFO,0,0,0,1));
     assert(ms_control_ratio(&q,0,MS_UI_LFO,0,0,0)==1000);
-    puts("SEL sparse sources, retained DIRECT/PATCH, 16 route positions, ENV/LFO control model, live ADSR and full-span dynamic selector ranks passed");
+    /* Exercise every edit mode on a fresh, valid source with 8 cycles. */
+    static int16_t table[1024];for(unsigned i=0;i<1024;++i)table[i]=(i&64)?12000:-12000;
+    ms_bank eb={0};eb.generation=1;eb.slot[0]=(ms_pcm_sample){table,1024,0,1024};eb.slot[1]=(ms_pcm_sample){wave,4,0,4};
+    ms_pool e;ms_pool_init(&e,24,48);ms_pool_bank(&e,&eb);
+    assert(ms_control_turn(&e,0,MS_UI_SEL,0,0,0,1));
+    assert(ms_edit_count(&e,0,0)==2&&ms_edit_count(&e,0,1)==1&&ms_edit_count(&e,0,MS_EDIT_PATCH)==3);
+    assert(ms_control_turn(&e,0,MS_UI_EDIT,0,0,2,12)&&e.part[0].recipe.osc[0].rate_q16==131072);
+    assert(ms_control_turn(&e,0,MS_UI_EDIT,0,0,3,10));
+    ms_control_cell cell;assert(ms_control_get(&e,0,MS_UI_EDIT,0,0,3,&cell)&&cell.value==10);
+    assert(ms_control_turn(&e,0,MS_UI_EDIT,1,0,2,2)&&e.part[0].recipe.pcm[0].loop==MS_PCM_REGION_LOOP);
+    assert(ms_control_turn(&e,0,MS_UI_EDIT,1,0,3,1)&&e.part[0].recipe.pcm[0].reverse);
+    assert(ms_control_turn(&e,0,MS_UI_EDIT,0,0,0,1)&&e.part[0].plan.wave_mask==1);
+    assert(e.part[0].recipe.wave[0].log2_size==7&&e.part[0].recipe.wave[0].cycles==8);
+    assert(ms_control_turn(&e,0,MS_UI_EDIT,1,0,1,1)&&e.part[0].recipe.wave[0].cycles==4);
+    assert(ms_control_turn(&e,0,MS_UI_EDIT,1,0,3,32)&&e.part[0].recipe.wave[0].scan>0);
+    assert(ms_control_turn(&e,0,MS_UI_EDIT,0,0,0,1)&&e.part[0].plan.grain_mask==1&&ms_edit_count(&e,0,0)==3);
+    assert(ms_control_turn(&e,0,MS_UI_EDIT,1,0,0,-1)&&e.part[0].recipe.grain[0].log2_size==9);
+    assert(ms_control_turn(&e,0,MS_UI_EDIT,2,0,3,1)&&e.part[0].recipe.grain[0].window==MS_GRAIN_SOFT);
+    assert(ms_control_turn(&e,0,MS_UI_EDIT,0,MS_EDIT_PATCH,0,1)&&e.part[0].recipe.filter.mode==MS_FILTER_LP);
+    assert(ms_control_turn(&e,0,MS_UI_EDIT,1,MS_EDIT_PATCH,0,1)&&e.part[0].recipe.interaction==MS_PAIRS&&e.part[0].recipe.pair[0].mode==MS_PAIR_RING);
+    assert(ms_control_turn(&e,0,MS_UI_EDIT,2,MS_EDIT_PATCH,2,20)&&e.part[0].recipe.fold>0);
+    /* Source changes cannot strand an oscillator with invalid table dimensions. */
+    assert(ms_control_turn(&e,0,MS_UI_EDIT,0,0,0,-1));
+    assert(ms_control_turn(&e,0,MS_UI_SEL,0,0,0,1)&&e.part[0].recipe.wave[0].mode==MS_MODE_PCM);
+    assert(ms_control_turn(&e,0,MS_UI_EDIT,0,0,0,1)&&e.part[0].recipe.wave[0].mode==MS_MODE_GRAIN);
+    assert(ms_control_ratio(&e,0,MS_UI_EDIT,0,0,0)==1000);
+    assert(ms_control_turn(&e,0,MS_UI_SEL,1,0,0,1));
+    assert(ms_control_turn(&e,0,MS_UI_EDIT,0,0,1,1)&&e.part[0].direct_slot==0);
+    puts("SEL/ENV/LFO and EDIT: PCM, TABLE, GRAIN, pitch, filter, pairs, fold, source bounds and DIRECT preservation passed");
     return 0;
 }

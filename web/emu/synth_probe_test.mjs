@@ -41,6 +41,23 @@ for(let i=0;i<15;i++)turn(2,1);
 const matrix16=screen();assert.notDeepEqual(indicator(matrix16),indicator(matrix1),"two-digit MOD number is visible");
 turn(2,1);assert.deepEqual(indicator(screen()),indicator(matrix16),"route clamps at MOD 16");
 console.log("MOD MATRIX footer tracks PRESET selection without changing title/page");
+tap(4); // EDIT
+const osc1=screen();assert.notDeepEqual(osc1,matrix16);
+turn(0,1);const pcm=screen();assert.notDeepEqual(sectionLabel(pcm),sectionLabel(osc1));
+turn(0,-1);turn(3,1); // TABLE
+const table1=screen();assert.notDeepEqual(table1,osc1);
+turn(0,1);const table2=screen();assert.notDeepEqual(sectionLabel(table2),sectionLabel(pcm));
+turn(0,-1);turn(3,1); // GRAIN
+const grain1=screen();assert.notDeepEqual(pageNumber(grain1),pageNumber(table1));
+turn(0,1);turn(0,1);const grain3=screen();assert.notDeepEqual(sectionLabel(grain3),sectionLabel(table2));
+turn(2,1);const osc2=screen();assert.notDeepEqual(indicator(osc2),indicator(grain3));
+turn(2,3);const patch1=screen();assert.notDeepEqual(indicator(patch1),indicator(osc2));
+turn(0,1);const patch2=screen();assert.notDeepEqual(sectionLabel(patch2),sectionLabel(patch1));
+turn(0,1);const patch3=screen();assert.notDeepEqual(sectionLabel(patch3),sectionLabel(patch2));
+turn(2,-4);assert.deepEqual(pageNumber(screen()),pageNumber(grain3),"remember oscillator's own page");
+// Return to initial PCM patch for the sample pool smoke test.
+turn(0,-2);turn(3,-1);turn(3,-1);
+console.log("EDIT navigation: PCM, TABLE, GRAIN, PATCH, per-target page memory passed");
 
 assert.equal(ex.web_synth_ready(),1);
 assert.equal(Array.from({length:64},(_,k)=>ex.web_synth_slot(k,0)).filter(Boolean).length,16);

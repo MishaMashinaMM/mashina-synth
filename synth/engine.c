@@ -22,11 +22,15 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
            ((m->target==MS_MOD_GAIN||m->target==MS_MOD_RATE||m->target==MS_MOD_SCAN||m->target==MS_MOD_PHASE) &&
             m->osc>=MS_PCM_OSCS)) return 0;
         if((m->target==MS_MOD_GAIN||m->target==MS_MOD_RATE||m->target==MS_MOD_SCAN||m->target==MS_MOD_PHASE)&&!r->osc[m->osc].enabled)continue;
-        if(m->target>=MS_MOD_CUTOFF && m->target<=MS_MOD_DRIVE && r->filter.mode==MS_FILTER_OFF) return 0;
-        if(m->target>=MS_MOD_PAIR_AMOUNT &&
-           (r->interaction!=MS_PAIRS||m->osc>=MS_PAIRS_COUNT)) return 0;
-        if(m->target==MS_MOD_PHASE && r->wave[m->osc].mode!=MS_MODE_TABLE) return 0;
-        if(m->target==MS_MOD_SCAN && r->wave[m->osc].mode==MS_MODE_PCM) return 0;
+        /* A temporarily unavailable modulation destination is suspended,
+         * not deleted. Still reject malformed pair indices. */
+        if(m->target>=MS_MOD_CUTOFF && m->target<=MS_MOD_DRIVE && r->filter.mode==MS_FILTER_OFF) continue;
+        if(m->target>=MS_MOD_PAIR_AMOUNT) {
+            if(m->osc>=MS_PAIRS_COUNT)return 0;
+            if(r->interaction!=MS_PAIRS)continue;
+        }
+        if(m->target==MS_MOD_PHASE && r->wave[m->osc].mode!=MS_MODE_TABLE) continue;
+        if(m->target==MS_MOD_SCAN && r->wave[m->osc].mode==MS_MODE_PCM) continue;
         if(m->source<MS_LFOS) {
             if(r->lfo[m->source].shape>MS_SQUARE) return 0;
             if(m->amount) p->lfo_mask|=(uint8_t)(1u<<m->source);
