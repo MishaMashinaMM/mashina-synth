@@ -128,6 +128,21 @@ static void ms_web_init(void)
     for(unsigned k=0;k<MS_PROJECT_SLOTS;++k)if(ms_hw_recall(k)==0){ms_save_slot=(uint8_t)k;break;}
 }
 MS_WEB_EXPORT unsigned web_synth_ready(void){return ms_fm1_ready;}
+MS_WEB_EXPORT unsigned web_synth_foreground_page(void)
+{
+    if(ms_render_open)return ms_render_page;
+    if(ms_samples_open)return ms_samples_page;
+    if(ui.menu)return menu_page();
+    if(cm_ui_open)return cm_pick/6u;
+    if(ui.home)return home_set();
+    unsigned sec=ms_ui_section();
+    if(sec==MS_UI_SAVE)return ms_save_tools();
+    if(sec==MS_UI_GLO||PAGES[ui.page].fam==FAM_GLO)return ms_glo_page();
+    if(sec)return ms_ui_page(sec,song.sel);
+    uint8_t v[16];unsigned n=nav_list(nav_sec(),v),e=nav_cur();
+    for(unsigned i=0;i<n;++i)if(v[i]==e)return i;
+    return 255;
+}
 MS_WEB_EXPORT unsigned web_synth_browser_open(void){return ms_samples_open;}
 MS_WEB_EXPORT unsigned web_synth_browser_page(void){return ms_samples_page;}
 MS_WEB_EXPORT unsigned web_synth_browser_selected(void){return ms_samples_selected;}
