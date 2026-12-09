@@ -66,6 +66,18 @@ export async function prepareWav(file,rateChoice,depth=16) {
   if(loopStart>=loopEnd)loopStart=loopEnd=0;
   return encodeDepth({bytes,rate:target,loopStart,loopEnd},depth);
 }
+// Portable headers advertise logical slot dependencies, not waveform identity.
+export function inspectResource(bytes,kind){
+  const d=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const expected=kind===1?"MSK1":kind===2?"MSJ1":"";
+  if(!expected||bytes.length<20||String.fromCharCode(...bytes.subarray(0,4))!==expected||
+     d.getUint32(4,true)!==bytes.length-20)throw Error("Wrong resource format or version");
+  let crc=0xffffffff;
+  for(let i=0;i<bytes.length;i++){if(i>=16&&i<20)continue;crc^=bytes[i];for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+  if((~crc>>>0)!==d.getUint32(16,true))throw Error("Resource CRC mismatch");
+  const slots=[];for(let k=0;k<64;k++)if(bytes[8+(k>>3)]&(1<<(k&7)))slots.push(k);
+  return slots;
+}
 export function createSynthPool(root){
   root.innerHTML=`<style>#synth-pool{background:#1d1d1f;color:#eee;border-color:#555}#synth-pool h2{color:#FFD430;margin:0}#synth-pool p{color:#ddd}#synth-pool .sp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;margin:12px 0}#synth-pool button{color:inherit;background:#2f2f32;border:1px solid #777;border-radius:4px}#synth-pool .sp-grid button{text-align:left;min-height:48px}#synth-pool button.selected{border-color:#FFD430;outline:1px solid #FFD430}#synth-pool button:disabled{opacity:.45}#synth-pool .sp-actions{display:flex;flex-wrap:wrap;gap:8px}#synth-pool progress{width:100%;accent-color:#FFD430}</style>
     <h2>SAMPLE POOL</h2><p>64 slots · PCM8 / PCM16 mono · 304 KiB · 16-byte allocation</p>
@@ -73,9 +85,16 @@ export function createSynthPool(root){
     <div class="sp-grid"></div><p class="sp-detail">Select a slot.</p>
     <div class="sp-actions"><label>Import rate <select class="sp-rate"><option value="0">Original</option><option value="44100">44.1 kHz</option><option value="32000">32 kHz</option><option value="22050">22.05 kHz</option><option value="16000">16 kHz</option><option value="11025">11.025 kHz</option><option value="8000">8 kHz</option></select></label><label>Format <select class="sp-depth"><option value="16">PCM16 (default)</option><option value="8">PCM8 (half size)</option></select></label><button data-a="wav">Import WAV</button><button data-a="audition">Audition</button><button data-a="delete">Delete</button><button data-a="bank">Import .SMP</button><button data-a="export">Export .SMP</button><button data-a="refresh">Refresh</button></div>
     <input hidden type="file" class="sp-wav" accept=".wav,audio/wav"><input hidden type="file" class="sp-bank" accept=".smp">
+    <hr><h2>PATCHES</h2>
+    <p>Export an editable synthesis patch from a working track. Import replaces only that track's synthesis settings and selects SYNTH; routing, FX and arpeggiator settings stay.</p>
+    <div class="sp-actions"><label>Track <select class="sp-track"><option value="0">T1</option><option value="1">T2</option><option value="2">T3</option><option value="3">T4</option></select></label><button data-a="patch-export">Export .PATCH</button><button data-a="patch-import">Import .PATCH</button></div>
+    <hr><h2>PROJECTS</h2><p class="sp-projects">Saved slots A–D.</p>
+    <div class="sp-actions"><label>Export source <select class="sp-project-source"><option value="4">Working project</option><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option></select></label><button data-a="project-export">Export .PROJECT</button></div>
+    <div class="sp-actions"><label>Destination <select class="sp-project-dest"><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option></select></label><button data-a="project-import">Import .PROJECT</button><button data-a="project-load">Recall slot</button></div>
+    <input hidden type="file" class="sp-resource" accept=".patch,.project"><p class="sp-deps">Patch and project files reference sample slots. Export the .SMP bank separately for a complete backup.</p>
     <p role="status" class="sp-status">Switch on the emulator first.</p><p class="sp-persist">Samples are saved in this browser. Export a bank for backup. Sample changes stop all notes. Referenced slots may be replaced; incompatible oscillators stay suspended until a suitable sample is available. Bank import merges the listed slots.</p>`;
   const q=s=>root.querySelector(s), grid=q(".sp-grid"), status=q(".sp-status"), cap=q(".sp-cap"),detail=q(".sp-detail");
-  let port=null,ac=null,selected=0,slots=Array.from({length:64},()=>[0,0,0,0,0,0]),busy=false,id=0,pending=null,source=null,selectionAtPicker=0,capacity=304*1024;
+  let port=null,ac=null,selected=0,slots=Array.from({length:64},()=>[0,0,0,0,0,0]),busy=false,id=0,pending=null,source=null,selectionAtPicker=0,capacity=304*1024,projects=0,active=255,resourcePicker=null,downloadName="";
   const buttons=Array.from({length:64},(_,k)=>{const b=document.createElement("button");b.type="button";b.addEventListener("click",()=>{selected=k;render();request("list");});grid.append(b);return b;});
   const label=k=>"S"+String(k+1).padStart(2,"0");
   function render(){
@@ -83,6 +102,7 @@ export function createSynthPool(root){
     cap.textContent=port?`${(used/1024).toFixed(2)} / ${capacity/1024} KiB allocated · ${((capacity-used)/1024).toFixed(2)} KiB free · ${slots.filter(s=>s[0]).length}/64 populated`:"Switch on to inspect the pool.";
     slots.forEach((s,k)=>{buttons[k].textContent=label(k)+(s[0]?` · ${s[6]||"SAMPLE"} · ${Math.round(s[0]/s[1]*1000)} ms · ${s[1]} Hz · PCM${s[7]||16}`:" · EMPTY");buttons[k].classList.toggle("selected",k===selected);buttons[k].disabled=!port||busy;});
     const s=slots[selected];detail.textContent=s[0]?`${label(selected)} · ${s[6]||"SAMPLE"} · ${s[0]} frames · ${s[1]} Hz · PCM${s[7]||16} · ${s[0]*(s[7]||16)/8} bytes · ${s[4]} bytes allocated · ${s[3]?("loop "+s[2]+"–"+s[3]+" (end exclusive)"):"one-shot"}${s[5]?" · IN USE":""}`:`${label(selected)} · EMPTY`;
+    q(".sp-projects").textContent=Array.from({length:4},(_,i)=>String.fromCharCode(65+i)+": "+(projects&(1<<i)?"SAVED":"EMPTY")+(active===i?" (active)":"")).join(" · ");
     root.querySelectorAll("[data-a]").forEach(b=>{let a=b.dataset.a;b.disabled=!port||busy||((a==="audition"||a==="delete")&&!s[0])||(a==="export"&&!used);});
   }
   function request(action,extra={}){
@@ -93,7 +113,17 @@ export function createSynthPool(root){
     if(a==="wav"){selectionAtPicker=selected;q(".sp-wav").click();}
     else if(a==="bank")q(".sp-bank").click();
     else if(a==="delete"){if(confirm("Delete "+label(selected)+"?"))request("delete");}
-    else request(a==="refresh"?"list":a);
+    else if(a==="patch-export"||a==="project-export"){
+      const kind=a==="patch-export"?1:2,source=Number(q(kind===1?".sp-track":".sp-project-source").value);
+      downloadName=kind===1?"SYNTH-T"+(source+1)+".PATCH":"SYNTH-"+(source===4?"WORKING":String.fromCharCode(65+source))+".PROJECT";
+      request("resource-export",{kind,source});
+    }else if(a==="patch-import"||a==="project-import"){
+      const kind=a==="patch-import"?1:2,dest=Number(q(kind===1?".sp-track":".sp-project-dest").value);
+      resourcePicker={kind,dest};q(".sp-resource").accept=kind===1?".patch":".project";q(".sp-resource").click();
+    }else if(a==="project-load"){
+      const dest=Number(q(".sp-project-dest").value);
+      if(confirm("Recall project "+String.fromCharCode(65+dest)+"? Unsaved working edits will be discarded."))request("resource-load",{dest});
+    }else request(a==="refresh"?"list":a);
   });
   q(".sp-wav").addEventListener("change",async e=>{
     const f=e.target.files[0];e.target.value="";if(!f)return;
@@ -104,17 +134,35 @@ export function createSynthPool(root){
     const f=e.target.files[0];e.target.value="";if(!f||!confirm("Merge this sample bank into the sample pool? Listed slots may be replaced."))return;
     try{const bytes=new Uint8Array(await f.arrayBuffer());if(busy)throw Error("Another operation is active");request("bank",{bytes});}catch(err){status.textContent=err.message;}
   });
+  q(".sp-resource").addEventListener("change",async e=>{
+    const f=e.target.files[0],target=resourcePicker;resourcePicker=null;e.target.value="";if(!f||!target)return;
+    try{
+      if(f.size>4096)throw Error("Resource file too large");
+      const bytes=new Uint8Array(await f.arrayBuffer()),deps=inspectResource(bytes,target.kind);
+      const missing=deps.filter(k=>!slots[k][0]);
+      const info="Required slots: "+(deps.map(label).join(", ")||"none")+(missing.length?"\nMissing: "+missing.map(label).join(", ")+" (affected sources will be silent)":"");
+      q(".sp-deps").textContent=info;
+      const action=target.kind===1?"Replace the working patch on T"+(target.dest+1)+"?":"Replace saved project "+String.fromCharCode(65+target.dest)+"? The working project will not be recalled.";
+      if(busy)throw Error("Another operation is active");
+      if(confirm(action+"\n"+info+"\nSample identities are not verified; restore the matching bank for the original sound."))request("resource-import",{...target,bytes});
+    }catch(err){status.textContent=err.message;}
+  });
   render();
   return {
     connect(p,a){port=p;ac=a;busy=false;request("list");},
     receive(m){
-      if(m.id!==id)return;busy=false;slots=m.slots;capacity=m.capacity||capacity;const a=pending;pending=null;render();
+      if(m.id!==id)return;busy=false;slots=m.slots;capacity=m.capacity||capacity;projects=m.projects||0;active=m.active??255;const a=pending;pending=null;render();
       if(m.error){status.textContent=m.error;return;}
       status.textContent=a==="list"?"Sample pool ready.":a+" complete.";
       if(a==="export"&&m.data){const url=URL.createObjectURL(new Blob([m.data],{type:"application/octet-stream"}));const link=document.createElement("a");link.href=url;link.download="MASHINA-SYNTH.SMP";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+      if(a==="resource-export"&&m.data){
+        const deps=inspectResource(m.data,downloadName.endsWith(".PATCH")?1:2);
+        q(".sp-deps").textContent="Referenced sample slots: "+(deps.map(label).join(", ")||"none")+". Export the matching sample bank separately.";
+        const url=URL.createObjectURL(new Blob([m.data],{type:"application/octet-stream"}));const link=document.createElement("a");link.href=url;link.download=downloadName;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      }
       if(a==="audition"&&m.data){if(source)try{source.stop();}catch{}const d=new DataView(m.data.buffer,m.data.byteOffset,m.data.byteLength);const stride=(m.depth||16)/8,buf=ac.createBuffer(1,m.data.length/stride,m.rate),out=buf.getChannelData(0);for(let i=0;i<out.length;i++)out[i]=stride===1?d.getInt8(i)/128:d.getInt16(i*2,true)/32768;source=ac.createBufferSource();source.buffer=buf;source.connect(ac.destination);source.start();}
     },
     refresh(){request("list");},
-    persistenceWarning(){q(".sp-persist").textContent="Browser storage unavailable. Export your bank before closing this page.";}
+    persistenceWarning(){q(".sp-persist").textContent="Browser storage unavailable. Export your sample bank and projects before closing this page.";}
   };
 }
