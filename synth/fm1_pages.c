@@ -52,14 +52,14 @@ static void ms_ui_select(unsigned section,unsigned t,int32_t delta)
     } else ms_pages.page[section]=(uint8_t)clamp((int32_t)ms_pages.page[section]+delta,0,(int32_t)ms_control_count(section)-1);
 }
 static uint32_t ms_ui_draw_signature=UINT32_MAX;
-static void ms_ui_return_redraw(void){ms_ui_draw_signature=UINT32_MAX;ms_glo_invalidate();ms_save_invalidate();ui.force=1;}
+static void ms_ui_return_redraw(void){ms_ui_draw_signature=UINT32_MAX;ms_arp_sig=UINT32_MAX;ms_save_view=255;ms_glo_invalidate();ms_save_invalidate();ui.force=1;}
 static void ms_ui_draw_pages(unsigned section)
 {
-    if(section==MS_UI_ARP){ms_arp_draw();ms_glo_invalidate();ms_save_invalidate();ms_ui_draw_signature=UINT32_MAX;return;}
+    if(section==MS_UI_ARP){ms_arp_draw();ms_glo_invalidate();ms_save_invalidate();ms_save_view=255;ms_ui_draw_signature=UINT32_MAX;return;}
     ms_arp_sig=UINT32_MAX;
-    if(section==MS_UI_GLO){ms_glo_draw();ms_save_invalidate();ms_ui_draw_signature=UINT32_MAX;return;}
+    if(section==MS_UI_GLO){ms_glo_draw();ms_save_invalidate();ms_save_view=255;ms_ui_draw_signature=UINT32_MAX;return;}
     if(section==MS_UI_SAVE){ms_save_draw();ms_glo_invalidate();ms_ui_draw_signature=UINT32_MAX;return;}
-    ms_save_invalidate();ms_glo_invalidate();
+    ms_save_invalidate();ms_save_view=255;ms_glo_invalidate();
     unsigned t=song.sel<MS_TRACKS?song.sel:0,page=ms_ui_page(section,t),route=ms_ui_target(section,t);
     ms_part *p=&ms_fm1_pool.part[t];
     uint32_t sig=section|(page<<4)|(t<<8)|((uint32_t)ms_active_project<<12)|((uint32_t)(p->direct_slot<64)<<20)|(route<<21);
