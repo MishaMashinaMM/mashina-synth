@@ -45,7 +45,7 @@ jobs:
       - name: Validate preview package and identify build
         run: |
           set -euo pipefail
-          for f in index.html felucca.wasm worklet.js synth-sample-pool.mjs mashina-nav.css emulator-flash-backup.mjs fm1backup.js fonts/DotGothic16-subset.woff; do
+          for f in index.html felucca.wasm worklet.js synth-sample-pool.mjs synth-collection.mjs mashina-nav.css emulator-flash-backup.mjs fm1backup.js fonts/DotGothic16-subset.woff; do
             test -s "build/pages/emu/$f"
           done
           printf '%s\n' '${{ steps.source.outputs.sha }}' > build/pages/emu/SOURCE_COMMIT
@@ -120,6 +120,9 @@ jobs:
             const [download]=await Promise.all([page.waitForEvent('download'),pool.locator('[data-a=export]').click()]);
             const file=await fs.readFile(await download.path());assert.equal(file.subarray(0,4).toString(),'MSU4');
             assert.equal(file.readUInt32LE(12),17);
+            const [all]=await Promise.all([page.waitForEvent('download'),pool.locator('[data-a=collection-export]').click()]);
+            const complete=await fs.readFile(await all.path());
+            assert.equal(complete.subarray(0,4).toString(),'MSA1');
             await page.waitForFunction(()=>!!localStorage.getItem('mashina-synth-emu-compact-msd5-v1'));
             await page.waitForTimeout(500);
             await page.reload();
@@ -131,6 +134,16 @@ jobs:
             await page.waitForFunction(()=>document.querySelector('.sp-status').textContent==='delete complete.');
             assert.match(await cap.textContent(),/46\.63 \/ 304 KiB.*16\/64 populated/);
             console.log('PASS: browser WAV resampling, audition, MSU4 export, reload persistence, delete');
+            const [collectionChooser]=await Promise.all([page.waitForEvent('filechooser'),pool.locator('[data-a=collection-import]').click()]);
+            await collectionChooser.setFiles({name:'MASHINA.SYNTH',mimeType:'application/octet-stream',buffer:complete});
+            await page.waitForFunction(()=>document.querySelector('.sp-cap').textContent.includes('17/64 populated')&&!document.querySelector('[data-a=refresh]').disabled,{},{timeout:30000});
+            assert.match(await cap.textContent(),/48\.78 \/ 304 KiB.*17\/64 populated/);
+            await selectSlot(17);
+            assert.match(await pool.locator('.sp-detail').textContent(),/1103 frames.*11025 Hz/);
+            await page.waitForTimeout(500);
+            await page.reload();await boot();
+            assert.match(await cap.textContent(),/48\.78 \/ 304 KiB.*17\/64 populated/);
+            console.log('PASS: browser MSA1 download, staged replacement and reload persistence');
             await page.setViewportSize({width:390,height:844});
             await pool.scrollIntoViewIfNeeded();
             const fits=await pool.evaluate(e=>e.scrollWidth<=e.clientWidth+1);
