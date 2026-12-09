@@ -19,6 +19,7 @@
 #include "../../synth/filter_page.c"
 #include "../../synth/pair_page.c"
 #include "../../synth/pcm_page.c"
+#include "../../synth/render_page.c"
 #include "../../synth/local_keys.h"
 
 /* Original generated test waves, no proprietary samples. Approx. C4 at FS. */
@@ -156,7 +157,7 @@ static void ms_fm1_init(void)
     /* Boot-time smoke harness: the device generates a new separate sample
      * from the same recipe, before audio starts. No external render required. */
     for(unsigned i=0;i<MS_TRACKS;++i) {
-        const ms_render_spec spec={384u+i*160u,168,32,1};
+        const ms_render_spec spec={384u+i*160u,168,32,1,(uint16_t)(i==2?22050:i==3?11025:44100)};
         if(!ms_catalog_freeze_begin(&ms_demo_freezer,i,60+i,&spec,1)) return;
         int rc;
         do { rc=ms_stream_step(&ms_fm1_stream,&ms_fm1_pool); } while(!rc);

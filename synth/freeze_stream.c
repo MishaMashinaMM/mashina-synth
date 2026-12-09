@@ -1,5 +1,52 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "freeze_stream.h"
+#include <string.h>
+/* Symmetric 63-tap Blackman-windowed sinc, cutoff 0.42/D of input rate.
+ * Q15 unity DC gain; abs coefficient sum <65536, so int32 accumulates
+ * safely even with full-scale input. Only used while generating samples. */
+static const int16_t stream_fir[2][32]={
+    {0,0,1,-2,-5,3,16,6,-28,-30,32,75,-6,-128,-70,158,206,-115,-378,-58,521,398,-522,-897,227,1489,580,-2058,-2440,2470,10060,13758},
+    {0,0,0,-1,-5,-10,-11,-3,16,41,57,46,-3,-83,-160,-186,-115,59,286,462,464,209,-277,-837,-1204,-1087,-294,1174,3072,4967,6366,6882}
+};
+unsigned ms_render_rate(const ms_render_spec *r)
+{ return r?ms_rate_hz(r->sample_rate):0; }
+int ms_render_spec_valid(const ms_render_spec *r)
+{
+    if(!r||!r->frames||r->frames>UINT32_MAX/2u||r->loop>1) return 0;
+    unsigned hz=ms_render_rate(r);
+    if(hz!=44100&&hz!=22050&&hz!=11025) return 0;
+    return r->loop?r->loop_start<r->frames&&r->crossfade<=65535u&&
+        r->crossfade<=(r->frames-r->loop_start-1u)/2u:!r->loop_start&&!r->crossfade;
+}
+static int32_t stream_dry(ms_stream *s,ms_pcm_voice *const *osc)
+{
+    unsigned sounding;
+    return ms_dry_tick(&s->plan,&s->voice.mod,osc,s->voice.gain,
+                       s->voice.count,s->voice.interaction,&sounding);
+}
+static int32_t stream_decimate(ms_stream *s,ms_pcm_voice *const *osc)
+{
+    if(s->decimation==1) return stream_dry(s,osc);
+    /* Centered output: prime 32 source frames at the first output, then
+     * advance D frames per output. Initial negative time is zero-padded;
+     * lookahead compensates the 31-frame FIR group delay. */
+    unsigned n=s->fir_primed?s->decimation:32u;
+    s->fir_primed=1;
+    while(n--) {
+        s->fir[s->fir_pos]=(int16_t)stream_dry(s,osc);
+        s->fir_pos=(uint8_t)((s->fir_pos+1u)&63u);
+    }
+    const int16_t *q=stream_fir[s->decimation==4];
+    unsigned newest=(s->fir_pos+63u)&63u;
+    int32_t acc=0;
+    for(unsigned i=0;i<31;++i) {
+        int32_t pair=(int32_t)s->fir[(newest-i)&63u]+s->fir[(newest-62u+i)&63u];
+        acc+=pair*q[i];
+    }
+    acc+=(int32_t)s->fir[(newest-31u)&63u]*q[31];
+    int32_t y=acc/32768;
+    return y>32767?32767:y< -32768?-32768:y;
+}
 
 static uint32_t stream_crc(uint32_t c,const int16_t *p,unsigned n)
 {
@@ -47,13 +94,9 @@ void ms_stream_bank(ms_stream *s,ms_pool *p,const ms_bank *b)
 }
 int ms_stream_begin(ms_stream *s,ms_pool *p,unsigned t,const ms_render_spec *spec,unsigned confirmed)
 {
-    if(!confirmed||s->busy||t>=MS_TRACKS||!spec||!spec->frames||
-       spec->frames>UINT32_MAX/2u||!s->io.fits||!s->io.reserve||
-       !s->io.save_recipe||!s->io.invalidate||!s->io.erase||!s->io.write||
-       !s->io.read||!s->io.map||!s->io.commit||
-       (spec->loop?(spec->loop_start>=spec->frames||spec->crossfade>65535u||
-        spec->crossfade>(spec->frames-spec->loop_start-1u)/2u):
-        (spec->loop_start||spec->crossfade))) return 0;
+    if(!confirmed||s->busy||t>=MS_TRACKS||!ms_render_spec_valid(spec)||
+       !s->io.fits||!s->io.reserve||!s->io.save_recipe||!s->io.invalidate||
+       !s->io.erase||!s->io.write||!s->io.read||!s->io.map||!s->io.commit) return 0;
     ms_part *part=&p->part[t];
     if(!part->configured||p->bank!=part->plan.bank||p->generation!=part->plan.generation||
        !ms_plan_current(&part->plan)) return 0;
@@ -72,6 +115,8 @@ int ms_stream_begin(ms_stream *s,ms_pool *p,unsigned t,const ms_render_spec *spe
         ms_stream_cancel(s,p); return 0;
     }
     s->written=s->verified=0; s->crc=s->verify_crc=UINT32_MAX;
+    s->decimation=(uint8_t)(MS_AUDIO_RATE/ms_render_rate(spec));
+    memset(s->fir,0,sizeof s->fir);s->fir_pos=s->fir_primed=0;
     return 1;
 }
 int ms_stream_step(ms_stream *s,ms_pool *p)
@@ -94,9 +139,7 @@ int ms_stream_step(ms_stream *s,ms_pool *p)
         ms_pcm_voice *osc[MS_PCM_OSCS];
         for(unsigned i=0;i<s->voice.count;++i) osc[i]=&s->voice.osc[i];
         for(unsigned i=0;i<n;++i) {
-            unsigned sounding;
-            int32_t x=ms_dry_tick(&s->plan,&s->voice.mod,osc,s->voice.gain,
-                                  s->voice.count,s->voice.interaction,&sounding);
+            int32_t x=stream_decimate(s,osc);
             if(s->written>=tail && r->crossfade) {
                 uint32_t w=(s->written+i-tail+1u)*32768u/r->crossfade;
                 x=(x*(int32_t)(32768u-w)+s->head[i]*(int32_t)w)/32768;
@@ -120,10 +163,10 @@ int ms_stream_step(ms_stream *s,ms_pool *p)
     }
     if(s->crc!=s->verify_crc) { ms_stream_cancel(s,p); return -1; }
     const void *data=s->io.map(s->io.ctx,t);
-    ms_render_record record={r->frames,r->loop_start+r->crossfade,r->loop?r->frames:0,~s->crc,0};
+    ms_render_record record={r->frames,r->loop_start+r->crossfade,r->loop?r->frames:0,~s->crc,(uint16_t)ms_render_rate(r)};
     ms_cache *c=&s->cache[t];
     *c=(ms_cache){0}; c->bank=s->plan.bank; c->generation=s->plan.generation;
-    c->recipe=s->plan.recipe;
+    c->recipe=s->plan.recipe;c->sample_rate=record.sample_rate;
     c->sample=(ms_pcm_sample){data,record.frames,record.loop_start,record.loop_end};
     if(!ms_pcm_valid(&c->sample)||
        !s->io.commit(s->io.ctx,t,&s->plan.recipe,s->plan.generation,&record)) {

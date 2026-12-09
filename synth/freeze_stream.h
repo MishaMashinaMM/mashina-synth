@@ -7,6 +7,7 @@ enum { MS_STREAM_FRAMES=128 };
 typedef struct {
     uint32_t frames, loop_start, crossfade;
     uint8_t loop;
+    uint16_t sample_rate; /* 0 or 44100, 22050, 11025; all lengths in output frames */
 } ms_render_spec;
 typedef struct {
     uint32_t frames, loop_start, loop_end, crc;
@@ -45,9 +46,13 @@ typedef struct {
     int16_t chunk[MS_STREAM_FRAMES];
     int16_t head[MS_STREAM_FRAMES];
     uint32_t written, verified, crc, verify_crc;
+    int16_t fir[64]; /* shared offline decimator, no per-voice RAM */
+    uint8_t fir_pos, fir_primed, decimation;
     uint8_t busy, track, was_enabled;
 } ms_stream;
 
+unsigned ms_render_rate(const ms_render_spec *);
+int ms_render_spec_valid(const ms_render_spec *);
 void ms_stream_init(ms_stream *,const ms_stream_io *);
 /* confirmed=0 is a side-effect-free rejection. Must be called on the
  * control path with audio mutation serialized. Save first; mute only target;

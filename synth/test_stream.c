@@ -66,7 +66,7 @@ int main(void)
     ms_stream_bank(&s,&p,&b);
     ms_recipe r={0}; r.osc[0]=(ms_osc_recipe){1,0,32768,98304}; r.fold=12000;
     r.routes=1; r.lfo[0]=(ms_lfo){1u<<25,MS_TRI}; r.route[0]=(ms_route){0,MS_MOD_GAIN,0,8000};
-    ms_render_spec spec={CAP,177,233,1};
+    ms_render_spec spec={CAP,177,233,1,0};
     for(unsigned t=0;t<MS_TRACKS;++t) {
         assert(ms_pool_patch(&p,t,&r,0));
         assert(ms_stream_begin(&s,&p,t,&spec,1) && run(&s,&p)==1);
@@ -82,7 +82,7 @@ int main(void)
     for(unsigned t=0;t<4;++t) assert(ms_pool_note_on(&p,t,60,127,65536));
     unsigned calls=m.calls;
     assert(!ms_stream_begin(&s,&p,0,&spec,0)&&m.calls==calls&&ms_pool_notes(&p)==4);
-    ms_render_spec huge={CAP+1,0,0,0};
+    ms_render_spec huge={CAP+1,0,0,0,0};
     assert(!ms_stream_begin(&s,&p,0,&huge,1)&&m.calls==calls&&m.valid[0]);
     m.fail_save=1;
     assert(!ms_stream_begin(&s,&p,0,&spec,1)&&m.valid[0]&&ms_pool_notes(&p)==4);
@@ -106,6 +106,29 @@ int main(void)
     ms_stream_bank(&s,&p,0); ++b.generation; ms_stream_bank(&s,&p,&b);
     assert(ms_stream_step(&s,&p)==-1&&!s.cache[0].valid&&!p.part[0].cache);
     assert(m.recipe[0].fold==r.fold);
+    static const int16_t dc[]={12000,12000,12000,12000};
+    static const int16_t hi[]={20000,0,-20000,0};
+    static const int16_t ny[]={20000,-20000};
+    ms_pool_bank(&p,0);b.slot[0]=(ms_pcm_sample){dc,4,0,4};++b.generation;ms_stream_bank(&s,&p,&b);
+    r=(ms_recipe){0};r.osc[0]=(ms_osc_recipe){1,0,32768,65536};
+    assert(ms_pool_patch(&p,0,&r,0));
+    spec=(ms_render_spec){256,64,32,1,11025};
+    assert(ms_stream_begin(&s,&p,0,&spec,1)&&run(&s,&p)==1);
+    assert(m.record[0].sample_rate==11025&&m.record[0].frames==256&&m.record[0].loop_start==96);
+    for(unsigned i=40;i<256;++i)assert(m.wave[0][i]==12000);
+    assert(s.cache[0].sample_rate==11025);
+    ms_voice v;assert(ms_voice_start_frozen(&v,&p.part[0].plan,&s.cache[0],65536,32768)&&v.osc[0].step_q16==16384);
+    ms_pool_bank(&p,0);b.slot[0]=(ms_pcm_sample){hi,4,0,4};++b.generation;ms_stream_bank(&s,&p,&b);
+    spec=(ms_render_spec){256,0,0,0,11025};
+    assert(ms_stream_begin(&s,&p,0,&spec,1)&&run(&s,&p)==1);
+    for(unsigned i=16;i<256;++i)assert(m.wave[0][i]>=-40&&m.wave[0][i]<=40);
+    ms_pool_bank(&p,0);b.slot[0]=(ms_pcm_sample){ny,2,0,2};++b.generation;ms_stream_bank(&s,&p,&b);
+    spec=(ms_render_spec){512,0,0,0,22050};
+    assert(ms_stream_begin(&s,&p,0,&spec,1)&&run(&s,&p)==1);
+    for(unsigned i=32;i<512;++i)assert(m.wave[0][i]>=-40&&m.wave[0][i]<=40);
+    spec.sample_rate=16000;calls=m.calls;
+    assert(!ms_stream_begin(&s,&p,0,&spec,1)&&m.calls==calls);
+    puts("Reduced-rate FREEZE: output geometry, sustained DC, anti-alias rejection and playback speed passed");
     puts("Single-slot destructive freeze: save-before-erase, streamed PCM, crossfade equality, CRC verification, failure injection and other-track isolation passed");
     return 0;
 }

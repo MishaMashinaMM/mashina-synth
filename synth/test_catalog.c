@@ -62,11 +62,13 @@ int main(void)
     ms_catalog_freezer freezer;assert(ms_catalog_connect_freezer(&freezer,&c,&p,&s,&io,save));
     assert(ms_catalog_import(&c,&p,&s,0,&b,0,&io,1));
     r.osc[0].slot=0;assert(ms_pool_patch(&p,0,&r,0));
-    ms_render_spec spec={64,0,0,1};
+    ms_render_spec spec={64,0,0,1,0};
     assert(ms_catalog_freeze_begin(&freezer,0,8,&spec,1)&&finish(&s,&p)==1);
     assert(c.bank.slot[8].data==s.cache[0].sample.data&&c.space.track[8].count==4);
     r.osc[0].slot=8;r.fold=12000;assert(ms_pool_patch(&p,1,&r,0));
+    spec.sample_rate=22050;
     assert(ms_catalog_freeze_begin(&freezer,1,63,&spec,1)&&finish(&s,&p)==1);
+    assert(c.bank.sample_rate[63]==22050&&s.cache[1].sample_rate==22050);
     assert(c.bank.slot[63].data==s.cache[1].sample.data&&c.space.track[63].count==4);
     assert(memcmp(c.bank.slot[8].data,c.bank.slot[63].data,128));
     calls=m.calls;assert(!ms_catalog_freeze_begin(&freezer,0,8,&spec,1)&&m.calls==calls);
@@ -83,7 +85,7 @@ int main(void)
     uint64_t completed=0;
     assert(ms_catalog_import_bank(&c2,&p2,&s2,blob.data,blob.len,&io2,1,&completed)&&completed==(UINT64_C(1)|UINT64_C(1)<<8|UINT64_C(1)<<62|UINT64_C(1)<<63));
     assert(!memcmp(c2.bank.slot[63].data,c.bank.slot[63].data,128));
-    assert(c2.bank.sample_rate[62]==11025);
+    assert(c2.bank.sample_rate[62]==11025&&c2.bank.sample_rate[63]==22050);
     assert(ms_catalog_play_direct(&c2,&p2,&s2,1,62));
     assert(ms_pool_note_on(&p2,1,60,127,65536));
     assert(p2.reader[p2.note[0].reader[0]].pcm.step_q16==16384);
