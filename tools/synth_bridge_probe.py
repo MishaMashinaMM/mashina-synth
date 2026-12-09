@@ -41,7 +41,10 @@ if WEB:
             "static void persist_boot(void)\n{\n    flash_ok=0;settings_fresh();return;")
     web=ROOT/"web"/"emu"/"felucca_web.c"
     replace(web, "static void web_power_on(void)\n{",
-            '#include "../../synth/web_sample_pool.c"\nstatic void web_power_on(void)\n{')
+            'static void ms_web_init(void);\nstatic void web_power_on(void)\n{')
+    # hostsim suppresses GCC attributes until the original export boundary.
+    # Keep the sample functions on the same side of that boundary as web_boot.
+    replace(web, "#undef __attribute__\n", '#undef __attribute__\n#include "../../synth/web_sample_pool.c"\n')
     replace(web, "    audio_init();", "    ms_web_init();\n    audio_init();")
     # Legacy flash APIs must not overwrite the new catalog. The SYNTH
     # adapter owns the simulated NOR and implements its own range gate.

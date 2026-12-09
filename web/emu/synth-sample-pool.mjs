@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // WAV import preserves supported source rates; stereo is downmixed.
-export function parseWav(input) {
+export function parseWav(input,allowResample=false) {
   const d=new DataView(input), tag=o=>String.fromCharCode(...new Uint8Array(input,o,4));
   if(d.byteLength<12||tag(0)!=="RIFF"||tag(8)!=="WAVE")throw Error("Expected RIFF/WAVE");
   const limit=d.getUint32(4,true)+8;
@@ -18,10 +18,10 @@ export function parseWav(input) {
   }
   if(!fmt||!data)throw Error("WAV lacks format or data");
   const {format,channels,rate,align,bits}=fmt;
-  if(![1,2].includes(channels)||rate<8000||rate>44100||
+  if(![1,2].includes(channels)||rate<8000||rate>(allowResample?192000:44100)||
       !((format===1&&[8,16,24,32].includes(bits))||(format===3&&[32,64].includes(bits)))||
       align!==channels*bits/8||data.len%align)throw Error("Use mono/stereo PCM or float WAV at 8–44.1 kHz");
-  const n=data.len/align;if(!n||n*2>274432)throw Error("Sample exceeds the entire 268 KiB pool");
+  const n=data.len/align;if(!n||n*2>(allowResample?32*1024*1024:274432))throw Error("Sample too long; trim it or select a lower import rate");
   if(loopEnd>n||loopStart>=loopEnd){loopStart=0;loopEnd=0;}
   const bytes=new Uint8Array(n*2),out=new DataView(bytes.buffer);
   function read(p) {
@@ -38,12 +38,31 @@ export function parseWav(input) {
   return {bytes,rate,loopStart,loopEnd};
 }
 
+// Web Audio's offline resampler filters the input rather than dropping frames.
+export async function prepareWav(file,rateChoice) {
+  if(file.size>32*1024*1024)throw Error("Audio file exceeds 32 MiB");
+  const target=Number(rateChoice);
+  const s=parseWav(await file.arrayBuffer(),!!target);
+  if(!target||target===s.rate){if(s.bytes.length>274432)throw Error("Sample exceeds the entire pool");return s;}
+  if(![8000,11025,16000,22050,32000,44100].includes(target))throw Error("Invalid target rate");
+  const frames=Math.max(1,Math.round(s.bytes.length/2*target/s.rate));
+  if(frames*2>274432)throw Error("Sample exceeds the pool at this rate; trim it or select a lower rate");
+  const ctx=new OfflineAudioContext(1,frames,target);
+  const buf=ctx.createBuffer(1,s.bytes.length/2,s.rate), samples=buf.getChannelData(0),d=new DataView(s.bytes.buffer,s.bytes.byteOffset,s.bytes.byteLength);
+  for(let i=0;i<samples.length;i++)samples[i]=d.getInt16(i*2,true)/32768;
+  const src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);src.start();
+  const mono=(await ctx.startRendering()).getChannelData(0),bytes=new Uint8Array(frames*2),out=new DataView(bytes.buffer);
+  for(let i=0;i<frames;i++)out.setInt16(i*2,Math.max(-32768,Math.min(32767,Math.round(mono[i]*32768))),true);
+  let loopStart=Math.min(frames,Math.round(s.loopStart*target/s.rate)),loopEnd=Math.min(frames,Math.round(s.loopEnd*target/s.rate));
+  if(loopStart>=loopEnd)loopStart=loopEnd=0;
+  return {bytes,rate:target,loopStart,loopEnd};
+}
 export function createSynthPool(root){
   root.innerHTML=`<style>#synth-pool{background:#1d1d1f;color:#eee;border-color:#555}#synth-pool h2{color:#FFD430;margin:0}#synth-pool p{color:#ddd}#synth-pool .sp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;margin:12px 0}#synth-pool button{color:inherit;background:#2f2f32;border:1px solid #777;border-radius:4px}#synth-pool .sp-grid button{text-align:left;min-height:48px}#synth-pool button.selected{border-color:#FFD430;outline:1px solid #FFD430}#synth-pool button:disabled{opacity:.45}#synth-pool .sp-actions{display:flex;flex-wrap:wrap;gap:8px}#synth-pool progress{width:100%;accent-color:#FFD430}</style>
     <h2>SAMPLE POOL</h2><p>64 slots · 16-bit mono PCM · 268 KiB · 4 KiB allocation</p>
     <progress max="67" value="0"></progress><p class="sp-cap">Switch on to inspect the pool.</p>
     <div class="sp-grid"></div><p class="sp-detail">Select a slot.</p>
-    <div class="sp-actions"><button data-a="wav">Import WAV</button><button data-a="audition">Audition</button><button data-a="delete">Delete</button><button data-a="bank">Import .SMP</button><button data-a="export">Export .SMP</button><button data-a="refresh">Refresh</button></div>
+    <div class="sp-actions"><label>Import rate <select class="sp-rate"><option value="0">Original</option><option value="44100">44.1 kHz</option><option value="32000">32 kHz</option><option value="22050">22.05 kHz</option><option value="16000">16 kHz</option><option value="11025">11.025 kHz</option><option value="8000">8 kHz</option></select></label><button data-a="wav">Import WAV</button><button data-a="audition">Audition</button><button data-a="delete">Delete</button><button data-a="bank">Import .SMP</button><button data-a="export">Export .SMP</button><button data-a="refresh">Refresh</button></div>
     <input hidden type="file" class="sp-wav" accept=".wav,audio/wav"><input hidden type="file" class="sp-bank" accept=".smp">
     <p role="status" class="sp-status">Switch on the emulator first.</p><p class="sp-persist">Samples are saved in this browser. Export a bank for backup. In-use slots are locked; set their oscillator to OFF or leave DIRECT mode before replacing them. Bank import merges the listed slots.</p>`;
   const q=s=>root.querySelector(s), grid=q(".sp-grid"), status=q(".sp-status"), cap=q(".sp-cap"),detail=q(".sp-detail");
@@ -69,7 +88,7 @@ export function createSynthPool(root){
   });
   q(".sp-wav").addEventListener("change",async e=>{
     const f=e.target.files[0];e.target.value="";if(!f)return;
-    try{const sample=parseWav(await f.arrayBuffer());if(busy)throw Error("Another operation is active");if(slots[selectionAtPicker][0]&&!confirm("Replace "+label(selectionAtPicker)+"?"))return;request("import",{slot:selectionAtPicker,...sample});}
+    try{const sample=await prepareWav(f,q(".sp-rate").value);if(busy)throw Error("Another operation is active");if(slots[selectionAtPicker][0]&&!confirm("Replace "+label(selectionAtPicker)+"?"))return;request("import",{slot:selectionAtPicker,...sample});}
     catch(err){status.textContent=err.message;}
   });
   q(".sp-bank").addEventListener("change",async e=>{
