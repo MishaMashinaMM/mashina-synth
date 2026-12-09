@@ -25,7 +25,7 @@ static void ms_ui_return_redraw(void);
 static unsigned ms_ui_section(void)
 {
     if(!ms_fm1_ready||ui.menu||ui.layer||name_on()||dlg_on()||gen_on()||mac_latch||cm_ui_open||ui.drum_map_open||ui.drum_perf_open)return MS_UI_NONE;
-    if(ui.home)return home_macros()?MS_UI_NONE:MS_UI_HOME;
+    if(ui.home)return MS_UI_HOME;
     unsigned fam=PAGES[ui.page].fam;
     if(fam==FAM_SAVE)return MS_UI_SAVE;
     if(fam==FAM_ARP)return MS_UI_ARP;
@@ -36,6 +36,7 @@ static unsigned ms_ui_target(unsigned section,unsigned t)
 {return section==MS_UI_EDIT?ms_pages.edit_target[t]:ms_pages.route[t];}
 static unsigned ms_ui_page(unsigned section,unsigned t)
 {
+    if(section==MS_UI_HOME)return home_set();
     if(section==MS_UI_ARP)return ms_arp_page;
     if(section!=MS_UI_EDIT)return ms_pages.page[section];
     unsigned target=ms_pages.edit_target[t],count=ms_edit_count(&ms_fm1_pool,t,target);
@@ -51,8 +52,19 @@ static void ms_ui_select(unsigned section,unsigned t,int32_t delta)
         ms_pages.edit_page[t][target]=(uint8_t)clamp((int32_t)ms_ui_page(section,t)+delta,0,(int32_t)count-1);
     } else ms_pages.page[section]=(uint8_t)clamp((int32_t)ms_pages.page[section]+delta,0,(int32_t)ms_control_count(section)-1);
 }
-static uint32_t ms_ui_draw_signature=UINT32_MAX;
-static void ms_ui_return_redraw(void){ms_ui_draw_signature=UINT32_MAX;ms_arp_sig=UINT32_MAX;ms_save_view=255;ms_glo_invalidate();ms_save_invalidate();ui.force=1;}
+static uint32_t ms_ui_draw_signature=UINT32_MAX,ms_fx_view=UINT32_MAX;
+static unsigned ms_ui_owner=UINT32_MAX;
+static uint8_t ms_ble_view,ms_menu_view=255;
+static void ms_ui_return_redraw(void){ms_ui_draw_signature=UINT32_MAX;ms_arp_sig=UINT32_MAX;ms_save_view=255;ms_glo_invalidate();ms_save_invalidate();ms_footer_sig=UINT32_MAX;ms_fx_view=UINT32_MAX;ms_ble_view=0;ms_menu_view=255;ui.force=1;}
+/* Entry/exit invalidates the screen caches once, including when a modal
+ * overlays a remembered page. Parameter edits do not change the owner. */
+static void ms_ui_foreground_tick(void)
+{
+    unsigned sec=ms_ui_section(),owner=ms_render_open?1:ms_samples_open?2:
+        ui.menu?3:cm_ui_open?4:ui.layer||mac_latch?5:dlg_on()||name_on()?6:
+        ui.uboot?7:sec?0x100u+sec:0x200u+ui.page;
+    if(owner!=ms_ui_owner){ms_ui_owner=owner;ms_ui_return_redraw();}
+}
 static void ms_ui_draw_pages(unsigned section)
 {
     if(section==MS_UI_ARP){ms_arp_draw();ms_glo_invalidate();ms_save_invalidate();ms_save_view=255;ms_ui_draw_signature=UINT32_MAX;return;}
