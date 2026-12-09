@@ -57,7 +57,7 @@ static void ms_device_pref_changed(void){} /* physical settings writes remain lo
 static int ms_hw_synth_init(void)
 {
     int mounted=ms_hw_mount();
-    if(!mounted&&!ms_catalog_init(&ms_demo_catalog,MS_WAVE_SECTORS,MS_FLASH_SECTOR,1))return 0;
+    if(!mounted&&!ms_catalog_init(&ms_demo_catalog,NS_UNITS,NS_UNIT_BYTES,1))return 0;
     ms_pool_init(&ms_fm1_pool,MS_NOTES,MS_READERS);ms_pool_performance_limits(&ms_fm1_pool);
     const ms_catalog_io io=ms_nor_catalog_io(&ms_fm1_nor);
     if(!ms_catalog_connect_freezer(&ms_demo_freezer,&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,&io,ms_hw_recipe_unavailable))return 0;
