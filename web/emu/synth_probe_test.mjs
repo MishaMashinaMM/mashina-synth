@@ -343,3 +343,31 @@ assert.equal(uiProbe.web_synth_foreground_page(),1,"HOME menu retains page");uTa
 uTap(0);clear=uiProbe.web_screen_full_clears();pix=uiProbe.web_screen_pixels_written();
 uTurn(3,1);assert.equal(uiProbe.web_screen_full_clears(),clear,"FX control must not clear display");
 console.log("SYNTH page memory, exclusive section LEDs and measured incremental redraw passed");
+
+// Portable resources: actual firmware API, slot isolation and reboot.
+const portable=(await WebAssembly.instantiate(fs.readFileSync("build/emu/felucca.wasm"),{})).instance.exports;
+portable._initialize();portable.web_nor_erase();portable.web_boot();
+const resourceBytes=n=>new Uint8Array(portable.memory.buffer,portable.web_synth_buffer(),n);
+const exp=(kind,src)=>{const n=portable.web_synth_resource_export(kind,src);assert.ok(n);return resourceBytes(n).slice();};
+const imp=(kind,dest,b)=>{resourceBytes(b.length).set(b);return portable.web_synth_resource_import(kind,dest,b.length);};
+const working=exp(2,4),patch=exp(1,0);
+assert.equal(String.fromCharCode(...working.slice(0,4)),"MSJ1");
+assert.equal(String.fromCharCode(...patch.slice(0,4)),"MSK1");
+assert.equal(working[8]&1,1);assert.equal(patch[8]&1,1);
+assert.equal(portable.web_synth_project_mask(),0);
+assert.equal(imp(2,0,working),1);assert.equal(portable.web_synth_project_mask(),1);
+assert.equal(imp(2,3,working),1);assert.equal(portable.web_synth_project_mask(),9);
+assert.deepEqual(exp(2,0),working);assert.deepEqual(exp(2,3),working);
+const broken=working.slice();broken[broken.length-1]^=1;
+assert.equal(imp(2,0,broken),0);assert.deepEqual(exp(2,0),working);
+assert.equal(imp(1,2,patch),1);assert.deepEqual(exp(1,2),patch);
+assert.deepEqual(exp(2,0),working,"patch import must not autosave a project");
+assert.equal(portable.web_synth_resource_load(0),1);assert.equal(portable.web_synth_active_project(),0);
+assert.deepEqual(exp(2,4),working);
+const state=new Uint8Array(portable.memory.buffer,portable.web_nor(),portable.web_nor_size()).slice();
+const restored=(await WebAssembly.instantiate(fs.readFileSync("build/emu/felucca.wasm"),{})).instance.exports;
+restored._initialize();restored.web_nor_erase();new Uint8Array(restored.memory.buffer,restored.web_nor(),restored.web_nor_size()).set(state);restored.web_boot();
+assert.equal(restored.web_synth_active_project(),0);assert.equal(restored.web_synth_project_mask(),9);
+let size=restored.web_synth_resource_export(2,0);
+assert.deepEqual(new Uint8Array(restored.memory.buffer,restored.web_synth_buffer(),size).slice(),working);
+console.log("Portable resources: working/saved project roundtrip, patch isolation, corruption rejection and persistence passed");
