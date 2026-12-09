@@ -300,3 +300,36 @@ sbBoot._initialize();sbBoot.web_nor_erase();new Uint8Array(sbBoot.memory.buffer,
 assert.equal(sbBoot.web_synth_slot(41,6),8);assert.equal(sbBoot.web_synth_slot(42,6),16);assert.equal(sbBoot.web_synth_audition(41),3000);
 assert.deepEqual(new Uint8Array(sbBoot.memory.buffer,sbBoot.web_synth_buffer(),3000),mixed8);
 console.log("Mixed PCM8/PCM16 storage, quantization, raw audition, bank and NOR reboot passed");
+
+// Foreground UI: page memory, incremental LCD transfer, and exclusive LEDs.
+const uiProbe=(await WebAssembly.instantiate(fs.readFileSync("build/emu/felucca.wasm"),{})).instance.exports;
+uiProbe._initialize();uiProbe.web_nor_erase();uiProbe.web_boot();
+const uRun=ms=>{let n=Math.round(ms*44.1);while(n>0){const m=Math.min(n,128);uiProbe.web_render(m);n-=m;}};
+const uTap=b=>{uiProbe.web_buttons(1<<b);uRun(80);uiProbe.web_buttons(0);uRun(100);};
+const uTurn=(r,n)=>{uiProbe.web_enc(r,n);uRun(150);};
+const uFooter=()=>region(new Uint16Array(uiProbe.memory.buffer,uiProbe.web_screen(),240*240),212,222,240,240);
+const uActive=b=>{assert.equal(uiProbe.web_lit_buttons()&0xfff,1<<b,"exactly foreground section LED must be bright: "+b);assert.equal(uiProbe.web_dim_buttons()&0xfff,0xfff^(1<<b));};
+uRun(2500);
+for(const b of [0,1,2,3,4,5,7,8,9,10]){
+    uTap(b);uActive(b);const first=uFooter();
+    uTurn(0,1);const second=uFooter();
+    assert.notDeepEqual(second,first,"SELECT must advance page on button "+b);
+    uTap(6);uActive(6);uTap(b);uActive(b);
+    assert.deepEqual(uFooter(),second,"return must retain last page on button "+b);
+    uTurn(0,-1);assert.deepEqual(uFooter(),first,"return to page one "+b);
+}
+uTap(8);uActive(8);
+let clear=uiProbe.web_screen_full_clears(),pix=uiProbe.web_screen_pixels_written();
+uTurn(3,1);
+assert.equal(uiProbe.web_screen_full_clears(),clear,"ARP knob must not clear full display");
+assert.ok(uiProbe.web_screen_pixels_written()-pix<240*240,"ARP knob should write less than one display");
+uTap(9);uActive(9);clear=uiProbe.web_screen_full_clears();pix=uiProbe.web_screen_pixels_written();
+uTurn(2,1);
+assert.equal(uiProbe.web_screen_full_clears(),clear,"SEQ cursor must not clear full display");
+assert.ok(uiProbe.web_screen_pixels_written()-pix<240*240,"SEQ cursor should write less than one display");
+uTap(7);uActive(7);clear=uiProbe.web_screen_full_clears();
+uTurn(3,1);assert.equal(uiProbe.web_screen_full_clears(),clear,"SAVE slot selection must not clear full display");
+uTap(10);uActive(10);clear=uiProbe.web_screen_full_clears();
+uTurn(4,1);assert.equal(uiProbe.web_screen_full_clears(),clear,"RENDER length must not clear full display");
+uTap(11);uActive(11);uTap(1);uActive(1);
+console.log("SYNTH page memory, exclusive section LEDs and measured incremental redraw passed");
