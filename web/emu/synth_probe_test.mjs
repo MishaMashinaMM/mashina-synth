@@ -89,6 +89,17 @@ console.log("GLO four-track mixer, zones, tuning, sends, EQ, performance, system
 turn(0,-2);assert.equal(ex.web_synth_glo_page(),4);turn(3,3);const eqSaved=gv(4,0,0);
 turn(0,-2);assert.equal(ex.web_synth_glo_page(),2);turn(4,5);const fineSaved=gv(2,0,1);
 turn(0,4);assert.equal(ex.web_synth_glo_page(),6);turn(4,1);
+// Learn CC24 on MIDI channel 1, then capture ENV amplitude ATTACK.
+tap(11);tap(13);assert.equal(ex.web_synth_macro_wait(),1);
+ex.web_midi(0xb0,24,64);render(100);assert.equal(ex.web_synth_macro_wait(),2);
+tap(2);turn(3,1);assert.equal(ex.web_synth_macro_count(),1);
+assert.equal(ex.web_synth_macro_field(0,0),24);assert.equal(ex.web_synth_macro_field(0,2),2);assert.equal(ex.web_synth_macro_field(0,3),0);
+ex.web_midi(0xb0,24,127);render(100);assert.equal(ex.web_synth_macro_value(0,2,0),10000);
+ex.web_midi(0xb0,24,0);render(100);assert.equal(ex.web_synth_macro_value(0,2,0),0);
+render(200);turn(6,1);assert.equal(ex.web_synth_macro_field(0,4),6);
+ex.web_midi(0xb0,24,127);render(100);assert.equal(ex.web_synth_macro_value(0,2,0),0);
+ex.web_midi(0xb0,24,0);render(100);assert.equal(ex.web_synth_macro_value(0,2,0),10000);
+ex.web_midi(0xb0,24,127);render(100);
 tap(7);
 turn(6,1);assert.equal(ex.web_synth_save_state(),3);assert.equal(ex.web_synth_project_mask(),0);
 tap(13);assert.equal(ex.web_synth_project_mask(),1);assert.equal(ex.web_synth_active_project(),0);
@@ -99,8 +110,10 @@ turn(4,1);tap(13);assert.equal(ex.web_synth_osc_slot(0,0),255,"INIT PATCH resets
 assert.equal(gv(2,0,1),fineSaved,"INIT PATCH preserves tuning");
 turn(5,1);tap(13);assert.equal(ex.web_synth_osc_slot(1,0),255,"INIT PROJECT resets copied track");
 assert.equal(ex.web_synth_project_mask(),1,"INIT PROJECT leaves saved slot");
+assert.equal(ex.web_synth_macro_count(),0,"INIT PROJECT clears macro table");
 assert.equal(gv(4,0,0),0);assert.equal(gv(6,0,1),1,"INIT PROJECT preserves device preferences");
 turn(0,-1);turn(4,1);tap(13);assert.equal(gv(4,0,0),eqSaved);assert.equal(gv(2,0,1),fineSaved);
+assert.equal(ex.web_synth_macro_count(),1,"project recalls macro table");assert.equal(ex.web_synth_macro_field(0,4),6);
 turn(0,1);
 turn(3,1);tap(12);assert.equal(ex.web_synth_osc_slot(0,0),0,"cancel init");
 turn(3,1);tap(13);assert.equal(ex.web_synth_osc_slot(0,0),255);
@@ -131,7 +144,8 @@ const renderBoot=(await WebAssembly.instantiate(fs.readFileSync("build/emu/feluc
 renderBoot._initialize();renderBoot.web_nor_erase();
 new Uint8Array(renderBoot.memory.buffer,renderBoot.web_nor(),renderBoot.web_nor_size()).set(renderSaved);
 renderBoot.web_boot();assert.equal(renderBoot.web_synth_slot(17,0),22050);
-assert.equal(renderBoot.web_synth_osc_slot(0,0),0);assert.equal(renderBoot.web_synth_render_cached(0),0);
+assert.equal(renderBoot.web_synth_osc_slot(0,0),0);
+assert.equal(renderBoot.web_synth_macro_count(),1,"macros survive boot");assert.equal(renderBoot.web_synth_render_cached(0),0);
 assert.equal(ex.web_synth_delete(16),1);assert.equal(ex.web_synth_delete(17),1);
 tap(1);assert.equal(ex.web_synth_render_open(),0);
 console.log("PLAY RENDER: panel, 22/44 kHz output, loop, nonzero PCM, confirmation, source protection, project and NOR restore passed");

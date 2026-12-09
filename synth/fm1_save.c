@@ -1,8 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Shared live project state. IDs are explicit and ordered; disk format is
  * independent of inherited enum values. No legacy storage operations. */
-static const uint8_t ms_track_fx_ids[]={P_DIST,P_CHOR,P_DLY,P_REV,P_DTYPE,P_DTONE,P_APDEP,P_APRATE,P_APSYNC,P_APWAVE};
-static const uint8_t ms_global_ids[]={G_BPM,G_TUNE,G_ROUTE,G_DJF,G_DTIME,G_DFDBK,G_DCOLOR,G_DMIX,G_RSIZE,G_RDAMP,G_CRATE,G_CDEPTH,G_CLIP,G_RTYPE,G_CSTER,G_WIDTH,G_DTYPE,G_DPING,G_DMOD,G_RMOD,G_RRATE,G_RPRE,G_RFILT,G_RWIDE,G_DPIT,G_DSPRY,G_PUNCH,G_DUCK,G_DREL,G_SLMODE,G_SLPAT,G_SLRATE,G_SLDEP,G_SLT1,G_SLT1+1,G_SLT1+2,G_SLT1+3,G_SLFX,G_SLPLEN,G_SLPQ,G_SLP0+0,G_SLP0+1,G_SLP0+2,G_SLP0+3,G_SLP0+4,G_SLP0+5,G_SLP0+6,G_SLP0+7,G_SLP0+8,G_SLP0+9,G_SLP0+10,G_SLP0+11,G_SLP0+12,G_SLP0+13,G_SLP0+14,G_SLP0+15};
 _Static_assert(sizeof ms_track_fx_ids==MS_PROJECT_FX,"track FX layout");
 _Static_assert(sizeof ms_global_ids==MS_PROJECT_GLOBAL,"global layout");
 static ms_project ms_save_scratch;
@@ -36,6 +34,7 @@ static int ms_runtime_capture(ms_project *p)
     for(unsigned t=0;t<MS_TRACKS;++t)ms_glo_sync_track(t);
     if(!ms_project_capture(p,&ms_fm1_pool,&ms_demo_catalog,song.sel,ms_local_mode==MS_LOCAL_ALL))return 0;
     p->runtime_valid=1;p->eq_on=!!global_eq_on;
+    p->macro_count=cm_count;memcpy(p->macro,cm_rows,sizeof p->macro);
     for(unsigned i=0;i<3;++i)p->eq[i]=(int8_t)global_eq_gain[i];
     for(unsigned k=0;k<MS_PROJECT_GLOBAL;++k)p->global[k]=song.g[ms_global_ids[k]];
     for(unsigned t=0;t<MS_TRACKS;++t){ms_project_track *a=&p->track[t];
@@ -74,6 +73,8 @@ static void ms_runtime_sync(const ms_project *p)
     for(unsigned k=0;k<MS_PROJECT_GLOBAL;++k)song.g[ms_global_ids[k]]=p->runtime_valid?p->global[k]:GP[ms_global_ids[k]].def;
     for(unsigned k=0;k<3;++k)global_eq_gain[k]=p->eq[k];
     global_eq_on=p->eq_on;
+    cm_count=p->macro_count;memcpy(cm_rows,p->macro,sizeof cm_rows);
+    cm_pick=cm_wait=cm_delete=cm_ui_open=0;
 }
 static void ms_runtime_stop(unsigned t)
 {midi_forget_track(t);ms_fm1_stop(&trk[t]);}

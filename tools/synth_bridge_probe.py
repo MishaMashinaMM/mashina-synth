@@ -205,3 +205,39 @@ inject(SRC/"sing.c",
        "(void)t; (void)lang; (void)seed; if(max) out[0]=0; return;")
 # Keep the original hot RAM whitelist and safety checks.
 print("SYNTH note events -> shared pool -> per-track mixer connected for "+("RAM-only web" if WEB else "FM1 compile-only")+" probe")
+
+
+# REC keeps its established panel and seven-byte rows, but target IDs now
+# name SYNTH graph parameters instead of inherited engine parameter numbers.
+replace(SRC/"midi_control.c","static int __attribute__((noinline)) cm_apply(uint32_t ch, uint32_t cc, uint32_t value)",
+        '#include "../../synth/fm1_macros.c"\nstatic int __attribute__((noinline)) cm_apply(uint32_t ch, uint32_t cc, uint32_t value)')
+inject(SRC/"midi_control.c","static int __attribute__((noinline)) cm_apply(uint32_t ch, uint32_t cc, uint32_t value)",
+       "return ms_macro_apply_midi(ch,cc,value);")
+replace(SRC/"ui_input.c","static uint32_t cm_settle_ms;",
+        'static uint32_t cm_settle_ms;\n#include "../../synth/fm1_macro_capture.c"')
+inject(SRC/"ui_input.c","static void cm_knob_cap(track_t *t, uint32_t id)","(void)t;(void)id;return;")
+replace(SRC/"ui_input.c","        if(sec==MS_UI_SAVE){ms_save_turn(k,s);continue;}",
+        "        if(cm_wait==2){ms_macro_capture_ui(sec,k);continue;}\n        if(sec==MS_UI_SAVE){ms_save_turn(k,s);continue;}")
+# Replace destination text and suspension test while retaining table geometry.
+replace(SRC/"ui_draw.c",'    uint32_t ti = r[1] >> 4, id = r[3], engine = r[2];',
+        '    uint32_t ti = r[1] >> 4;')
+replace(SRC/"ui_draw.c",'''            if (ti < NTRK && id < P_COUNT && engine < NENGINES) {
+                const char *label = param_desc_of(engine, id)->label;
+                str_cpy(b + 3, label ? label : "?", 7);
+            } else str_cpy(b + 3, "?", 7);''',
+        '''            str_cpy(b + 3, ms_macro_short(r), 8);''')
+replace(SRC/"ui_draw.c",'ti < NTRK && eng_idx(trk[ti].eng_req) != engine ? "S" : "Y";',
+        '!ms_macro_enabled(r) ? "S" : "Y";')
+replace(SRC/"ui_draw.c",'''            uint32_t ti = r[1] >> 4;
+            uint8_t status = !(r[4] & CM_ON) ? 0u :
+                ti < NTRK && eng_idx(trk[ti].eng_req) != r[2] ? 2u : 1u;''',
+        '''            uint8_t status = !(r[4] & CM_ON) ? 0u : !ms_macro_enabled(r) ? 2u : 1u;''')
+replace(SRC/"ui_draw.c",'    else cv_text(6, 30 + CAP_IN(S, 10), &AF_S, "SELECT ROW / ALGO ON-OFF", T_ACCENT);',
+        '''    else if(cm_count){char dest[40];ms_macro_destination(cm_rows[cm_pick],dest,sizeof dest);
+        cv_text_in(6,30+CAP_IN(S,10),228,&AF_S,dest,T_ACCENT,T_BG);}
+    else cv_text(6, 30 + CAP_IN(S, 10), &AF_S, "SELECT ROW / ALGO ON-OFF", T_ACCENT);''')
+replace(SRC/"ui_draw.c",'int full = !cc_open || first != cc_first_old || cm_count != cc_count_old ||',
+        'int full = !cc_open || cm_pick != cc_pick_old || first != cc_first_old || cm_count != cc_count_old ||')
+
+replace(SRC/"ui_draw.c","static void draw_cc_macro_cell(uint32_t i, uint32_t row, uint32_t col)",
+        '#include "../../synth/fm1_macro_labels.c"\nstatic void draw_cc_macro_cell(uint32_t i, uint32_t row, uint32_t col)')

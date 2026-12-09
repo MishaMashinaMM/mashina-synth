@@ -119,6 +119,10 @@ static void ms_web_init(void)
     for(unsigned k=0;k<MS_PROJECT_SLOTS;++k)if(ms_hw_recall(k)==0){ms_save_slot=(uint8_t)k;break;}
 }
 MS_WEB_EXPORT unsigned web_synth_ready(void){return ms_fm1_ready;}
+MS_WEB_EXPORT unsigned web_synth_macro_count(void){return cm_count;}
+MS_WEB_EXPORT unsigned web_synth_macro_wait(void){return cm_wait;}
+MS_WEB_EXPORT unsigned web_synth_macro_field(unsigned i,unsigned j){return i<cm_count&&j<7?cm_rows[i][j]:255;}
+MS_WEB_EXPORT int web_synth_macro_value(unsigned t,unsigned type,unsigned id){ms_control_cell c;return ms_macro_get(t,type,id,&c)?c.value:INT32_MIN;}
 MS_WEB_EXPORT unsigned web_synth_render_busy(void){return ms_fm1_stream.busy;}
 MS_WEB_EXPORT unsigned web_synth_missing(unsigned t){return t<MS_TRACKS?ms_fm1_pool.part[t].plan.missing_mask:0;}
 MS_WEB_EXPORT unsigned web_synth_mismatch(unsigned t){return t<MS_TRACKS?ms_fm1_pool.part[t].plan.mismatch_mask:0;}
