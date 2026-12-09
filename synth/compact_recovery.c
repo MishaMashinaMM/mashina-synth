@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "compact_recovery.h"
-#include <string.h>
 enum { CR_PAGE=256, CR_HEADER=32, CR_MARKER=0x43504d35, CR_MAGIC=0x3552434d };
+/* Freestanding FM1 compiler has no string.h. */
+static int cr_different(const uint8_t *a,const uint8_t *b,unsigned n)
+{while(n--)if(*a++!=*b++)return 1;return 0;}
 static uint32_t cr_get32(const uint8_t *p)
 {return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static void cr_put32(uint8_t *p,uint32_t v)
@@ -41,7 +43,7 @@ static int cr_copy_restore(const ms_compact_io *io,uint32_t off)
     for(unsigned p=0;p<MS_FLASH_SECTOR;p+=sizeof b){
         if(!io->read(io->ctx,MS_COMPACT_SCRATCH+p,b,sizeof b)||
            !io->program(io->ctx,off+p,b,sizeof b)||
-           !io->read(io->ctx,off+p,v,sizeof v)||memcmp(b,v,sizeof b))return 0;
+           !io->read(io->ctx,off+p,v,sizeof v)||cr_different(b,v,sizeof b))return 0;
     }
     return 1;
 }
@@ -86,7 +88,7 @@ static int cr_prepare_partial(const ms_compact_io *io,uint32_t off,unsigned lo,u
         if(!io->read(io->ctx,off+p,b,sizeof b))return 0;
         for(unsigned i=0;i<sizeof b;++i)if(p+i>=lo&&p+i<hi)b[i]=255;
         if(!io->program(io->ctx,MS_COMPACT_SCRATCH+p,b,sizeof b)||
-           !io->read(io->ctx,MS_COMPACT_SCRATCH+p,v,sizeof v)||memcmp(b,v,sizeof b))return 0;
+           !io->read(io->ctx,MS_COMPACT_SCRATCH+p,v,sizeof v)||cr_different(b,v,sizeof b))return 0;
         crc=cr_update(crc,b,sizeof b);
     }
     cr_put32(h,CR_MARKER);cr_put32(h+4,CR_MAGIC);cr_put32(h+8,off);cr_put32(h+12,seq);
@@ -94,11 +96,11 @@ static int cr_prepare_partial(const ms_compact_io *io,uint32_t off,unsigned lo,u
     cr_put32(h+28,~cr_update(UINT32_MAX,h+4,24));
     /* Publish marker last, after independently verified scratch bytes. */
     if(!io->program(io->ctx,MS_COMPACT_JOURNAL+4,h+4,sizeof h-4)||
-       !io->read(io->ctx,MS_COMPACT_JOURNAL+4,v,sizeof h-4)||memcmp(h+4,v,sizeof h-4)||
+       !io->read(io->ctx,MS_COMPACT_JOURNAL+4,v,sizeof h-4)||cr_different(h+4,v,sizeof h-4)||
        !io->program(io->ctx,MS_COMPACT_JOURNAL,h,4))return 0;
     /* Recovery must see a committed marker, not silently clear a failed
      * marker write and report that the still-dirty target is prepared. */
-    if(!io->read(io->ctx,MS_COMPACT_JOURNAL,v,sizeof h)||memcmp(h,v,sizeof h))return 0;
+    if(!io->read(io->ctx,MS_COMPACT_JOURNAL,v,sizeof h)||cr_different(h,v,sizeof h))return 0;
     return ms_compact_recover(io,1)==MS_COMPACT_READY;
 }
 int ms_compact_prepare(const ms_compact_io *io,ms_extent e,unsigned slot,uint32_t seq)
