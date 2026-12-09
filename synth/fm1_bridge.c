@@ -15,6 +15,7 @@
 #include "../../synth/space.c"
 #include "../../synth/catalog.c"
 #include "../../synth/directory.c"
+#include "../../synth/nor_store.c"
 #include "../../synth/grain_page.c"
 #include "../../synth/env_page.c"
 #include "../../synth/filter_page.c"

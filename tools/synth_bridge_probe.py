@@ -25,7 +25,22 @@ def inject(p,signature,code):
 replace(SRC/"core.h","#define NPART 6","#define NPART 4")
 replace(SRC/"midi_control.c",'_Static_assert(NTRK == 6, "MIDI ownership has six track bits");','_Static_assert(NTRK > 0 && NTRK <= 6, "MIDI owner bits fit below pedal flag");')
 replace(SRC/"felucca.c",'#include "voice.c"','#include "../../synth/fm1_bridge.c"\n#include "voice.c"')
-replace(SRC/"main.c","    audio_init();","    ms_fm1_init();\n    audio_init();")
+# Compile the physical read-only XIP backend, not the RAM demo.
+replace(SRC/"felucca.c",'#include "storage_hw.c"','#include "storage_hw.c"\n#include "../../synth/fm1_nor.c"')
+replace(SRC/"main.c","    audio_init();","    (void)ms_hw_synth_init();\n    audio_init();")
+# Old flash writers must never be reachable in this probe. At the lowest
+# driver gate permit only updater staging, not legacy or SYNTH writes.
+replace(ROOT/"firmware"/"hal"/"fm1_flash.h",
+        "#define FL_RANGE_OK(off, n) (FL_STORE_OK(off, n) || FL_IN(off, n, FL_OTA_LO, FL_OTA_HI) || FL_LIB32_OK(off,n))",
+        "#define FL_RANGE_OK(off, n) FL_IN(off, n, FL_OTA_LO, FL_OTA_HI)")
+replace(SRC/"project.c","static void persist_boot(void)                    /* before settings_init / panel_init */\n{",
+       """static void persist_boot(void)
+{
+    uint32_t ms_irq=irq_save();
+    uint32_t ms_id=FL_FAR(fl_jedec_ram)();
+    irq_restore(ms_irq);
+    flash_ok=ms_id==0x856014u||ms_id==0xB36014u;
+    settings_fresh();return;""")
 voice=SRC/"voice.c"
 for name in ("trk_note_on","trk_note_on_raw"):
     inject(voice,f"static void {name}(track_t *t, uint32_t note, uint32_t vel)","ms_fm1_on(t,note,vel); return;")

@@ -27,9 +27,9 @@ int ms_nor_mount(ms_nor_store *s,ms_catalog *c,uint64_t gen,unsigned auth)
 {
     if(!s||!c||!s->hal.map||!gen)return 0;
     s->mounted=s->writable=0;s->slot=MS_NONE;
-    ms_dir_io io=ns_dir_io(s);
-    if(ms_directory_load(&io,&s->directory,&s->sequence)!=1)return 0;
     if(!ms_catalog_init(c,MS_WAVE_SECTORS,MS_FLASH_SECTOR,gen))return 0;
+    ms_dir_io io=ns_dir_io(s);
+    if(ms_directory_load(&io,&s->directory,&s->sequence)!=1)return ns_fail(s);
     for(unsigned k=0;k<MS_SAMPLE_SLOTS;++k) {
         const ms_dir_entry *a=&s->directory.slot[k];if(!a->count)continue;
         ms_extent e={a->first,a->count};uint32_t off,n;
