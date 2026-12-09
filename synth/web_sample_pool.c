@@ -177,17 +177,19 @@ MS_WEB_EXPORT unsigned web_synth_slot(unsigned k,unsigned field)
     case 2:return a->loop_start;case 3:return a->loop_end;
     case 4:return ms_demo_catalog.space.track[k].count;
     case 5:return catalog_locked(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,k);
+    case 6:return a->pcm8?8:16;
     default:return 0;}
 }
-MS_WEB_EXPORT unsigned web_synth_import(unsigned k,unsigned frames,unsigned rate,unsigned lo,unsigned hi)
+MS_WEB_EXPORT unsigned web_synth_import_format(unsigned k,unsigned frames,unsigned rate,unsigned lo,unsigned hi,unsigned depth)
 {
-    if(!ms_fm1_ready||k>=64||!frames||frames>MS_WEB_BYTES/2||rate<8000||rate>44100)return 0;
-    if(ms_fm1_stream.busy)return 0;
-    const ms_pcm_sample a={ms_web_buffer,frames,lo,hi};
+    if(!ms_fm1_ready||k>=64||!frames||(depth!=8&&depth!=16)||frames>MS_WEB_BYTES/(depth/8)||rate<8000||rate>44100||ms_fm1_stream.busy)return 0;
+    const ms_pcm_sample a={ms_web_buffer,frames,lo,hi,(uint8_t)(depth==8)};
     ms_sample_begin();ms_demo_catalog.replacing=1;
     unsigned rc=ms_catalog_import(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,k,&a,rate,&ms_web_io,1);
     ms_name_copy(ms_demo_catalog.next_name,0);ms_demo_catalog.replacing=0;rc=ms_sample_revalidate()&&rc;ms_sample_end();ms_render_invalidate();return rc;
 }
+MS_WEB_EXPORT unsigned web_synth_import(unsigned k,unsigned frames,unsigned rate,unsigned lo,unsigned hi)
+{return web_synth_import_format(k,frames,rate,lo,hi,16);}
 MS_WEB_EXPORT unsigned web_synth_delete(unsigned k)
 {
     if(!ms_fm1_ready||k>=64||ms_fm1_stream.busy)return 0;
@@ -210,6 +212,6 @@ MS_WEB_EXPORT unsigned web_synth_audition(unsigned k)
 {
     if(!ms_fm1_ready||k>=64)return 0;
     const ms_pcm_sample *a=&ms_demo_catalog.bank.slot[k];
-    if(!ms_pcm_valid(a)||a->frames>MS_WEB_BYTES/2)return 0;
-    memcpy(ms_web_buffer,a->data,a->frames*2u);return a->frames;
+    if(!ms_pcm_valid(a)||ms_pcm_bytes(a)>MS_WEB_BYTES)return 0;
+    memcpy(ms_web_buffer,a->data,ms_pcm_bytes(a));return a->frames;
 }

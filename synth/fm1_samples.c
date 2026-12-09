@@ -25,7 +25,7 @@ static int ms_samples_before(unsigned a,unsigned b)
 {
     int d=0;
     if(ms_samples_sort==SB_NAME)d=ms_samples_name_cmp(ms_demo_catalog.name[a],ms_demo_catalog.name[b]);
-    else if(ms_samples_sort==SB_SIZE){unsigned x=ms_demo_catalog.bank.slot[a].frames,y=ms_demo_catalog.bank.slot[b].frames;d=x==y?0:x>y?-1:1;}
+    else if(ms_samples_sort==SB_SIZE){unsigned x=ms_pcm_bytes(&ms_demo_catalog.bank.slot[a]),y=ms_pcm_bytes(&ms_demo_catalog.bank.slot[b]);d=x==y?0:x>y?-1:1;}
     else if(ms_samples_sort==SB_USAGE)d=(int)ms_samples_use[b]-(int)ms_samples_use[a];
     return d?d<0:a<b;
 }
@@ -35,7 +35,7 @@ static void ms_samples_refresh(void)
     for(unsigned k=0;k<64;++k){
         const ms_pcm_sample *a=&ms_demo_catalog.bank.slot[k];
         ms_samples_use[k]=(uint8_t)ms_samples_usage(k);
-        sig=sig*31u+a->frames;sig=sig*31u+ms_samples_use[k];
+        sig=sig*31u+a->frames;sig=sig*31u+a->pcm8;sig=sig*31u+ms_samples_use[k];
         sig=sig*31u+a->loop_start;sig=sig*31u+a->loop_end;
         sig=sig*31u+ms_demo_catalog.bank.sample_rate[k];
         for(unsigned j=0;j<MS_SAMPLE_NAME;++j)sig=sig*31u+(uint8_t)ms_demo_catalog.name[k][j];
@@ -133,7 +133,7 @@ static void ms_samples_draw(void)
             uint16_t bg=selected?T_VALUE:(r&1)?RGB(28,28,28):RGB(37,37,37),ink=selected?T_INK:T_TEXT;
             cv_begin(240,18,bg);
             if(i<ms_samples_count){unsigned j=ms_samples_list[i];ms_samples_slot_text(b,j);cv_text(4,3,&AF_S,b,ink);
-                cv_text_in(39,3,109,&AF_X,ms_demo_catalog.name[j],ink,bg);fmt_int(b,ms_demo_catalog.bank.slot[j].frames*2u);
+                cv_text_in(39,3,109,&AF_X,ms_demo_catalog.name[j],ink,bg);fmt_int(b,ms_pcm_bytes(&ms_demo_catalog.bank.slot[j]));
                 cv_text_r(198,3,&AF_S,b,ink,bg);fmt_int(b,ms_samples_use[j]);cv_text_r(236,3,&AF_S,b,ink,bg);}
             else if(!i)cv_text_in(0,3,240,&AF_S,"NO MATCHING SAMPLES",T_DIM,bg);
             cv_blit(0,62+r*18);
@@ -156,9 +156,9 @@ static void ms_samples_draw(void)
         cv_blit(0,34);
         cv_begin(240,53,T_BG);
         ms_samples_labelnum(4,0,"RATE",hz," Hz");ms_samples_labelnum(124,0,"DURATION",hz?(a->frames*1000u+hz/2)/hz:0," ms");
-        ms_samples_labelnum(4,26,"DATA BYTES",a->frames*2u,"");ms_samples_labelnum(124,26,"ALLOCATED BYTES",ms_demo_catalog.space.track[k].count*ms_demo_catalog.space.sector_bytes,"");
+        ms_samples_labelnum(4,26,"DATA BYTES",ms_pcm_bytes(a),"");ms_samples_labelnum(124,26,"ALLOCATED BYTES",ms_demo_catalog.space.track[k].count*ms_demo_catalog.space.sector_bytes,"");
         cv_blit(0,102);
-        cv_begin(240,51,T_BG);cv_text(4,0,&AF_X,a->loop_end?"PCM16 MONO / LOOP":"PCM16 MONO / ONE SHOT",T_DIM);
+        cv_begin(240,51,T_BG);cv_text(4,0,&AF_X,a->pcm8?(a->loop_end?"PCM8 MONO / LOOP":"PCM8 MONO / ONE SHOT"):(a->loop_end?"PCM16 MONO / LOOP":"PCM16 MONO / ONE SHOT"),T_DIM);
         cv_text_r(236,0,&AF_X,"* SUSPENDED",T_DIM,T_BG);
         for(unsigned t=0;t<4;++t){const ms_part *p=&ms_fm1_pool.part[t];char line[40]="T1 ";line[1]=(char)('1'+t);
             unsigned n=0;

@@ -38,6 +38,17 @@ int main(void)
     assert(ms_catalog_import(&c,&p,&s,0,&aa,8000,&io,1));
     assert(ms_catalog_import(&c,&p,&s,63,&bb,16000,&io,1));
     baseline=m;
+    static uint8_t raw8[3000];static int16_t raw16[3000];
+    for(unsigned i=0;i<3000;++i){raw8[i]=(uint8_t)i;raw16[i]=(int16_t)((i%256<128?(int)(i%256):(int)(i%256)-256)*256);}
+    ms_pcm_sample u8={raw8,3000,0,3000,1},u16={raw16,3000,0,3000,0};
+    ms_pcm_voice v8,v16;assert(ms_pcm_start(&v8,&u8,23456)&&ms_pcm_start(&v16,&u16,23456));
+    for(unsigned i=0;i<10000;++i)assert(ms_pcm_next(&v8)==ms_pcm_next(&v16));
+    assert(ms_catalog_import(&c,&p,&s,20,&u8,22050,&io,1));
+    assert(ms_catalog_import(&c,&p,&s,21,&u16,22050,&io,1));
+    assert(c.space.track[20].count==1&&c.space.track[21].count==2);
+    assert(ms_nor_init(&store,&hal)&&ms_nor_mount(&store,&c,8,1));
+    assert(c.bank.slot[20].pcm8&&!c.bank.slot[21].pcm8);
+    for(unsigned i=0;i<3000;++i)assert(ms_pcm_at(&c.bank.slot[20],i)==ms_pcm_at(&c.bank.slot[21],i));
     /* Cut each erase/program of replace: previous waveform, new waveform,
      * or empty destination, but never partial data nor lost other slot. */
     for(unsigned cut=1;cut<=136;++cut) {

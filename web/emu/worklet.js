@@ -105,16 +105,16 @@ if (typeof registerProcessor === "function") {
       if (m.type === "synth-pool" && ex.web_synth_ready) {
         const mem=()=>ex.memory.buffer;
         const bytes=n=>new Uint8Array(mem(),ex.web_synth_buffer(),n);
-        const slots=()=>Array.from({length:64},(_,k)=>[...Array.from({length:6},(_,f)=>ex.web_synth_slot(k,f)),String.fromCharCode(...Array.from({length:15},(_,i)=>ex.web_synth_name_char(k,i))).split('\0')[0]]);
+        const slots=()=>Array.from({length:64},(_,k)=>[...Array.from({length:6},(_,f)=>ex.web_synth_slot(k,f)),String.fromCharCode(...Array.from({length:15},(_,i)=>ex.web_synth_name_char(k,i))).split('\0')[0],ex.web_synth_slot(k,6)]);
         try {
-          let data=null,rate=0;
+          let data=null,rate=0,depth=16;
           if(m.action==="import" || m.action==="bank") {
             const input=new Uint8Array(m.bytes);
             if(input.length>ex.web_synth_capacity()) throw Error("Sample or bank exceeds transfer capacity");
             bytes(input.length).set(input);
             if(m.action==="import"){const name=String(m.name||"");for(let i=0;i<15;i++)ex.web_synth_set_name_char(i,name.charCodeAt(i)||0);}
             const ok=m.action==="bank"?ex.web_synth_import_bank(input.length):
-              ex.web_synth_import(m.slot,input.length/2,m.rate,m.loopStart,m.loopEnd);
+              ex.web_synth_import_format(m.slot,input.length/((m.depth||16)/8),m.rate,m.loopStart,m.loopEnd,m.depth||16);
             if(!ok)throw Error("Import refused: check sample format, locked slots, available space and fragmentation");
           } else if(m.action==="delete") {
             if(!ex.web_synth_delete(m.slot))throw Error("Slot is in use or could not be deleted");
@@ -123,9 +123,9 @@ if (typeof registerProcessor === "function") {
             data=bytes(n).slice();
           } else if(m.action==="audition") {
             const n=ex.web_synth_audition(m.slot);if(!n)throw Error("Empty slot");
-            data=bytes(n*2).slice();rate=ex.web_synth_slot(m.slot,1);
+            depth=ex.web_synth_slot(m.slot,6);data=bytes(n*(depth/8)).slice();rate=ex.web_synth_slot(m.slot,1);
           }
-          this.port.postMessage({type:"synth-pool",id:m.id,slots:slots(),data,rate});
+          this.port.postMessage({type:"synth-pool",id:m.id,slots:slots(),data,rate,depth});
         }catch(err){this.port.postMessage({type:"synth-pool",id:m.id,slots:slots(),error:String(err.message||err)});}
         return;
       }
