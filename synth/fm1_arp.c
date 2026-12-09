@@ -18,8 +18,10 @@ static void ms_arp_draw(void)
 {
     unsigned t=song.sel<MS_TRACKS?song.sel:0;
     uint32_t sig=t|(ms_arp_page<<4)|((uint32_t)song.g[G_BPM]<<8);
-    unsigned full=ms_arp_sig!=sig||ui.force;
-    if(full){lcd_fill(0,0,240,240,T_BG);cv_begin(240,24,T_BG);
+    unsigned full=ms_arp_sig==UINT32_MAX;
+    ui.force=(uint8_t)full;
+    if(full)lcd_fill(0,0,240,240,T_BG);
+    if(full||ms_arp_sig!=sig){cv_begin(240,24,T_BG);
         char b[16]="T1  ARP",tempo[16]="BPM ";b[1]=(char)('1'+t);fmt_int(tempo+4,song.g[G_BPM]);
         cv_text(4,4,&AF_M,b,T_VALUE);cv_text_r(236,4,&AF_S,tempo,T_VALUE,T_BG);cv_blit(0,0);}
     for(unsigned k=0;k<4;++k){
@@ -35,8 +37,6 @@ static void ms_arp_draw(void)
         int32_t ratio=hi>d->min?(x-d->min)*1000/(hi-d->min):0;
         card_bip=0;draw_engine_grid_cell(k,d->label,v,unit,T_VALUE,ratio,k==ui.hot_col&&ui.hot_t,sel,sel);
     }
-    if(full){cv_begin(240,18,T_BG);cv_rect(3,1,43,16,T_VALUE);cv_text_in(5,1,39,&AF_S,"ARP",T_INK,T_VALUE);
-        cv_rect(48,1,119,16,RGB(58,58,58));cv_text_in(51,1,113,&AF_S,ms_arp_page?"FEEL":"PATTERN",T_TEXT,RGB(58,58,58));
-        char pos[4]={(char)('1'+ms_arp_page),'/', '2',0};cv_text_r(237,1,&AF_S,pos,T_VALUE,T_BG);cv_blit(0,222);}
+    ms_footer("ARP",ms_arp_page?"FEEL":"PATTERN","",0,ms_arp_page,2);
     ms_arp_sig=sig;if(ui.hot_t)--ui.hot_t;ui.force=0;
 }
