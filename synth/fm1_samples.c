@@ -6,6 +6,8 @@ enum { SB_SLOT,SB_NAME,SB_SIZE,SB_USAGE };
 static uint8_t ms_samples_open,ms_samples_page,ms_samples_filter,ms_samples_sort,ms_samples_exact=1;
 static uint8_t ms_samples_selected=MS_NONE,ms_samples_list[64],ms_samples_use[64],ms_samples_count,ms_samples_cursor;
 static uint32_t ms_samples_sig=UINT32_MAX,ms_samples_data_sig=UINT32_MAX;
+static uint8_t ms_samples_view=255;
+static uint32_t ms_samples_rows[8];
 static unsigned ms_samples_usage(unsigned k)
 {
     unsigned n=0;
@@ -73,7 +75,7 @@ static int ms_samples_panel(uint32_t pressed)
     unsigned seq=1u<<panel.btn[B_SEQ],dn=1u<<panel.btn[B_OCTDN],up=1u<<panel.btn[B_OCTUP];
     if(!ms_samples_open){
         if(!(pressed&seq)||ui.menu||ui.layer||dlg_on()||name_on()||cm_ui_open||mac_latch)return 0;
-        ms_save_cancel();song.grid=0;ms_samples_open=1;ms_samples_data_sig=UINT32_MAX;ms_samples_sig=UINT32_MAX;ui.force=1;ms_samples_refresh();return 1;
+        ms_save_cancel();song.grid=0;ms_samples_open=1;ms_samples_view=255;ms_samples_data_sig=UINT32_MAX;ms_samples_sig=UINT32_MAX;ui.force=1;ms_samples_refresh();return 1;
     }
     if(pressed&~(seq|dn|up)){ms_samples_stop();ms_samples_open=0;ms_ui_return_redraw();return 0;}
     if(pressed&seq){ms_samples_stop();ms_samples_open=0;ms_ui_return_redraw();return 1;}
@@ -110,7 +112,9 @@ static void ms_samples_draw(void)
     unsigned k=ms_samples_selected;
     uint32_t sig=ms_samples_data_sig*31u+ms_samples_page;sig=sig*31u+k;sig=sig*31u+!!ms_audition.active;
     if(sig==ms_samples_sig&&!ui.force)return;
-    ms_samples_sig=sig;lcd_fill(0,0,240,240,T_BG);
+    unsigned view=ms_samples_page+(ms_samples_page&&k>=64?2u:0u),full=ms_samples_view!=view;
+    ms_samples_view=(uint8_t)view;ms_samples_sig=sig;
+    if(full)lcd_fill(0,0,240,240,T_BG);ui.force=(uint8_t)full;
     char b[32];unsigned used=0,pop=0;
     for(unsigned i=0;i<64;++i){used+=ms_demo_catalog.space.track[i].count;pop+=ms_demo_catalog.bank.slot[i].data!=0;}
     unsigned cap=ms_demo_catalog.space.sectors;
@@ -131,6 +135,10 @@ static void ms_samples_draw(void)
         for(unsigned r=0;r<8;++r){
             unsigned i=first+r,selected=i==ms_samples_cursor&&i<ms_samples_count;
             uint16_t bg=selected?T_VALUE:(r&1)?RGB(28,28,28):RGB(37,37,37),ink=selected?T_INK:T_TEXT;
+            uint32_t rs=selected+1u;
+            if(i<ms_samples_count){unsigned j=ms_samples_list[i];rs=str_hash(rs*31u+j,ms_demo_catalog.name[j]);rs=(rs^ms_pcm_bytes(&ms_demo_catalog.bank.slot[j]))*16777619u;rs=rs*31u+ms_samples_use[j];}
+            else rs=rs*31u+(i==0);
+            if(!full&&ms_samples_rows[r]==rs)continue;ms_samples_rows[r]=rs;
             cv_begin(240,18,bg);
             if(i<ms_samples_count){unsigned j=ms_samples_list[i];ms_samples_slot_text(b,j);cv_text(4,3,&AF_S,b,ink);
                 cv_text_in(39,3,109,&AF_X,ms_demo_catalog.name[j],ink,bg);fmt_int(b,ms_pcm_bytes(&ms_demo_catalog.bank.slot[j]));
@@ -175,7 +183,5 @@ static void ms_samples_draw(void)
     }else {cv_begin(240,40,T_BG);cv_text_in(0,8,240,&AF_S,"NO SAMPLE SELECTED",T_DIM,T_BG);cv_blit(0,80);}
     cv_begin(240,16,T_BG);cv_text(4,1,&AF_X,ms_audition.active?"OCT- STOP":"OCT+ AUDITION",T_VALUE);
     cv_text_r(236,1,&AF_X,"PRESET: SAMPLE",T_DIM,T_BG);cv_blit(0,206);
-    cv_begin(240,18,T_BG);cv_rect(3,1,43,16,T_VALUE);cv_text_in(5,1,39,&AF_S,"SEQ",T_INK,T_VALUE);
-    cv_rect(48,1,92,16,RGB(58,58,58));cv_text_in(54,1,80,&AF_S,ms_samples_page?"DETAILS":"SAMPLES",T_TEXT,RGB(58,58,58));
-    cv_text_r(237,1,&AF_S,ms_samples_page?"2/2":"1/2",T_VALUE,T_BG);cv_blit(0,222);ui.force=0;
+    ms_footer("SEQ",ms_samples_page?"DETAILS":"SAMPLES","",0,ms_samples_page,2);ui.force=0;
 }
