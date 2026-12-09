@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// RAM-only emulator probe: no persistence, installer or legacy preset claims.
+// Browser NOR sample pool probe; no physical installation or project persistence claims.
 import fs from "node:fs";
 import assert from "node:assert/strict";
 const {instance}=await WebAssembly.instantiate(fs.readFileSync("build/emu/felucca.wasm"),{});
@@ -48,3 +48,29 @@ assert.equal(fresh.web_synth_slot(16,0),0);
 assert.equal(fresh.web_synth_export(),bankLen);
 assert.deepEqual(new Uint8Array(fresh.memory.buffer,fresh.web_synth_buffer(),bankLen),bank);
 console.log("SYNTH starter bank, sector accounting, locks, delete, MSU2 export and NOR restore passed");
+
+const saved2=new Uint8Array(fresh.memory.buffer,fresh.web_nor(),fresh.web_nor_size());
+const transfer=new Uint8Array(fresh.memory.buffer,fresh.web_synth_buffer(),fresh.web_synth_capacity());
+// Import a one-entry valid MSU2 bank for an unused slot.
+const payload=new Uint8Array(36),dv=new DataView(payload.buffer);
+payload.set([77,83,85,50]);dv.setUint32(4,36,true);dv.setUint32(12,1,true);
+dv.setUint32(16,20|(16000<<8),true);dv.setUint32(20,2,true);
+dv.setInt16(32,1234,true);dv.setInt16(34,-1234,true);
+let crc=0xffffffff;for(const b of payload.subarray(16)){crc^=b;for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+dv.setUint32(8,(~crc)>>>0,true);transfer.set(payload);
+assert.equal(fresh.web_synth_import_bank(payload.length),1);
+assert.equal(fresh.web_synth_slot(20,1),16000);
+assert.equal(fresh.web_synth_audition(20),2);
+assert.deepEqual(Array.from(new Int16Array(transfer.buffer,transfer.byteOffset,2)),[1234,-1234]);
+// Capacity failure must leave directory and payload unchanged.
+const before=saved2.slice();transfer.fill(0,0,274432);
+assert.equal(fresh.web_synth_import(21,137216,44100,0,0),0);
+assert.deepEqual(saved2,before);
+const {parseWav}=await import("./synth-sample-pool.mjs");
+const wav=new ArrayBuffer(48),v=new DataView(wav),u=new Uint8Array(wav);
+u.set([82,73,70,70],0);v.setUint32(4,40,true);u.set([87,65,86,69,102,109,116,32],8);
+v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,22050,true);v.setUint32(28,44100,true);v.setUint16(32,2,true);v.setUint16(34,16,true);
+u.set([100,97,116,97],36);v.setUint32(40,4,true);v.setInt16(44,-32768,true);v.setInt16(46,32767,true);
+const parsed=parseWav(wav);assert.equal(parsed.rate,22050);assert.deepEqual(Array.from(parsed.bytes),[0,128,255,127]);
+assert.throws(()=>parseWav(wav.slice(0,46)));
+console.log("MSU2 import, raw audition, capacity rejection and WAV rate/PCM validation passed");

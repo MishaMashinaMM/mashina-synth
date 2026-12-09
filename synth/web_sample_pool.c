@@ -17,7 +17,7 @@ static int ms_web_erase(void *ctx,uint32_t off)
 static int ms_web_program(void *ctx,uint32_t off,const void *src,unsigned n)
 {
     (void)ctx;const uint8_t *b=src;
-    if(!ms_web_range(off,n)||n>256||((off&255u)+n)>256)return 0;
+    if(!ms_web_range(off,n)||n>256)return 0; /* logical write; NOR adapter splits page crossings */
     for(unsigned i=0;i<n;++i)if((nor[off+i]&b[i])!=b[i])return 0;
     for(unsigned i=0;i<n;++i)nor[off+i]&=b[i];
     ++web_flash_writes;return 1;
