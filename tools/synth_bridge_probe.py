@@ -46,7 +46,7 @@ if WEB:
     # Legacy flash APIs must not overwrite the new catalog. The SYNTH
     # adapter owns the simulated NOR and implements its own range gate.
     inject(web, "static int st_erase(uint32_t off)", "(void)off;return -8;")
-    inject(web, "static int st_prog(uint32_t off, const void *src, uint32_t n)", "(void)off;(void)src;(void)n;return -8;")
+    inject(web, "static int st_prog(uint32_t off, const void *src, uint32_t n)       /* NOR: a write only clears bits */", "(void)off;(void)src;(void)n;return -8;")
     # Do not restore inherited legacy sessions over the SYNTH graph.
     replace(ROOT/"web"/"emu"/"felucca_web.c",
             "    autosave_boot(boot_clean);",
