@@ -1,0 +1,30 @@
+name: SYNTH Web Emulator compile probe
+on:
+  push:
+    branches: [synth-emulator-probe]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  web-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Host prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y emscripten
+          python3 -m pip install --break-system-packages Pillow fonttools
+      - name: Generate shared firmware assets (no hardware package)
+        run: python3 -c 'from tools.build import generate; generate()'
+      - name: Wire shared SYNTH engine into isolated host
+        run: |
+          python3 tools/synth_engine_removal_probe.py --sever
+          python3 tools/synth_bridge_probe.py --web
+      - name: Compile WebAssembly probe
+        run: EMU_VERSION=SYNTH-probe sh web/emu/build.sh
+      - name: Verify SYNTH boot and screen access
+        run: node web/emu/synth_probe_test.mjs

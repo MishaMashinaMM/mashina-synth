@@ -4,9 +4,13 @@
 No runnable image or installer is authorized; old UI/store is still present."""
 from pathlib import Path
 import re
+import argparse
 
 ROOT=Path(__file__).resolve().parents[1]
 SRC=ROOT/"firmware"/"src"
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--web", action="store_true", help="isolated RAM-backed Web Emulator compile probe")
+WEB=parser.parse_args().web
 
 def replace(p,old,new):
     s=p.read_text()
@@ -24,23 +28,42 @@ def inject(p,signature,code):
 # not supported. This is a size-only probe, not a runnable legacy UI.
 replace(SRC/"core.h","#define NPART 6","#define NPART 4")
 replace(SRC/"midi_control.c",'_Static_assert(NTRK == 6, "MIDI ownership has six track bits");','_Static_assert(NTRK > 0 && NTRK <= 6, "MIDI owner bits fit below pedal flag");')
-replace(SRC/"felucca.c",'#include "voice.c"','#include "../../synth/fm1_bridge.c"\n#include "voice.c"')
-# Compile the physical read-only XIP backend, not the RAM demo.
-replace(SRC/"felucca.c",'#include "storage_hw.c"','#include "storage_hw.c"\n#include "../../synth/fm1_nor.c"')
-replace(SRC/"main.c","    audio_init();","    (void)ms_hw_synth_init();\n    audio_init();")
-# Old flash writers must never be reachable in this probe. At the lowest
-# driver gate permit only updater staging, not legacy or SYNTH writes.
-replace(ROOT/"firmware"/"hal"/"fm1_flash.h",
-        "#define FL_RANGE_OK(off, n) (FL_STORE_OK(off, n) || FL_IN(off, n, FL_OTA_LO, FL_OTA_HI) || FL_LIB32_OK(off,n))",
-        "#define FL_RANGE_OK(off, n) FL_IN(off, n, FL_OTA_LO, FL_OTA_HI)")
-replace(SRC/"project.c","static void persist_boot(void)                    /* before settings_init / panel_init */\n{",
-       """static void persist_boot(void)
-{
-    uint32_t ms_irq=irq_save();
-    uint32_t ms_id=FL_FAR(fl_jedec_ram)();
-    irq_restore(ms_irq);
-    flash_ok=ms_id==0x856014u||ms_id==0xB36014u;
-    settings_fresh();return;""")
+if WEB:
+    # Use the exact same controller, mixer and note-event path as the
+    # target probe, but never include the physical NOR adapter.
+    replace(ROOT/"tests"/"hostsim.c",
+            '#include "../firmware/src/voice.c"',
+            '#include "../synth/fm1_bridge.c"\n'
+            'static int ms_hw_recall(unsigned slot) { (void)slot; return 2; }\n'
+            '#include "../firmware/src/voice.c"')
+    replace(SRC/"project.c",
+            "static void persist_boot(void)                    /* before settings_init / panel_init */\n{",
+            "static void persist_boot(void)\n{\n    flash_ok=0;settings_fresh();return;")
+    replace(ROOT/"web"/"emu"/"felucca_web.c",
+            "    audio_init();",
+            "    ms_fm1_init();\n    audio_init();")
+    # Do not restore inherited legacy sessions over the SYNTH graph.
+    replace(ROOT/"web"/"emu"/"felucca_web.c",
+            "    autosave_boot(boot_clean);",
+            "    /* SYNTH RAM probe: no legacy autosave restore. */")
+else:
+    replace(SRC/"felucca.c",'#include "voice.c"','#include "../../synth/fm1_bridge.c"\n#include "voice.c"')
+    # Compile the physical read-only XIP backend, not the RAM demo.
+    replace(SRC/"felucca.c",'#include "storage_hw.c"','#include "storage_hw.c"\n#include "../../synth/fm1_nor.c"')
+    replace(SRC/"main.c","    audio_init();","    (void)ms_hw_synth_init();\n    audio_init();")
+    # Old flash writers must never be reachable in this probe. At the lowest
+    # driver gate permit only updater staging, not legacy or SYNTH writes.
+    replace(ROOT/"firmware"/"hal"/"fm1_flash.h",
+            "#define FL_RANGE_OK(off, n) (FL_STORE_OK(off, n) || FL_IN(off, n, FL_OTA_LO, FL_OTA_HI) || FL_LIB32_OK(off,n))",
+            "#define FL_RANGE_OK(off, n) FL_IN(off, n, FL_OTA_LO, FL_OTA_HI)")
+    replace(SRC/"project.c","static void persist_boot(void)                    /* before settings_init / panel_init */\n{",
+           """static void persist_boot(void)
+    {
+        uint32_t ms_irq=irq_save();
+        uint32_t ms_id=FL_FAR(fl_jedec_ram)();
+        irq_restore(ms_irq);
+        flash_ok=ms_id==0x856014u||ms_id==0xB36014u;
+        settings_fresh();return;""")
 voice=SRC/"voice.c"
 for name in ("trk_note_on","trk_note_on_raw"):
     inject(voice,f"static void {name}(track_t *t, uint32_t note, uint32_t vel)","ms_fm1_on(t,note,vel); return;")
@@ -143,4 +166,4 @@ inject(SRC/"sing.c",
        "static void lyr_dice(const track_t *t, uint32_t lang, uint32_t seed, char *out, uint32_t max)",
        "(void)t; (void)lang; (void)seed; if(max) out[0]=0; return;")
 # Keep the original hot RAM whitelist and safety checks.
-print("SYNTH note events -> shared pool -> per-track mixer connected for compile-only probe")
+print("SYNTH note events -> shared pool -> per-track mixer connected for "+("RAM-only web" if WEB else "FM1 compile-only")+" probe")
