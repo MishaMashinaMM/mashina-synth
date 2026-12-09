@@ -232,3 +232,43 @@ MS_WEB_EXPORT unsigned web_synth_audition(unsigned k)
     if(!ms_pcm_valid(a)||ms_pcm_bytes(a)>MS_WEB_BYTES)return 0;
     memcpy(ms_web_buffer,a->data,ms_pcm_bytes(a));return a->frames;
 }
+
+/* Portable resource transfers reuse the browser transfer buffer and the
+ * existing project scratch. No additional physical write authorization. */
+MS_WEB_EXPORT unsigned web_synth_resource_export(unsigned kind,unsigned source)
+{
+    if(!ms_fm1_ready||ms_fm1_stream.busy)return 0;
+    if(kind==MS_PORTABLE_PROJECT&&source<MS_PROJECT_SLOTS){
+        const ms_nor_io *io=ms_store_io();uint32_t seq;
+        if(!io||ms_project_load_slot(io,source,&ms_save_scratch,&seq)!=1)return 0;
+    }else if((kind==MS_PORTABLE_PROJECT&&source==MS_PROJECT_SLOTS)||
+             (kind==MS_PORTABLE_PATCH&&source<MS_TRACKS)){
+        if(!ms_runtime_capture(&ms_save_scratch))return 0;
+    }else return 0;
+    return ms_portable_encode(ms_web_buffer,sizeof ms_web_buffer,&ms_save_scratch,kind,source);
+}
+MS_WEB_EXPORT unsigned web_synth_resource_import(unsigned kind,unsigned dest,unsigned n)
+{
+    if(!ms_fm1_ready||ms_fm1_stream.busy||n>sizeof ms_web_buffer)return 0;
+    if(kind==MS_PORTABLE_PATCH){
+        if(dest>=MS_TRACKS||!ms_runtime_capture(&ms_save_scratch)||
+           !ms_portable_decode(ms_web_buffer,n,kind,&ms_save_scratch,dest)||
+           !ms_runtime_preflight(&ms_save_scratch))return 0;
+        ms_sample_begin();uint32_t irq=irq_save();
+        int ok=ms_project_track_apply_prechecked(&ms_save_scratch.track[dest],&ms_fm1_pool,dest);
+        irq_restore(irq);ms_sample_end();ms_ui_return_redraw();return ok;
+    }
+    if(kind!=MS_PORTABLE_PROJECT||dest>=MS_PROJECT_SLOTS||!ms_store_authorized())return 0;
+    const ms_nor_io *io=ms_store_io();uint32_t seq;
+    if(!io||!ms_portable_decode(ms_web_buffer,n,kind,&ms_save_scratch,0)||
+       !ms_runtime_preflight(&ms_save_scratch))return 0;
+    /* Import is a saved-slot operation, not a recall. Never autosave the
+     * current working project or alter last-active preference implicitly. */
+    uint32_t irq=irq_save();ms_runtime_stop_all();irq_restore(irq);
+    int ok=ms_project_save_slot(io,dest,&ms_save_scratch,1,&seq);
+    ms_save_refresh();ms_ui_return_redraw();return ok;
+}
+MS_WEB_EXPORT unsigned web_synth_resource_load(unsigned slot)
+{
+    return slot<MS_PROJECT_SLOTS&&ms_hw_recall(slot)==0;
+}
