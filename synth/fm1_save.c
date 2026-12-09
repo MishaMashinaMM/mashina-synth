@@ -10,6 +10,9 @@ static uint8_t ms_save_slot,ms_save_action,ms_save_src,ms_save_dest,ms_save_mask
 static const char *ms_save_notice="";
 static uint32_t ms_save_sig=UINT32_MAX;
 static uint8_t ms_save_view=255;
+static uint32_t ms_save_regions[10];
+static int ms_save_region(unsigned k,uint32_t sig,unsigned full)
+{if(!full&&ms_save_regions[k]==sig)return 0;ms_save_regions[k]=sig;return 1;}
 static unsigned ms_save_on(void){return ms_fm1_ready&&!ui.home&&!ui.menu&&!ui.layer&&!name_on()&&!dlg_on()&&PAGES[ui.page].fam==FAM_SAVE;}
 static unsigned ms_save_tools(void){return str_eq(PAGES[ui.page].title,"TOOLS");}
 static void ms_save_invalidate(void){ms_save_sig=UINT32_MAX;}
@@ -211,13 +214,14 @@ static void ms_save_draw(void)
     if(sig==ms_save_sig&&!ui.force)return;
     unsigned full=ms_save_view!=tools;ms_save_view=(uint8_t)tools;
     ms_save_sig=sig;if(full)lcd_fill(0,0,240,240,T_BG);ui.force=(uint8_t)full;
+    if(ms_save_region(0,song.sel,full)){
     cv_begin(240,36,T_BG);cv_text(4,4,&AF_M,tools?"TOOLS":"PROJECTS A-D",T_VALUE);
-    char tr[4]={'T',(char)('1'+song.sel),0};cv_text_r(236,4,&AF_M,tr,T_VALUE,T_BG);cv_blit(0,0);
+    char tr[4]={'T',(char)('1'+song.sel),0};cv_text_r(236,4,&AF_M,tr,T_VALUE,T_BG);cv_blit(0,0);}
     if(!tools){
-        for(unsigned i=0;i<4;++i){uint16_t bg=i==ms_save_slot?T_VALUE:RGB(36,36,36),ink=i==ms_save_slot?T_INK:T_TEXT;
+        for(unsigned i=0;i<4;++i){if(!ms_save_region(1+i,(i==ms_save_slot)+2u*!!(ms_save_mask&(1u<<i))+4u*(ms_active_project==i),full))continue;uint16_t bg=i==ms_save_slot?T_VALUE:RGB(36,36,36),ink=i==ms_save_slot?T_INK:T_TEXT;
             cv_begin(54,48,bg);char b[2]={(char)('A'+i),0};cv_text(5,3,&AF_M,b,ink);
             cv_text(5,25,&AF_S,ms_save_mask&(1u<<i)?"SAVED":"EMPTY",ink);if(ms_active_project==i)cv_rect(44,6,5,5,ink);cv_blit(3+i*60,39);}
-    } else {
+    } else if(full) {
         cv_begin(240,48,T_BG);cv_text(4,3,&AF_S,"RESET / COPY WORKING TRACKS",T_TEXT);
         cv_text(4,25,&AF_S,"SAMPLES AND SAVED SLOTS STAY",T_DIM);cv_blit(0,39);
     }
@@ -225,18 +229,21 @@ static void ms_save_draw(void)
     static const char *const tool[]={"INIT TRACK","INIT PATCH","INIT PROJECT","COPY TRACK"};
     for(unsigned k=0;k<4;++k) {
         unsigned a=tools?SA_TRACK+k:k?SA_LOAD+k-1:0,sel=a&&a==ms_save_action;
+        if(!ms_save_region(5+k,sel+2u*(tools&&k==3&&sel?ms_save_dest:0),full))continue;
         uint16_t bg=sel?T_VALUE:RGB(36,36,36),ink=sel?T_INK:T_TEXT;
         cv_begin(116,36,bg);char key[3]={'K',(char)('1'+k),0};
         cv_text(4,1,&AF_X,key,ink);cv_text(4,14,&AF_S,tools?tool[k]:normal[k],ink);
         if(tools&&k==3&&sel){char b[4]={'T',(char)('1'+ms_save_dest),0};cv_text_r(112,1,&AF_S,b,ink,bg);}
         cv_blit(2+(k&1)*120,93+(k/2)*40);
     }
+    uint32_t notice=str_hash(ms_save_action|(ms_save_slot<<4)|(ms_save_src<<8)|(ms_save_dest<<12),ms_save_notice);
+    if(ms_save_region(9,notice,full)){
     cv_begin(240,46,T_BG);
     const char *msg=ms_save_notice[0]?ms_save_notice:ms_save_action?"OCT+ CONFIRM   OCT- CANCEL":"TURN KNOB TO SELECT ACTION";
     cv_text(4,3,&AF_S,msg,T_VALUE);
     if(ms_save_action==SA_COPY){char s[14]="T1 TO T2";s[1]=(char)('1'+ms_save_src);s[7]=(char)('1'+ms_save_dest);cv_text(4,22,&AF_M,s,T_TEXT);}
     else if(!tools&&ms_save_action){char b[10]="SLOT A";b[5]=(char)('A'+ms_save_slot);cv_text(4,22,&AF_M,b,T_TEXT);}
     else if(tools&&ms_save_action)cv_text(4,22,&AF_S,"WORKING STATE ONLY",T_TEXT);
-    cv_blit(0,176);
+    cv_blit(0,176);}
     ms_footer("SAVE",tools?"TOOLS":"PROJECT","",0,tools,2);ui.force=0;
 }
