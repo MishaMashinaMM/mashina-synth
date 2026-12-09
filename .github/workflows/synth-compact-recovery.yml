@@ -22,5 +22,9 @@ jobs:
           /tmp/legacy-nor
           cc $flags $sources synth/test_directory.c -o /tmp/legacy-dir
           /tmp/legacy-dir
+      - name: Verify mixed-depth DSP equivalence
+        run: |
+          cc -std=c11 -O2 -g -Wall -Wextra -Werror -Wno-missing-field-initializers -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie synth/pcm.c synth/engine.c synth/test_mixed_depth.c -o /tmp/mixed-depth
+          /tmp/mixed-depth
       - name: Run independent reference model
         run: node synth/probe_compact_pool.mjs
