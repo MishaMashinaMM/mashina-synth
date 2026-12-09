@@ -82,13 +82,47 @@ static void ms_runtime_stop_all(void)
     for(unsigned t=0;t<MS_TRACKS;++t)ms_runtime_stop(t);
     midi_live_split_reset();
 }
+/* All sample/reference changes share one hard-silence barrier.
+ * Physical flash writes remain locked; browser operations are serialized. */
+static void ms_sample_panic_locked(void)
+{
+    ms_pool_panic(&ms_fm1_pool);mo_flush_of((1u<<NTRK)-1u);
+    for(unsigned t=0;t<MS_TRACKS;++t){midi_silence_track(t);ms_fm1_stop(&trk[t]);}
+    for(unsigned i=0;i<MIDI_STATE_CHANNELS;++i){midi_ch[i].pedal=0;midi_ch[i].targets=0;}
+    mi_r=mi_w;kb_prev=fm1_in.notes;memset(kb_note,KB_SILENT,sizeof kb_note);
+    panic_req=panic_all_req=0;fx_clear_audio(CTL);
+}
+static void ms_sample_begin(void)
+{
+    uint32_t irq=irq_save();ms_sample_changing=1;ms_sample_panic_locked();irq_restore(irq);
+}
+static void ms_sample_end(void)
+{
+    uint32_t irq=irq_save();
+    for(unsigned t=0;t<MS_TRACKS;++t){midi_forget_track(t);ms_fm1_stop(&trk[t]);}
+    for(unsigned i=0;i<MIDI_STATE_CHANNELS;++i){midi_ch[i].pedal=0;midi_ch[i].targets=0;}
+    mi_r=mi_w;kb_prev=fm1_in.notes;ms_sample_changing=0;irq_restore(irq);ui.force=1;
+}
+static int ms_sample_revalidate(void)
+{
+    int ok=1;
+    for(unsigned t=0;t<MS_TRACKS;++t){
+        ms_part *a=&ms_fm1_pool.part[t];a->cache=0;
+        ms_fm1_stream.cache[t].valid=0;
+        if(a->configured&&!ms_pool_edit_patch(&ms_fm1_pool,t,&a->recipe)){a->plan=(ms_plan){0};ok=0;}
+    }
+    return ok;
+}
 static int ms_runtime_apply(const ms_project *p)
 {
-    if(!ms_runtime_preflight(p))return 0;
-    uint32_t irq=irq_save();ms_runtime_stop_all();
-    int ok=ms_project_apply_prechecked(p,&ms_fm1_pool,&ms_demo_catalog);
-    if(ok)ms_runtime_sync(p);
-    irq_restore(irq);return ok;
+    ms_sample_begin();int ok=ms_runtime_preflight(p);
+    if(ok){
+        uint32_t irq=irq_save();
+        ok=ms_project_apply_prechecked(p,&ms_fm1_pool,&ms_demo_catalog);
+        if(ok){ms_runtime_sync(p);midi_live_split_reset();}
+        irq_restore(irq);
+    }
+    ms_sample_end();return ok;
 }
 static int ms_hw_recall(unsigned slot)
 {
@@ -146,10 +180,10 @@ static void ms_save_oct(unsigned oct)
         else if(action==SA_COPY){dest=ms_save_dest;if(dest>=MS_TRACKS||dest==t){ms_save_invalidate();return;}
             ms_save_scratch.track[dest]=ms_save_scratch.track[t];}
         if(ms_runtime_preflight(&ms_save_scratch)){
-            uint32_t irq=irq_save();ms_runtime_stop(dest);
+            ms_sample_begin();uint32_t irq=irq_save();
             ok=ms_project_track_apply_prechecked(&ms_save_scratch.track[dest],&ms_fm1_pool,dest);
             if(ok)ms_runtime_sync_track(&ms_save_scratch.track[dest],dest,1);
-            irq_restore(irq);
+            irq_restore(irq);ms_sample_end();
             if(ok){ms_pages.edit_target[dest]=0;ms_pages.route[dest]=0;
                 for(unsigned k=0;k<MS_EDIT_TARGETS;++k)ms_pages.edit_page[dest][k]=0;}
         }

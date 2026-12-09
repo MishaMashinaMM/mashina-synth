@@ -45,6 +45,7 @@ static void ms_ui_draw_pages(unsigned section)
         unsigned count=ms_edit_count(&ms_fm1_pool,t,route);
         sig|=(mode<<25)|(count<<27);
     }
+    if(p->plan.missing_mask||p->plan.mismatch_mask||(p->direct_slot<64&&!ms_pcm_valid(&ms_demo_catalog.bank.slot[p->direct_slot])))sig^=0x80000000u;
     unsigned full=ms_ui_draw_signature==UINT32_MAX||((sig^ms_ui_draw_signature)&0xfffu)!=0||
                   (section==MS_UI_EDIT&&((sig^ms_ui_draw_signature)&(255u<<21)));
     if(full)lcd_fill(0,0,240,240,T_BG);
@@ -60,6 +61,8 @@ static void ms_ui_draw_pages(unsigned section)
         } else str_cpy(right,"OFF",sizeof right);
     }
     if(ms_active_project<4&&(section!=MS_UI_EDIT||route==MS_EDIT_PATCH))right[8]=(char)('A'+ms_active_project);
+    if(p->plan.mismatch_mask)str_cpy(right,"SAMPLE MISMATCH",sizeof right);
+    else if(p->plan.missing_mask||(p->direct_slot<64&&!ms_pcm_valid(&ms_demo_catalog.bank.slot[p->direct_slot])))str_cpy(right,"SAMPLE MISSING",sizeof right);
     cv_begin(240,24,T_BG);
     cv_text(4,4,&AF_M,top,T_VALUE);
     cv_text_r(236,4,&AF_S,right,T_VALUE,T_BG);

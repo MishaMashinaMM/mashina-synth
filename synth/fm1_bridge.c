@@ -68,6 +68,7 @@ static ms_catalog ms_demo_catalog;
 static ms_catalog_freezer ms_demo_freezer;
 static ms_pool ms_fm1_pool;
 static uint8_t ms_fm1_ready;
+static volatile uint8_t ms_sample_changing;
 static ms_local_keys ms_keybed;
 static uint8_t ms_local_mode=MS_LOCAL_ALL;
 static uint8_t ms_mute_seen;
@@ -183,7 +184,7 @@ static void ms_fm1_on(track_t *t,uint32_t note,uint32_t vel)
 {
     unsigned i=(unsigned)(t-trk);
     if (i>=MS_TRACKS || i>=trk_live || t->p[P_MUTE] || note>127 || vel>127) return;
-    if (!ms_fm1_ready) return;
+    if (!ms_fm1_ready||ms_sample_changing) return;
     uint64_t pitch=(uint64_t)ms_midi_pitch(note)*ms_edit_pitch(song.g[G_TUNE]+midi_fine[i])>>16;
     ms_pool_note_on(&ms_fm1_pool,i,note,vel,pitch>UINT32_MAX?UINT32_MAX:pitch?(uint32_t)pitch:1u);
 }

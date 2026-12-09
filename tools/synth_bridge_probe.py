@@ -75,7 +75,7 @@ voice=SRC/"voice.c"
 # Keep the inherited bounded timing queue, but all SYNTH tracks are melodic.
 inject(voice,"static int timing_is_drum(uint32_t engine)","(void)engine;return 0;")
 inject(voice,"static void trk_note_on(track_t *t, uint32_t note, uint32_t vel)",
-       "if(!t->p[P_MUTE]&&!drum_delay_enqueue(t,note,vel))ms_fm1_on(t,note,vel);return;")
+       "if(!ms_sample_changing&&!t->p[P_MUTE]&&!drum_delay_enqueue(t,note,vel))ms_fm1_on(t,note,vel);return;")
 inject(voice,"static void trk_note_on_raw(track_t *t, uint32_t note, uint32_t vel)","ms_fm1_on(t,note,vel);return;")
 inject(voice,"static void trk_note_off(track_t *t, uint32_t note)",
        "if(!drum_delay_release(t,note))ms_fm1_off(t,note);return;")
@@ -156,9 +156,11 @@ replace(SRC/"ui_input.c","        if (home_macros()) {                          
             ms_glo_turn(k,s);continue;
         }
         if(sec) {
+            unsigned sample_change=sec==MS_UI_SEL&&(!ms_ui_page(sec,song.sel)||k<2);
+            if(sample_change)ms_sample_begin();
             uint32_t irq=irq_save();
             int changed=ms_control_turn(&ms_fm1_pool,song.sel,sec,ms_ui_page(sec,song.sel),ms_ui_target(sec,song.sel),k,s);
-            irq_restore(irq);
+            irq_restore(irq);if(sample_change)ms_sample_end();
             if(changed){if(sec!=MS_UI_HOME&&!(sec==MS_UI_ENV&&ms_ui_page(sec,song.sel)==0))drum_delay_drop_track(song.sel);ui.hot_col=(uint8_t)k;ui.hot_t=40;ui.force=1;}
             continue;
         }}

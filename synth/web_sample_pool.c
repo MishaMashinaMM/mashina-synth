@@ -120,6 +120,8 @@ static void ms_web_init(void)
 }
 MS_WEB_EXPORT unsigned web_synth_ready(void){return ms_fm1_ready;}
 MS_WEB_EXPORT unsigned web_synth_render_busy(void){return ms_fm1_stream.busy;}
+MS_WEB_EXPORT unsigned web_synth_missing(unsigned t){return t<MS_TRACKS?ms_fm1_pool.part[t].plan.missing_mask:0;}
+MS_WEB_EXPORT unsigned web_synth_mismatch(unsigned t){return t<MS_TRACKS?ms_fm1_pool.part[t].plan.mismatch_mask:0;}
 MS_WEB_EXPORT unsigned web_synth_render_open(void){return ms_render_open;}
 MS_WEB_EXPORT unsigned web_synth_render_page(void){return ms_render_page;}
 MS_WEB_EXPORT unsigned web_synth_render_dest(void){return ms_render_cfg.destination;}
@@ -151,23 +153,25 @@ MS_WEB_EXPORT unsigned web_synth_slot(unsigned k,unsigned field)
 MS_WEB_EXPORT unsigned web_synth_import(unsigned k,unsigned frames,unsigned rate,unsigned lo,unsigned hi)
 {
     if(!ms_fm1_ready||k>=64||!frames||frames>MS_WEB_BYTES/2||rate<8000||rate>44100)return 0;
+    if(ms_fm1_stream.busy)return 0;
     const ms_pcm_sample a={ms_web_buffer,frames,lo,hi};
+    ms_sample_begin();ms_demo_catalog.replacing=1;
     unsigned rc=ms_catalog_import(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,k,&a,rate,&ms_web_io,1);
-    ui.force=1;return rc;
+    ms_demo_catalog.replacing=0;rc=ms_sample_revalidate()&&rc;ms_sample_end();ms_render_invalidate();return rc;
 }
 MS_WEB_EXPORT unsigned web_synth_delete(unsigned k)
 {
-    if(!ms_fm1_ready||k>=64||catalog_locked(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,k))return 0;
-    if(!ms_web_io.invalidate(ms_web_io.ctx,k))return 0;
-    unsigned rc=ms_catalog_invalidate(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,k);
-    ui.force=1;return rc;
+    if(!ms_fm1_ready||k>=64||ms_fm1_stream.busy)return 0;
+    ms_sample_begin();ms_demo_catalog.replacing=1;
+    unsigned rc=ms_web_io.invalidate(ms_web_io.ctx,k)&&ms_catalog_invalidate(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,k);
+    ms_demo_catalog.replacing=0;rc=ms_sample_revalidate()&&rc;ms_sample_end();ms_render_invalidate();return rc;
 }
 MS_WEB_EXPORT unsigned web_synth_import_bank(unsigned n)
 {
-    if(!ms_fm1_ready||n>MS_WEB_BYTES)return 0;
-    uint64_t done=0;
+    if(!ms_fm1_ready||n>MS_WEB_BYTES||ms_fm1_stream.busy)return 0;
+    uint64_t done=0;ms_sample_begin();ms_demo_catalog.replacing=1;
     unsigned rc=ms_catalog_import_bank(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,ms_web_buffer,n,&ms_web_io,1,&done);
-    ui.force=1;return rc;
+    ms_demo_catalog.replacing=0;rc=ms_sample_revalidate()&&rc;ms_sample_end();ms_render_invalidate();return rc;
 }
 static int ms_web_sink(void *ctx,const uint8_t *p,size_t n)
 {(void)ctx;if(n>MS_WEB_BYTES-ms_web_used)return 0;memcpy(ms_web_buffer+ms_web_used,p,n);ms_web_used+=(unsigned)n;return 1;}
