@@ -16,11 +16,11 @@ static const char *const ms_ui_units[]={"OSC 1","OSC 2","OSC 3","OSC 4"};
 static int32_t ms_ui_limit(int32_t x,int32_t lo,int32_t hi){return x<lo?lo:x>hi?hi:x;}
 static unsigned ms_ui_rate_pos(uint32_t inc)
 {unsigned k=0;while(k<100&&inc>ms_ui_rates[k]+(ms_ui_rates[k+1]-ms_ui_rates[k])/2)++k;return k;}
-unsigned ms_control_count(unsigned s){return s==MS_UI_SEL?2:s==MS_UI_ENV?5:s==MS_UI_LFO?3:s==MS_UI_HOME?1:0;}
+unsigned ms_control_count(unsigned s){return s==MS_UI_SEL?2:s==MS_UI_ENV?5:s==MS_UI_LFO?3:s==MS_UI_HOME?2:0;}
 const char *ms_control_title(unsigned s,unsigned p)
 {
     static const char *const sel[]={"SOURCES","PLAYBACK"},*const env[]={"AMPLITUDE","MOD 1","MOD 2","MOD 3","MOD 4"},*const lfo[]={"1-2","3-4","MOD MATRIX"};
-    return p>=ms_control_count(s)?"":s==MS_UI_SEL?sel[p]:s==MS_UI_ENV?env[p]:s==MS_UI_LFO?lfo[p]:"CONTROLS";
+    return p>=ms_control_count(s)?"":s==MS_UI_SEL?sel[p]:s==MS_UI_ENV?env[p]:s==MS_UI_LFO?lfo[p]:p?"OSC MIX":"CONTROLS";
 }
 static int ms_ui_slot(const ms_bank *b,unsigned k){return k<MS_SAMPLE_SLOTS&&ms_pcm_valid(&b->slot[k]);}
 static unsigned ms_ui_next_slot(const ms_bank *b,unsigned old,int dir,unsigned off)
@@ -251,6 +251,12 @@ int ms_control_get(const ms_pool *p,unsigned t,unsigned s,unsigned page,unsigned
             else if(k==2)ms_ui_cell(c,"UNIT","",!on?"-":d>=MS_MOD_PAIR_AMOUNT?(m.osc?"PAIR B":"PAIR A"):d>=MS_MOD_CUTOFF?"FILTER":d==MS_MOD_FOLD?"PATCH":ms_ui_units[m.osc<4?m.osc:0],m.osc,0,3,MS_BAR_SELECTOR,on&&ms_ui_units_count(r,d)>1);
             else ms_ui_cell(c,"AMOUNT","%",0,on?m.amount:0,-32768,32767,MS_BAR_BIPOLAR,on);}
     } else if(s==MS_UI_HOME) {
+        if(page){
+            static const char *const osc[]={"OSC 1","OSC 2","OSC 3","OSC 4"};
+            unsigned active=r->osc[k].enabled&&a->direct_slot>=MS_SAMPLE_SLOTS;
+            ms_ui_cell(c,osc[k],"%",active?0:r->osc[k].enabled?"DIRECT":"OFF",r->osc[k].gain,0,32768,MS_BAR_UNIPOLAR,active);
+            return 1;
+        }
         static const char *const name[]={"LEVEL","CUTOFF","ATTACK","RELEASE"};
         int32_t x=k==0?a->live.level:k==1?a->live.cutoff:k==2?a->adsr.attack_ms:a->adsr.release_ms;
         ms_ui_cell(c,name[k],k<2?"%":"ms",0,x,0,k<2?32768:10000,MS_BAR_UNIPOLAR,1);
@@ -307,6 +313,7 @@ int32_t ms_control_ratio(const ms_pool *p,unsigned t,unsigned s,unsigned page,un
     if(c.max<=c.min)return -1;
     return ms_ui_limit((c.value-c.min)*1000/(c.max-c.min),0,1000);
 }
+static int ms_macro_live_recipe(ms_pool *,unsigned,const ms_recipe *);
 int ms_control_turn(ms_pool *p,unsigned t,unsigned s,unsigned page,unsigned route,unsigned k,int32_t delta)
 {
     ms_control_cell c;if(!delta||!ms_control_get(p,t,s,page,route,k,&c)||!c.active)return 0;
@@ -332,6 +339,7 @@ int ms_control_turn(ms_pool *p,unsigned t,unsigned s,unsigned page,unsigned rout
         if(!k)a->adsr.attack_ms=(uint16_t)x;else if(k==1)a->adsr.decay_ms=(uint16_t)x;else if(k==2)a->adsr.sustain=(uint16_t)x;else a->adsr.release_ms=(uint16_t)x;
         return 1;
     } else if(s==MS_UI_HOME) {
+        if(page){if(x==r.osc[k].gain)return 0;r.osc[k].gain=(uint16_t)x;return ms_macro_live_recipe(p,t,&r);}
         if(!k)a->live.level=(uint16_t)x;else if(k==1)a->live.cutoff=(uint16_t)x;else {if(!a->adsr.enabled){ms_adsr_default(&a->adsr);ms_pool_stop_track(p,t);}if(k==2)a->adsr.attack_ms=(uint16_t)x;else a->adsr.release_ms=(uint16_t)x;}return 1;
     } else if(s==MS_UI_ENV) {if(!ms_env_set(&r.env[page-1],k,x))return 0;}
     else if(s==MS_UI_LFO) {
