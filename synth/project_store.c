@@ -679,3 +679,75 @@ int ms_project_load(const ms_nor_io *io,ms_project *s,uint32_t *seq)
 {return ms_project_load_slot(io,0,s,seq);}
 int ms_project_save(const ms_nor_io *io,const ms_project *s,unsigned auth,uint32_t *seq)
 {return ms_project_save_slot(io,0,s,auth,seq);}
+
+/* Independent portable resources. The canonical payload uses the same
+ * validated wire fields as MSP6, not C structs or raw NOR sectors. */
+#define MP_PORT_PATCH UINT32_C(0x314b534d) /* MSK1 */
+#define MP_PORT_PROJECT UINT32_C(0x314a534d) /* MSJ1 */
+static uint64_t mp_dependencies(const ms_project_track *t)
+{
+    uint64_t m=0;
+    if(t->configured)for(unsigned o=0;o<MS_PCM_OSCS;++o)
+        if(t->recipe.osc[o].enabled&&t->recipe.osc[o].slot<MS_SAMPLE_SLOTS)
+            m|=UINT64_C(1)<<t->recipe.osc[o].slot;
+    if(t->direct_slot<MS_SAMPLE_SLOTS)m|=UINT64_C(1)<<t->direct_slot;
+    if(t->direct_choice<MS_SAMPLE_SLOTS)m|=UINT64_C(1)<<t->direct_choice;
+    return m;
+}
+static void mp_patch_only(ms_project_track *dst,const ms_project_track *src)
+{
+    dst->configured=src->configured;dst->recipe=src->recipe;
+    dst->live=src->live;dst->adsr=src->adsr;
+}
+unsigned ms_portable_encode(uint8_t *b,unsigned capacity,const ms_project *p,unsigned kind,unsigned track)
+{
+    unsigned size=kind==MS_PORTABLE_PATCH?MS_PORTABLE_PATCH_BYTES:
+        kind==MS_PORTABLE_PROJECT?MS_PORTABLE_PROJECT_BYTES:0;
+    if(!b||!size||capacity<size||!ms_project_valid(p))return 0;
+    uint64_t deps=0;
+    if(kind==MS_PORTABLE_PATCH){
+        if(track>=MS_TRACKS||!p->track[track].configured)return 0;
+        ms_project_track t;ms_project_track_default(&t,0);mp_patch_only(&t,&p->track[track]);
+        mp_encode(b+MS_PORTABLE_HEAD,&t);deps=mp_dependencies(&t);
+    }else{
+        mp_meta_encode(b+MS_PORTABLE_HEAD,p);
+        for(unsigned i=0;i<MS_TRACKS;++i){
+            mp_encode(b+MS_PORTABLE_HEAD+MS_PROJECT_META+i*MS_PROJECT_TRACK_BYTES,&p->track[i]);
+            deps|=mp_dependencies(&p->track[i]);
+        }
+    }
+    mp_put(b,kind==MS_PORTABLE_PATCH?MP_PORT_PATCH:MP_PORT_PROJECT,4);
+    mp_put(b+4,size-MS_PORTABLE_HEAD,4);mp_put(b+8,(uint32_t)deps,4);mp_put(b+12,(uint32_t)(deps>>32),4);
+    mp_put(b+16,~mp_crc(mp_crc(UINT32_MAX,b,16),b+MS_PORTABLE_HEAD,size-MS_PORTABLE_HEAD),4);
+    return size;
+}
+int ms_portable_decode(const uint8_t *b,unsigned n,unsigned kind,ms_project *p,unsigned track)
+{
+    unsigned size=kind==MS_PORTABLE_PATCH?MS_PORTABLE_PATCH_BYTES:
+        kind==MS_PORTABLE_PROJECT?MS_PORTABLE_PROJECT_BYTES:0;
+    if(!b||!p||!size||n!=size||mp_get(b,4)!=(kind==MS_PORTABLE_PATCH?MP_PORT_PATCH:MP_PORT_PROJECT)||
+       mp_get(b+4,4)!=size-MS_PORTABLE_HEAD||
+       mp_get(b+16,4)!=~mp_crc(mp_crc(UINT32_MAX,b,16),b+MS_PORTABLE_HEAD,size-MS_PORTABLE_HEAD))return 0;
+    uint64_t deps=0,stored=(uint64_t)mp_get(b+8,4)|((uint64_t)mp_get(b+12,4)<<32);
+    if(kind==MS_PORTABLE_PATCH){
+        ms_project_track t,canonical;uint8_t encoded[MS_PROJECT_TRACK_BYTES];
+        if(track>=MS_TRACKS||!ms_project_valid(p)||!mp_decode(&t,b+MS_PORTABLE_HEAD)||!mp_track_valid(&t)||!t.configured)return 0;
+        ms_project_track_default(&canonical,0);mp_patch_only(&canonical,&t);mp_encode(encoded,&canonical);
+        for(unsigned i=0;i<sizeof encoded;++i)if(encoded[i]!=b[MS_PORTABLE_HEAD+i])return 0;
+        if(mp_dependencies(&canonical)!=stored)return 0;
+        mp_patch_only(&p->track[track],&canonical);
+        p->track[track].direct_slot=MS_NONE;p->track[track].direct_crc=0;
+        return 1;
+    }
+    /* Validate every field before changing the caller's project. */
+    if(!mp_meta_decode(0,b+MS_PORTABLE_HEAD,1))return 0;
+    for(unsigned i=0;i<MS_TRACKS;++i){
+        ms_project_track t;
+        if(!mp_decode(&t,b+MS_PORTABLE_HEAD+MS_PROJECT_META+i*MS_PROJECT_TRACK_BYTES)||!mp_track_valid(&t))return 0;
+        deps|=mp_dependencies(&t);
+    }
+    if(deps!=stored)return 0;
+    ms_project_default(p);mp_meta_decode(p,b+MS_PORTABLE_HEAD,1);
+    for(unsigned i=0;i<MS_TRACKS;++i)mp_decode(&p->track[i],b+MS_PORTABLE_HEAD+MS_PROJECT_META+i*MS_PROJECT_TRACK_BYTES);
+    return 1;
+}
