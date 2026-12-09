@@ -3,6 +3,7 @@
 static ms_render_settings ms_render_cfg;
 static uint8_t ms_render_open,ms_render_page,ms_render_armed,ms_render_initialized,ms_render_preview=MS_NONE;
 static uint32_t ms_render_revision,ms_render_sig=UINT32_MAX;
+static uint8_t ms_render_view=255;
 static uint64_t ms_render_saved_locks;
 static const char *ms_render_notice="";
 static uint32_t oct_taps(uint32_t pressed,int here);
@@ -75,7 +76,7 @@ static int ms_render_panel(uint32_t pressed)
         if(!ms_render_initialized){ms_render_default(&ms_render_cfg);
             for(unsigned k=0;k<64;++k)if(!ms_demo_catalog.bank.slot[k].data){ms_render_cfg.destination=(uint8_t)k;break;}
             ms_render_initialized=1;}
-        ms_save_cancel();ms_render_lock_scan();ms_render_open=1;ms_render_armed=0;ms_render_notice="";
+        ms_save_cancel();ms_render_lock_scan();ms_render_open=1;ms_render_view=255;ms_render_armed=0;ms_render_notice="";
         song.grid=0;ms_render_invalidate();return 1;
     }
     unsigned oct=oct_taps(pressed,1);
@@ -103,12 +104,7 @@ static int ms_render_panel(uint32_t pressed)
     return 1;
 }
 static void ms_render_footer(const char *status)
-{
-    cv_begin(240,18,T_BG);
-    cv_rect(3,1,43,16,T_VALUE);cv_text_in(5,1,39,&AF_S,"PLAY",T_INK,T_VALUE);
-    cv_rect(48,1,92,16,RGB(58,58,58));cv_text_in(54,1,80,&AF_S,ms_render_page?"LOOP":"RENDER",T_TEXT,RGB(58,58,58));
-    cv_text_in(143,1,69,&AF_X,status,T_VALUE,T_BG);cv_text_r(237,1,&AF_S,ms_render_page?"2/2":"1/2",T_VALUE,T_BG);cv_blit(0,222);
-}
+{ms_footer("PLAY",ms_render_page?"LOOP":"RENDER",status,0,ms_render_page,2);}
 static void ms_render_wave(void)
 {
     const ms_pcm_sample *a=&ms_demo_catalog.bank.slot[ms_render_cfg.destination];
@@ -144,13 +140,14 @@ static void ms_render_draw(void)
     for(const char *p=ms_render_notice;*p;++p)sig=sig*31u+(uint8_t)*p;
     for(const char *p=why;*p;++p)sig=sig*31u+(uint8_t)*p;
     if(sig==ms_render_sig&&!ui.force)return;
-    unsigned full=ms_render_sig==UINT32_MAX||ui.force;ms_render_sig=sig;
+    unsigned view=ms_render_page+2u*!!s->busy;
+    unsigned full=ms_render_view!=view;ms_render_view=(uint8_t)view;ms_render_sig=sig;
     if(full)lcd_fill(0,0,240,240,T_BG);ui.force=(uint8_t)full;
     char b[20],track[16]="T1  SYNTH";track[1]=(char)('1'+song.sel);
     if(ms_fm1_pool.part[song.sel].direct_slot<64)str_cpy(track+4,"DIRECT",sizeof track-4);
     cv_begin(240,27,T_BG);cv_text(4,0,&AF_M,track,T_VALUE);
-    fmt_int(b,info.free_now*4u);str_cpy(b+str_len(b),"K FREE",sizeof b-str_len(b));cv_text_r(236,0,&AF_S,b,T_VALUE,T_BG);
-    fmt_int(b,info.required*4u);str_cpy(b+str_len(b),ms_render_cfg.pcm8?"K REQUIRED / PCM8":"K REQUIRED / PCM16",sizeof b-str_len(b));cv_text(4,17,&AF_X,b,T_TEXT);
+    fmt_int(b,info.free_now*ms_demo_catalog.space.sector_bytes/1024u);str_cpy(b+str_len(b),"K FREE",sizeof b-str_len(b));cv_text_r(236,0,&AF_S,b,T_VALUE,T_BG);
+    fmt_int(b,(info.required*ms_demo_catalog.space.sector_bytes+1023u)/1024u);str_cpy(b+str_len(b),ms_render_cfg.pcm8?"K REQUIRED / PCM8":"K REQUIRED / PCM16",sizeof b-str_len(b));cv_text(4,17,&AF_X,b,T_TEXT);
     cv_text_r(236,17,&AF_X,s->busy?"WRITING":ms_render_notice[0]?ms_render_notice:why,T_VALUE,T_BG);cv_blit(0,0);
     if(s->busy){
         cv_begin(240,74,T_BG);cv_text_in(0,6,240,&AF_M,s->written<s->spec.frames?"RENDERING":"VERIFYING",T_VALUE,T_BG);
