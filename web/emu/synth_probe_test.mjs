@@ -131,7 +131,7 @@ const renderPage=screen();turn(0,1);assert.equal(ex.web_synth_render_page(),1);a
 turn(0,-1);tap(13);render(3000);
 assert.equal(ex.web_synth_render_busy(),0);
 assert.equal(ex.web_synth_slot(16,0),11025);assert.equal(ex.web_synth_slot(16,1),22050);
-assert.equal(ex.web_synth_slot(16,2),2646);assert.equal(ex.web_synth_slot(16,3),11025);assert.equal(ex.web_synth_slot(16,4),6);
+assert.equal(ex.web_synth_slot(16,2),2646);assert.equal(ex.web_synth_slot(16,3),11025);assert.equal(ex.web_synth_slot(16,4),Math.ceil(22050/16)*16);
 assert.equal(ex.web_synth_render_direct(0),255);assert.equal(ex.web_synth_render_cached(0),0);assert.equal(ex.web_synth_osc_slot(0,0),0);
 assert.deepEqual(new Uint8Array(ex.memory.buffer,ex.web_nor()+0x99000,0x4000),projectBefore);
 assert.equal(ex.web_synth_audition(16),11025);
@@ -144,7 +144,7 @@ assert.equal(ex.web_synth_slot(0,0),168);assert.equal(ex.web_synth_render_busy()
 turn(3,17);turn(5,1);tap(13);render(3500);
 assert.equal(ex.web_synth_slot(17,0),22050);assert.equal(ex.web_synth_slot(17,1),44100);
 turn(3,1);turn(0,1);turn(5,1);tap(13);render(3500);
-assert.equal(ex.web_synth_slot(18,0),22050);assert.equal(ex.web_synth_slot(18,6),8);assert.equal(ex.web_synth_slot(18,4),6);
+assert.equal(ex.web_synth_slot(18,0),22050);assert.equal(ex.web_synth_slot(18,6),8);assert.equal(ex.web_synth_slot(18,4),Math.ceil(22050/16)*16);
 assert.equal(ex.web_synth_audition(18),22050);const render8=new Int8Array(ex.memory.buffer,ex.web_synth_buffer(),22050);assert.ok(render8.some(x=>x>4)&&render8.some(x=>x< -4));
 const renderSaved=new Uint8Array(ex.memory.buffer,ex.web_nor(),ex.web_nor_size()).slice();
 const renderBoot=(await WebAssembly.instantiate(fs.readFileSync("build/emu/felucca.wasm"),{})).instance.exports;
@@ -160,11 +160,11 @@ console.log("PLAY RENDER: panel, 22/44 kHz output, loop, nonzero PCM, confirmati
 assert.equal(ex.web_synth_ready(),1);
 assert.equal(Array.from({length:64},(_,k)=>ex.web_synth_slot(k,0)).filter(Boolean).length,16);
 const used=()=>Array.from({length:64},(_,k)=>ex.web_synth_slot(k,4)).reduce((a,b)=>a+b,0);
-assert.equal(used(),20);
+assert.equal(ex.web_synth_pool_bytes(),304*1024);assert.equal(ex.web_synth_allocation_unit(),16);assert.equal(used(),47744);
 const buf=new Uint8Array(ex.memory.buffer,ex.web_synth_buffer(),ex.web_synth_capacity());
 buf.fill(0,0,4098);
 assert.equal(ex.web_synth_import(16,2049,22050,0,0),1);
-assert.equal(ex.web_synth_slot(16,4),2);
+assert.equal(ex.web_synth_slot(16,4),4112);
 assert.equal(ex.web_synth_slot(16,1),22050);
 const originalFrames=ex.web_synth_audition(0);const original=buf.slice(0,originalFrames*2);
 assert.equal(ex.web_synth_delete(0),1,"referenced slot can be deleted with panic");
@@ -172,7 +172,7 @@ assert.equal(ex.web_synth_osc_slot(0,0),0);assert.equal(ex.web_synth_missing(0)&
 buf.set(original);assert.equal(ex.web_synth_import(0,originalFrames,44100,0,originalFrames),1);
 assert.equal(ex.web_synth_missing(0)&1,0,"restoring sample reactivates oscillator");
 assert.equal(ex.web_synth_delete(16),1);
-assert.equal(used(),20);
+assert.equal(used(),47744);
 assert.equal(ex.web_synth_import(63,2049,22050,0,0),1);
 const bankLen=ex.web_synth_export();
 assert.ok(bankLen>0);
@@ -190,7 +190,7 @@ assert.equal(fresh.web_synth_glo_value(4,0,0),eqSaved);
 assert.equal(fresh.web_synth_glo_value(2,0,1),fineSaved);
 assert.equal(fresh.web_synth_glo_value(6,0,1),1);
 console.log("MSP4 project and independent device preferences restored from NOR");
-assert.equal(fresh.web_synth_slot(63,4),2);
+assert.equal(fresh.web_synth_slot(63,4),4112);
 assert.equal(fresh.web_synth_slot(16,0),0);
 assert.equal(fresh.web_synth_export(),bankLen);
 assert.deepEqual(new Uint8Array(fresh.memory.buffer,fresh.web_synth_buffer(),bankLen),bank);
@@ -282,13 +282,13 @@ assert.equal(sb.web_synth_import(40,32,22050,0,0),1);assert.equal(sbName(40),nam
 const sbBank=sbBuf.slice(0,sb.web_synth_export());sbBuf.set(sbBank);
 assert.equal(sb.web_synth_import_bank(sbBank.length),1);assert.equal(sbName(40),name);
 console.log("SEQ browser filters, exact usage, audition, named import/bank roundtrip passed");
-// 3000 signed PCM8 frames occupy one sector vs two for identical PCM16 frames.
+// 3000 signed PCM8 frames occupy 3008 aligned bytes vs 6000 for PCM16.
 const mixed8=Uint8Array.from({length:3000},(_,i)=>(i%256));
 sbBuf.set(mixed8);assert.equal(sb.web_synth_import_format(41,3000,22050,0,3000,8),1);
-assert.equal(sb.web_synth_slot(41,6),8);assert.equal(sb.web_synth_slot(41,4),1);
+assert.equal(sb.web_synth_slot(41,6),8);assert.equal(sb.web_synth_slot(41,4),3008);
 const mixed16=new Uint8Array(6000);for(let i=0;i<3000;i++)mixed16[i*2+1]=mixed8[i];
 sbBuf.set(mixed16);assert.equal(sb.web_synth_import_format(42,3000,22050,0,3000,16),1);
-assert.equal(sb.web_synth_slot(42,4),2);
+assert.equal(sb.web_synth_slot(42,4),6000);
 assert.equal(sb.web_synth_audition(41),3000);assert.deepEqual(sbBuf.slice(0,3000),mixed8);
 const mixedBank=sbBuf.slice(0,sb.web_synth_export());sbBuf.set(mixedBank);assert.equal(sb.web_synth_import_bank(mixedBank.length),1);
 assert.equal(sb.web_synth_slot(41,6),8);assert.equal(sb.web_synth_slot(42,6),16);
