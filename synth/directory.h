@@ -9,6 +9,7 @@
 typedef struct {
     uint16_t first,count,rate;
     uint32_t frames,loop_start,loop_end,crc;
+    uint8_t pcm8;
 } ms_dir_entry;
 typedef struct { ms_dir_entry slot[MS_SAMPLE_SLOTS]; char name[MS_SAMPLE_SLOTS][MS_SAMPLE_NAME]; } ms_directory;
 typedef struct {

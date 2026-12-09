@@ -34,10 +34,10 @@ int ms_nor_mount(ms_nor_store *s,ms_catalog *c,uint64_t gen,unsigned auth)
         const ms_dir_entry *a=&s->directory.slot[k];if(!a->count)continue;
         ms_extent e={a->first,a->count};uint32_t off,n;
         if(!ns_extent(e,&off,&n))goto fail;
-        const void *data=s->hal.map(s->hal.ctx,off,a->frames*2u);
-        ms_pcm_sample pcm={data,a->frames,a->loop_start,a->loop_end};
+        const void *data=s->hal.map(s->hal.ctx,off,a->frames*(a->pcm8?1u:2u));
+        ms_pcm_sample pcm={data,a->frames,a->loop_start,a->loop_end,a->pcm8};
         ms_name_copy(c->name[k],s->directory.name[k]);
-        if(!ms_pcm_valid(&pcm)||ms_bank_crc32(data,(size_t)a->frames*2u)!=a->crc||
+        if(!ms_pcm_valid(&pcm)||ms_bank_crc32(data,ms_pcm_bytes(&pcm))!=a->crc||
            !ms_catalog_publish(c,k,e,&pcm,a->rate))goto fail;
     }
     s->fault=0;s->mounted=1;s->writable=(uint8_t)!!auth;return 1;
@@ -85,7 +85,7 @@ static int ns_erase(void *x,unsigned k,ms_extent e)
         if(a->count&&e.first<a->first+a->count&&a->first<e.first+e.count)return 0;
     }
     for(uint32_t i=0;i<n;i+=MS_FLASH_SECTOR)if(!s->hal.erase(s->hal.ctx,off+i))return ns_fail(s);
-    s->pending=e;s->written=0;return 1;
+    s->pending=e;s->written=0;s->pcm8=s->catalog?s->catalog->next_pcm8:0;return 1;
 }
 static int ns_pending(ms_nor_store *s,unsigned k,ms_extent e,uint32_t *base,uint32_t *bytes)
 {
@@ -95,11 +95,12 @@ static int ns_pending(ms_nor_store *s,unsigned k,ms_extent e,uint32_t *base,uint
 static int ns_write(void *x,unsigned k,ms_extent e,uint32_t pos,const int16_t *data,unsigned n)
 {
     ms_nor_store *s=x;uint32_t off,bytes;
+    unsigned stride=s->pcm8?1u:2u;
     if(!data||!n||n>MS_STREAM_FRAMES||!ns_pending(s,k,e,&off,&bytes)||
-       pos!=s->written||pos>bytes/2||n>bytes/2-pos)return 0;
+       pos!=s->written||pos>bytes/stride||n>bytes/stride-pos)return 0;
     uint8_t buf[MS_STREAM_FRAMES*2];
-    for(unsigned i=0;i<n;++i){uint16_t v=(uint16_t)data[i];buf[2*i]=(uint8_t)v;buf[2*i+1]=(uint8_t)(v>>8);}
-    if(!s->hal.program(s->hal.ctx,off+pos*2u,buf,n*2u))return ns_fail(s);
+    for(unsigned i=0;i<n;++i){uint16_t v=(uint16_t)data[i];if(s->pcm8)buf[i]=(uint8_t)(v>>8);else {buf[2*i]=(uint8_t)v;buf[2*i+1]=(uint8_t)(v>>8);}}
+    if(!s->hal.program(s->hal.ctx,off+pos*stride,buf,n*stride))return ns_fail(s);
     s->written+=n;return 1;
 }
 static int ns_read(void *x,unsigned k,ms_extent e,uint32_t pos,int16_t *data,unsigned n)
@@ -108,26 +109,27 @@ static int ns_read(void *x,unsigned k,ms_extent e,uint32_t pos,int16_t *data,uns
     if(!data||!n||n>MS_STREAM_FRAMES||!ns_pending(s,k,e,&off,&bytes)||
        pos>s->written||n>s->written-pos)return 0;
     uint8_t buf[MS_STREAM_FRAMES*2];
-    if(!s->hal.read(s->hal.ctx,off+pos*2u,buf,n*2u))return ns_fail(s);
-    for(unsigned i=0;i<n;++i){uint32_t v=buf[2*i]|(uint32_t)buf[2*i+1]<<8;data[i]=(int16_t)(v>=32768u?(int32_t)v-65536:(int32_t)v);}
+    unsigned stride=s->pcm8?1u:2u;
+    if(!s->hal.read(s->hal.ctx,off+pos*stride,buf,n*stride))return ns_fail(s);
+    ms_pcm_sample a={buf,n,0,0,s->pcm8};for(unsigned i=0;i<n;++i)data[i]=(int16_t)ms_pcm_at(&a,i);
     return 1;
 }
 static const void *ns_map(void *x,unsigned k,ms_extent e)
 {
     ms_nor_store *s=x;uint32_t off,bytes;
     if(!ns_pending(s,k,e,&off,&bytes)||!s->written)return 0;
-    return s->hal.map(s->hal.ctx,off,s->written*2u);
+    return s->hal.map(s->hal.ctx,off,s->written*(s->pcm8?1u:2u));
 }
 static int ns_commit(void *x,unsigned k,ms_extent e,const ms_render_record *r)
 {
     ms_nor_store *s=x;uint32_t off,bytes;
     if(!r||!ns_pending(s,k,e,&off,&bytes)||!r->frames||r->frames!=s->written||
-       r->frames>bytes/2u||!ms_rate_valid(r->sample_rate))return 0;
-    const void *p=s->hal.map(s->hal.ctx,off,r->frames*2u);
-    ms_pcm_sample a={p,r->frames,r->loop_start,r->loop_end};
-    if(!ms_pcm_valid(&a)||ms_bank_crc32(p,(size_t)r->frames*2u)!=r->crc)return 0;
+       r->frames>bytes/(s->pcm8?1u:2u)||!ms_rate_valid(r->sample_rate))return 0;
+    const void *p=s->hal.map(s->hal.ctx,off,r->frames*(s->pcm8?1u:2u));
+    ms_pcm_sample a={p,r->frames,r->loop_start,r->loop_end,s->pcm8};
+    if(!ms_pcm_valid(&a)||ms_bank_crc32(p,ms_pcm_bytes(&a))!=r->crc)return 0;
     s->directory.slot[k]=(ms_dir_entry){(uint16_t)e.first,(uint16_t)e.count,(uint16_t)ms_rate_hz(r->sample_rate),
-        r->frames,r->loop_start,r->loop_end,r->crc};
+        r->frames,r->loop_start,r->loop_end,r->crc,s->pcm8};
     if(s->catalog&&s->catalog->next_name[0])ms_name_copy(s->directory.name[k],s->catalog->next_name);
     else ms_name_default(s->directory.name[k],k);
     ms_dir_io io=ns_dir_io(s);

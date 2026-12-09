@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "directory.h"
 enum { MD_HEADER=32, MD_RECORD=24+MS_SAMPLE_NAME, MD_BODY=MS_SAMPLE_SLOTS*MD_RECORD };
-#define MD_MAGIC UINT32_C(0x3344534d) /* MSD3: segmented wave pool */
+#define MD_MAGIC UINT32_C(0x3444534d) /* MSD4: segmented pool and sample depth */
 _Static_assert(MD_HEADER+MD_BODY<=MS_FLASH_SECTOR,"directory sector overflow");
 static uint32_t md_get(const uint8_t *p)
 { return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24; }
@@ -19,24 +19,26 @@ static void md_encode(uint8_t *p,const ms_dir_entry *e)
 {
     md_put(p,(uint32_t)e->first|((uint32_t)e->count<<16));
     md_put(p+4,e->frames);md_put(p+8,e->loop_start);md_put(p+12,e->loop_end);
-    md_put(p+16,e->crc);md_put(p+20,e->rate);
+    md_put(p+16,e->crc);md_put(p+20,e->rate|((uint32_t)e->pcm8<<16));
 }
 static int md_decode(ms_dir_entry *e,const uint8_t *p)
 {
     uint32_t geometry=md_get(p),rate=md_get(p+20);
-    if(rate>UINT16_MAX)return 0;
+    if(rate>0x1ffffu)return 0;
     *e=(ms_dir_entry){(uint16_t)geometry,(uint16_t)(geometry>>16),(uint16_t)rate,
-        md_get(p+4),md_get(p+8),md_get(p+12),md_get(p+16)};
+        md_get(p+4),md_get(p+8),md_get(p+12),md_get(p+16),(uint8_t)(rate>>16)};
     return 1;
 }
 static int md_add(ms_space *s,unsigned k,const ms_dir_entry *e)
 {
-    if(!e->count)return !e->first&&!e->frames&&!e->loop_start&&!e->loop_end&&!e->crc&&!e->rate;
+    if(!e->count)return !e->first&&!e->frames&&!e->loop_start&&!e->loop_end&&!e->crc&&!e->rate&&!e->pcm8;
+    if(e->pcm8>1)return 0;
+    unsigned unit=MS_FLASH_SECTOR/(e->pcm8?1u:2u);
     if(!e->frames||e->rate<MS_MIN_RATE||e->rate>MS_AUDIO_RATE||
-       e->frames>(uint32_t)e->count*(MS_FLASH_SECTOR/2u)||
+       e->frames>(uint32_t)e->count*unit||
        (e->loop_end?(e->loop_start>=e->loop_end||e->loop_end>e->frames):e->loop_start!=0))return 0;
     /* Canonical minimal sector extent. */
-    if((e->frames-1u)/(MS_FLASH_SECTOR/2u)+1u!=e->count)return 0;
+    if((e->frames-1u)/unit+1u!=e->count)return 0;
     return ms_space_restore(s,k,(ms_extent){e->first,e->count});
 }
 int ms_directory_valid(const ms_directory *d)

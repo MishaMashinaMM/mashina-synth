@@ -73,7 +73,7 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
                 uint32_t lo=(uint32_t)(((uint64_t)s->frames*e->start)>>15);
                 uint32_t hi=(uint32_t)(((uint64_t)s->frames*end+32767u)>>15);
                 ms_pcm_sample *d=&p->region[i];
-                d->data=(const uint8_t *)s->data+(size_t)lo*2u;
+                d->data=(const uint8_t *)s->data+(size_t)lo*ms_pcm_stride(s);d->pcm8=s->pcm8;
                 d->frames=hi-lo;
                 if(e->loop==MS_PCM_REGION_LOOP) d->loop_end=d->frames;
                 else if(e->loop==MS_PCM_BANK_LOOP&&s->loop_end) {
@@ -210,7 +210,7 @@ int ms_freeze_root(ms_cache *c,const ms_plan *p,int16_t *dst,size_t cap)
         dst[f]=(int16_t)y;
     }
     c->bank=p->bank; c->generation=p->generation; c->recipe=p->recipe;
-    c->sample=*s[0]; c->sample.data=dst; c->valid=1;
+    c->sample=*s[0]; c->sample.data=dst;c->sample.pcm8=0; c->valid=1;
     return 1;
 }
 int ms_voice_start(ms_voice *v,const ms_plan *p,uint32_t pitch,uint16_t velocity)

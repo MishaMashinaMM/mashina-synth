@@ -482,7 +482,7 @@ static uint32_t mp_fingerprint(const ms_bank *b,unsigned k)
     const ms_pcm_sample *a=&b->slot[k];uint8_t meta[16];
     mp_put(meta,a->frames,4);mp_put(meta+4,a->loop_start,4);
     mp_put(meta+8,a->loop_end,4);mp_put(meta+12,ms_rate_hz(b->sample_rate[k]),4);
-    return ~mp_crc(mp_crc(UINT32_MAX,meta,16),a->data,a->frames*2u);
+    return ~mp_crc(mp_crc(UINT32_MAX,meta,16),a->data,(unsigned)ms_pcm_bytes(a));
 }
 int ms_project_capture(ms_project *s,const ms_pool *p,const ms_catalog *c,unsigned selected,unsigned local_all)
 {
