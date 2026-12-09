@@ -1,7 +1,7 @@
 name: SYNTH expanded pool native memory audit
 on:
   push:
-    branches: [synth-expanded-pool, synth-compact-pool-probe]
+    branches: [synth-expanded-pool, synth-compact-pool-probe, synth-emulator-probe]
   workflow_dispatch:
 permissions:
   contents: read
