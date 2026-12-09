@@ -3,18 +3,18 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-typedef struct {uint8_t flash[MS_STORE_HI-MS_STORE_LO];unsigned writes,fail;} mock;
+typedef struct {uint8_t flash[MS_WAVE_RETIRED_HI-MS_WAVE_TAIL_LO];unsigned writes,fail;} mock;
 static int range(uint32_t off,unsigned n)
-{return n&&off>=MS_STORE_LO&&off<MS_STORE_HI&&n<=MS_STORE_HI-off;}
+{return ms_flash_wave_range(off,n)||ms_flash_dir_range(off,n)||ms_flash_project_range(off,n);}
 static int read_n(void *x,uint32_t off,void *p,unsigned n)
-{mock *m=x;assert(range(off,n));memcpy(p,m->flash+off-MS_STORE_LO,n);return 1;}
+{mock *m=x;assert(range(off,n));memcpy(p,m->flash+off-MS_WAVE_TAIL_LO,n);return 1;}
 static int erase_n(void *x,uint32_t off)
-{mock *m=x;assert(range(off,4096)&&!(off&4095));if(++m->writes==m->fail)return 0;memset(m->flash+off-MS_STORE_LO,255,4096);return 1;}
+{mock *m=x;assert(range(off,4096)&&!(off&4095));if(++m->writes==m->fail)return 0;memset(m->flash+off-MS_WAVE_TAIL_LO,255,4096);return 1;}
 static int prog_n(void *x,uint32_t off,const void *src,unsigned n)
-{mock *m=x;assert(range(off,n));const uint8_t *p=src;uint8_t *q=m->flash+off-MS_STORE_LO;
+{mock *m=x;assert(range(off,n));const uint8_t *p=src;uint8_t *q=m->flash+off-MS_WAVE_TAIL_LO;
  unsigned limit=++m->writes==m->fail?n/2:n;for(unsigned i=0;i<limit;++i){assert((q[i]&p[i])==p[i]);q[i]&=p[i];}return limit==n;}
 static const void *map_n(void *x,uint32_t off,unsigned n)
-{mock *m=x;assert(ms_flash_wave_range(off,n));return m->flash+off-MS_STORE_LO;}
+{mock *m=x;assert(ms_flash_wave_range(off,n));return m->flash+off-MS_WAVE_TAIL_LO;}
 static int save_recipe(void *x,unsigned t,const ms_recipe *r,const ms_live *l,const ms_render_spec *spec)
 {(void)x;(void)t;(void)r;(void)l;(void)spec;return 1;} /* journal tested separately later */
 static int finish(ms_stream *s,ms_pool *p){int rc;do{rc=ms_stream_step(s,p);}while(!rc);return rc;}

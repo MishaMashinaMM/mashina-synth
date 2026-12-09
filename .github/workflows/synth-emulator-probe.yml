@@ -1,7 +1,7 @@
 name: SYNTH Web Emulator compile probe
 on:
   push:
-    branches: [synth-emulator-probe]
+    branches: [synth-emulator-probe, synth-expanded-pool]
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "directory.h"
 enum { MD_HEADER=32, MD_RECORD=24+MS_SAMPLE_NAME, MD_BODY=MS_SAMPLE_SLOTS*MD_RECORD };
-#define MD_MAGIC UINT32_C(0x3244534d) /* MSD2: names */
+#define MD_MAGIC UINT32_C(0x3344534d) /* MSD3: segmented wave pool */
 _Static_assert(MD_HEADER+MD_BODY<=MS_FLASH_SECTOR,"directory sector overflow");
 static uint32_t md_get(const uint8_t *p)
 { return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24; }
@@ -53,8 +53,8 @@ static int md_scan(const ms_dir_io *io,uint32_t base,uint32_t *seq,ms_directory 
     if(!io->read(io->ctx,base,h,sizeof h))return -1;
     if(md_get(h)!=MD_MAGIC||md_get(h+8)!=MD_BODY||
        md_get(h+12)!=MS_WAVE_LO||md_get(h+16)!=MS_WAVE_HI||
-       md_get(h+24)!=0||md_get(h+28)!=0)return 0;
-    uint32_t crc=md_crc(UINT32_MAX,h,20);
+       md_get(h+24)!=MS_WAVE_TAIL_LO||md_get(h+28)!=MS_WAVE_RETIRED_LO)return 0;
+    uint32_t crc=md_crc(md_crc(UINT32_MAX,h,20),h+24,8);
     ms_space space;
     if(!ms_space_init(&space,MS_WAVE_SECTORS,MS_FLASH_SECTOR))return 0;
     for(unsigned k=0;k<MS_SAMPLE_SLOTS;++k) {
@@ -97,8 +97,8 @@ int ms_directory_commit(const ms_dir_io *io,const ms_directory *d,unsigned initi
     uint32_t dest=base==MS_DIR_A?MS_DIR_B:MS_DIR_A,next=old+1u;
     uint8_t h[MD_HEADER]={0},b[MD_RECORD],verify[MD_RECORD];
     md_put(h,MD_MAGIC);md_put(h+4,next);md_put(h+8,MD_BODY);
-    md_put(h+12,MS_WAVE_LO);md_put(h+16,MS_WAVE_HI);
-    uint32_t crc=md_crc(UINT32_MAX,h,20);
+    md_put(h+12,MS_WAVE_LO);md_put(h+16,MS_WAVE_HI);md_put(h+24,MS_WAVE_TAIL_LO);md_put(h+28,MS_WAVE_RETIRED_LO);
+    uint32_t crc=md_crc(md_crc(UINT32_MAX,h,20),h+24,8);
     if(!io->erase(io->ctx,dest))return 0;
     for(unsigned k=0;k<MS_SAMPLE_SLOTS;++k) {
         uint32_t off=dest+MD_HEADER+k*MD_RECORD;

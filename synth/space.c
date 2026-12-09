@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "space.h"
+#include "flash_layout.h"
+static unsigned space_boundary(const ms_space *s,unsigned i)
+{return s->sectors==MS_WAVE_SECTORS&&s->sector_bytes==MS_FLASH_SECTOR?ms_flash_wave_segment_end(i):s->sectors;}
 static int space_overlap(ms_extent a,ms_extent b)
 {
     return a.count&&b.count&&a.first<b.first+b.count&&b.first<a.first+a.count;
@@ -15,7 +18,7 @@ int ms_space_valid(const ms_space *s)
     for(unsigned i=0;i<MS_SAMPLE_SLOTS;++i) {
         ms_extent a=s->track[i];
         if(!a.count) { if(a.first) return 0; continue; }
-        if(a.first>=s->sectors||a.count>s->sectors-a.first) return 0;
+        if(a.first>=s->sectors||a.count>space_boundary(s,a.first)-a.first) return 0;
         for(unsigned j=0;j<i;++j) if(space_overlap(a,s->track[j])) return 0;
     }
     return 1;
@@ -58,11 +61,12 @@ unsigned ms_space_plan(const ms_space *s,unsigned t,uint32_t bytes,ms_space_info
     uint32_t end=0,best=UINT32_MAX;
     for(unsigned i=0;i<=n;++i) {
         uint32_t next=i<n?v[i].first:s->sectors;
-        uint32_t gap=next-end;
-        if(gap>out->largest) out->largest=gap;
-        /* Best fit: retain larger holes for future long samples. */
-        if(gap>=out->required&&(!out->place.count||gap<best)) {
-            best=gap; out->place=(ms_extent){end,out->required};
+        for(uint32_t begin=end;begin<next;){
+            uint32_t limit=space_boundary(s,begin);if(limit>next)limit=next;
+            uint32_t gap=limit-begin;
+            if(gap>out->largest)out->largest=gap;
+            if(gap>=out->required&&(!out->place.count||gap<best)){best=gap;out->place=(ms_extent){begin,out->required};}
+            begin=limit;
         }
         if(i<n) end=v[i].first+v[i].count;
     }
@@ -86,10 +90,10 @@ int ms_space_move(const ms_space *s,unsigned *track,ms_extent *dst)
     unsigned n=space_sorted(s,MS_SAMPLE_SLOTS,v,idx);
     uint32_t end=0;
     for(unsigned i=0;i<n;++i) {
-        uint32_t gap=v[i].first-end;
-        for(unsigned j=i;j<n;++j) if(v[j].count<=gap) {
-            *track=idx[j]; *dst=(ms_extent){end,v[j].count};
-            return 1;
+        for(unsigned begin=end;begin<v[i].first;){
+            unsigned limit=space_boundary(s,begin);if(limit>v[i].first)limit=v[i].first;
+            for(unsigned j=i;j<n;++j)if(v[j].count<=limit-begin){*track=idx[j];*dst=(ms_extent){begin,v[j].count};return 1;}
+            begin=limit;
         }
         end=v[i].first+v[i].count;
     }

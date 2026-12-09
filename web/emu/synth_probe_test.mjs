@@ -207,8 +207,8 @@ assert.equal(fresh.web_synth_slot(20,1),16000);
 assert.equal(fresh.web_synth_audition(20),2);
 assert.deepEqual(Array.from(new Int16Array(transfer.buffer,transfer.byteOffset,2)),[1234,-1234]);
 // Capacity failure must leave directory and payload unchanged.
-const before=saved2.slice();transfer.fill(0,0,274432);
-assert.equal(fresh.web_synth_import(21,137216,44100,0,0),0);
+const before=saved2.slice();transfer.fill(0,0,319488);
+assert.equal(fresh.web_synth_import(21,159744,44100,0,0),0);
 assert.deepEqual(saved2,before);
 const {parseWav}=await import("./synth-sample-pool.mjs");
 const wav=new ArrayBuffer(48),v=new DataView(wav),u=new Uint8Array(wav);

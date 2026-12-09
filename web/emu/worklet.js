@@ -14,7 +14,7 @@
 // MPR1 project banks are inside the former FUN project interval.
 // Only non-erased 4 KiB sectors are retained; OTA/bootloader sectors remain
 // intentionally excluded. This does NOT enable experimental firmware flags.
-export const STORE_AREAS = [[0x97000, 0xE0000], [0xE5000, 0xE7000],
+export const STORE_AREAS = [[0x8B000,0x93000], [0x97000, 0xE0000], [0xE5000, 0xE8000],
                             [0xEA000, 0xF2000], [0xFC000, 0x100000]];
 export function storeSectors(nor) {
   const out = {};

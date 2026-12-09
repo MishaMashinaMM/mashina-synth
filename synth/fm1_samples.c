@@ -117,7 +117,7 @@ static void ms_samples_draw(void)
     cv_begin(240,34,T_BG);
     cv_text(4,1,&AF_M,"SAMPLE POOL",T_VALUE);
     fmt_int(b,pop);ms_samples_append(b,sizeof b,"/64");cv_text_r(236,2,&AF_S,b,T_VALUE,T_BG);
-    fmt_int(b,used*4u);ms_samples_append(b,sizeof b," / 268 KiB");
+    fmt_int(b,used*4u);ms_samples_append(b,sizeof b," / ");fmt_int(b+str_len(b),cap*4u);ms_samples_append(b,sizeof b," KiB");
     cv_text(4,20,&AF_X,b,T_TEXT);fmt_int(b,(cap-used)*4u);ms_samples_append(b,sizeof b," KiB FREE");
     cv_text_r(236,20,&AF_X,b,T_VALUE,T_BG);
     cv_rect(4,31,232,3,RGB(58,58,58));if(cap)cv_rect(4,31,232u*used/cap,3,T_VALUE);cv_blit(0,0);

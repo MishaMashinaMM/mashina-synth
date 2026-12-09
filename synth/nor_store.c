@@ -16,7 +16,7 @@ int ms_nor_init(ms_nor_store *s,const ms_nor_io *io)
 static int ns_extent(ms_extent e,uint32_t *base,uint32_t *bytes)
 {
     if(!e.count||e.first>=MS_WAVE_SECTORS||e.count>MS_WAVE_SECTORS-e.first)return 0;
-    *base=MS_WAVE_LO+e.first*MS_FLASH_SECTOR;*bytes=e.count*MS_FLASH_SECTOR;
+    *base=ms_flash_wave_address(e.first);*bytes=e.count*MS_FLASH_SECTOR;
     return ms_flash_wave_range(*base,*bytes);
 }
 static int ns_ready(const ms_nor_store *s)
