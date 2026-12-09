@@ -14,6 +14,7 @@
 #include "../../synth/freeze_stream.c"
 #include "../../synth/space.c"
 #include "../../synth/catalog.c"
+#include "../../synth/directory.c"
 #include "../../synth/grain_page.c"
 #include "../../synth/env_page.c"
 #include "../../synth/filter_page.c"
@@ -67,7 +68,7 @@ static ms_local_keys ms_keybed;
 static uint8_t ms_local_mode=MS_LOCAL_ALL;
 static uint8_t ms_mute_seen;
 /* Shared RAM mock only; the eventual NOR layout must be audited. */
-enum { MS_DEMO_SECTORS=32, MS_DEMO_SECTOR_FRAMES=128 };
+enum { MS_DEMO_SECTORS=20, MS_DEMO_SECTOR_FRAMES=128 };
 static int16_t ms_demo_samples[MS_DEMO_SECTORS*MS_DEMO_SECTOR_FRAMES];
 static ms_stream ms_fm1_stream;
 static int ms_demo_save(void *ctx,unsigned t,const ms_recipe *r,const ms_live *l,const ms_render_spec *spec)
@@ -157,7 +158,7 @@ static void ms_fm1_init(void)
     /* Boot-time smoke harness: the device generates a new separate sample
      * from the same recipe, before audio starts. No external render required. */
     for(unsigned i=0;i<MS_TRACKS;++i) {
-        const ms_render_spec spec={384u+i*160u,168,32,1,(uint16_t)(i==2?22050:i==3?11025:44100)};
+        const ms_render_spec spec={256u+i*128u,96,24,1,(uint16_t)(i==2?22050:i==3?11025:44100)};
         if(!ms_catalog_freeze_begin(&ms_demo_freezer,i,60+i,&spec,1)) return;
         int rc;
         do { rc=ms_stream_step(&ms_fm1_stream,&ms_fm1_pool); } while(!rc);

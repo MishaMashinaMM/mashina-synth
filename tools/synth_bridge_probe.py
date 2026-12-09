@@ -20,6 +20,9 @@ def inject(p,signature,code):
     assert n==1,(p,signature)
     p.write_text(s)
 
+# Match the actual four-track instrument; old project format is deliberately
+# not supported. This is a size-only probe, not a runnable legacy UI.
+replace(SRC/"core.h","#define NPART 6","#define NPART 4")
 replace(SRC/"felucca.c",'#include "voice.c"','#include "../../synth/fm1_bridge.c"\n#include "voice.c"')
 replace(SRC/"main.c","    audio_init();","    ms_fm1_init();\n    audio_init();")
 voice=SRC/"voice.c"
