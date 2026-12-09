@@ -1,3 +1,4 @@
+import {inspectSynth,MAX_SYNTH_BYTES} from "./synth-collection.mjs";
 // SPDX-License-Identifier: GPL-3.0-only
 // WAV import preserves supported source rates; stereo is downmixed.
 export function parseWav(input,allowResample=false) {
@@ -80,6 +81,10 @@ export function inspectResource(bytes,kind){
 }
 export function createSynthPool(root){
   root.innerHTML=`<style>#synth-pool{background:#1d1d1f;color:#eee;border-color:#555}#synth-pool h2{color:#FFD430;margin:0}#synth-pool p{color:#ddd}#synth-pool .sp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;margin:12px 0}#synth-pool button{color:inherit;background:#2f2f32;border:1px solid #777;border-radius:4px}#synth-pool .sp-grid button{text-align:left;min-height:48px}#synth-pool button.selected{border-color:#FFD430;outline:1px solid #FFD430}#synth-pool button:disabled{opacity:.45}#synth-pool .sp-actions{display:flex;flex-wrap:wrap;gap:8px}#synth-pool progress{width:100%;accent-color:#FFD430}</style>
+    <h2>COMPLETE COLLECTION</h2>
+    <p>One .SYNTH file includes every sample, saved project and current working project. Import replaces the collection, including empty slots.</p>
+    <div class="sp-actions"><label><input type="checkbox" class="sp-prefs" checked> Include / restore device preferences</label><button data-a="collection-export">Export all .SYNTH</button><button data-a="collection-import">Import all .SYNTH</button></div>
+    <input hidden type="file" class="sp-collection" accept=".synth"><hr>
     <h2>SAMPLE POOL</h2><p>64 slots · PCM8 / PCM16 mono · 304 KiB · 16-byte allocation</p>
     <progress max="311296" value="0"></progress><p class="sp-cap">Switch on to inspect the pool.</p>
     <div class="sp-grid"></div><p class="sp-detail">Select a slot.</p>
@@ -91,7 +96,7 @@ export function createSynthPool(root){
     <hr><h2>PROJECTS</h2><p class="sp-projects">Saved slots A–D.</p>
     <div class="sp-actions"><label>Export source <select class="sp-project-source"><option value="4">Working project</option><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option></select></label><button data-a="project-export">Export .PROJECT</button></div>
     <div class="sp-actions"><label>Destination <select class="sp-project-dest"><option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option></select></label><button data-a="project-import">Import .PROJECT</button><button data-a="project-load">Recall slot</button></div>
-    <input hidden type="file" class="sp-resource" accept=".patch,.project"><p class="sp-deps">Patch and project files reference sample slots. Export the .SMP bank separately for a complete backup.</p>
+    <input hidden type="file" class="sp-resource" accept=".patch,.project"><p class="sp-deps">Patch and project files reference sample slots. Use Export all .SYNTH for a complete backup.</p>
     <p role="status" class="sp-status">Switch on the emulator first.</p><p class="sp-persist">Samples are saved in this browser. Export a bank for backup. Sample changes stop all notes. Referenced slots may be replaced; incompatible oscillators stay suspended until a suitable sample is available. Bank import merges the listed slots.</p>`;
   const q=s=>root.querySelector(s), grid=q(".sp-grid"), status=q(".sp-status"), cap=q(".sp-cap"),detail=q(".sp-detail");
   let port=null,ac=null,selected=0,slots=Array.from({length:64},()=>[0,0,0,0,0,0]),busy=false,id=0,pending=null,source=null,selectionAtPicker=0,capacity=304*1024,projects=0,active=255,resourcePicker=null,downloadName="";
@@ -112,6 +117,8 @@ export function createSynthPool(root){
     const a=e.target.closest("[data-a]")?.dataset.a;if(!a||busy||!port)return;
     if(a==="wav"){selectionAtPicker=selected;q(".sp-wav").click();}
     else if(a==="bank")q(".sp-bank").click();
+    else if(a==="collection-export")request(a,{includePrefs:q(".sp-prefs").checked});
+    else if(a==="collection-import")q(".sp-collection").click();
     else if(a==="delete"){if(confirm("Delete "+label(selected)+"?"))request("delete");}
     else if(a==="patch-export"||a==="project-export"){
       const kind=a==="patch-export"?1:2,source=Number(q(kind===1?".sp-track":".sp-project-source").value);
@@ -134,6 +141,19 @@ export function createSynthPool(root){
     const f=e.target.files[0];e.target.value="";if(!f||!confirm("Merge this sample bank into the sample pool? Listed slots may be replaced."))return;
     try{const bytes=new Uint8Array(await f.arrayBuffer());if(busy)throw Error("Another operation is active");request("bank",{bytes});}catch(err){status.textContent=err.message;}
   });
+  q(".sp-collection").addEventListener("change",async e=>{
+    const f=e.target.files[0];e.target.value="";if(!f)return;
+    try{
+      if(f.size>MAX_SYNTH_BYTES)throw Error("Collection too large");
+      const bytes=new Uint8Array(await f.arrayBuffer()),a=inspectSynth(bytes);
+      const restorePrefs=q(".sp-prefs").checked&&!!a.prefs;
+      const summary=a.samples.length+" samples, "+a.saved.filter(Boolean).length+" saved projects and working project."+
+        (a.missing.length?"\nMissing referenced slots: "+a.missing.map(label).join(", ")+" (preserved as missing).":"")+
+        "\nDevice preferences: "+(restorePrefs?"restore from file":"keep current")+".";
+      if(busy)throw Error("Another operation is active");
+      if(confirm("Replace ALL samples and projects, including unsaved edits? Export your current collection first.\n"+summary))request("collection-import",{bytes,restorePrefs});
+    }catch(err){status.textContent=err.message;}
+  });
   q(".sp-resource").addEventListener("change",async e=>{
     const f=e.target.files[0],target=resourcePicker;resourcePicker=null;e.target.value="";if(!f||!target)return;
     try{
@@ -154,6 +174,10 @@ export function createSynthPool(root){
       if(m.id!==id)return;busy=false;slots=m.slots;capacity=m.capacity||capacity;projects=m.projects||0;active=m.active??255;const a=pending;pending=null;render();
       if(m.error){status.textContent=m.error;return;}
       status.textContent=a==="list"?"Sample pool ready.":a+" complete.";
+      if(a==="collection-export"&&m.data){
+        const url=URL.createObjectURL(new Blob([m.data],{type:"application/octet-stream"}));const link=document.createElement("a");link.href=url;link.download="MASHINA.SYNTH";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      }
+      if(a==="collection-import"){if(source)try{source.stop();}catch{}status.textContent="Collection restored and verified. Working edits are live; save a project to retain them on restart.";}
       if(a==="export"&&m.data){const url=URL.createObjectURL(new Blob([m.data],{type:"application/octet-stream"}));const link=document.createElement("a");link.href=url;link.download="MASHINA-SYNTH.SMP";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
       if(a==="resource-export"&&m.data){
         const deps=inspectResource(m.data,downloadName.endsWith(".PATCH")?1:2);
@@ -163,6 +187,6 @@ export function createSynthPool(root){
       if(a==="audition"&&m.data){if(source)try{source.stop();}catch{}const d=new DataView(m.data.buffer,m.data.byteOffset,m.data.byteLength);const stride=(m.depth||16)/8,buf=ac.createBuffer(1,m.data.length/stride,m.rate),out=buf.getChannelData(0);for(let i=0;i<out.length;i++)out[i]=stride===1?d.getInt8(i)/128:d.getInt16(i*2,true)/32768;source=ac.createBufferSource();source.buffer=buf;source.connect(ac.destination);source.start();}
     },
     refresh(){request("list");},
-    persistenceWarning(){q(".sp-persist").textContent="Browser storage unavailable. Export your sample bank and projects before closing this page.";}
+    persistenceWarning(){q(".sp-persist").textContent="Browser storage unavailable. Export a .SYNTH collection before closing this page.";}
   };
 }
