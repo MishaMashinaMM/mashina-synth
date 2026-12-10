@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import {pack7,probeTrialPorts} from "../build/installer/fm1ota.js";
+function mock(inputs,outputs,routes){
+    const ins=inputs.map((name,i)=>({id:"i"+i,name,state:"connected",open:async()=>{}}));
+    const outs=outputs.map((name,j)=>({id:"o"+j,name,state:"connected",open:async()=>{},send(bytes){
+        // Detection must never issue UPGRADE or write anything.
+        assert.deepEqual(bytes,[0xf0,0,0x32,0x45,0,0,0,0x40,0x7f,0xf7]);
+        for(const [out,input,identity] of routes){
+            if(out!==j)continue;
+            const d=Array(34).fill(0);d[1]=0x59;d[2]=0x11;
+            [...identity].forEach((c,k)=>d[6+k]=c.charCodeAt(0));
+            ins[input].onmidimessage?.({data:[0xf0,...pack7(d),0xf7]});
+        }
+    }}));
+    return {inputs:new Map(ins.map(i=>[i.id,i])),outputs:new Map(outs.map(o=>[o.id,o]))};
+}
+const scan=a=>probeTrialPorts(a,()=>{},{hs:5});
+let r=await scan(mock([],[],[]));assert.match(r.reason,/No bidirectional/);
+r=await scan(mock(["FM-1","Virtual MIDI"],["FM-1","Virtual MIDI"],[[0,0,"FM-1_917"]]));assert.equal(r.device.id.text,"FM-1_917");
+r=await scan(mock(["Android MIDI"],["Android MIDI"],[[0,0,"FM-1_917"]]));assert.equal(r.device.id.text,"FM-1_917");
+r=await scan(mock(["USB MIDI","USB MIDI"],["USB MIDI","USB MIDI"],[[1,1,"FM-1_917"]]));assert.equal(r.device.input.id,"i1");assert.equal(r.device.output.id,"o1");
+r=await scan(mock(["Unknown input"],["Unknown output"],[[0,0,"ota-FM-1_918"]]));assert.equal(r.device.id.text,"ota-FM-1_918");
+await assert.rejects(scan(mock(["FM-1 A","FM-1 B"],["FM-1 A","FM-1 B"],[[0,0,"FM-1_917"],[1,1,"FM-1_917"]])),/More than one FM1/);
+r=await scan(mock(["Virtual MIDI"],["Virtual MIDI"],[]));assert.match(r.reason,/No FM1 identity/);
+console.log("SYNTH MIDI discovery: zero ports, extra virtual ports, duplicate Android port labels, loader and ambiguous multiple FM1 safeguards passed");

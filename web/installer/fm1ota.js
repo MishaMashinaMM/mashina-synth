@@ -317,14 +317,78 @@ export class Updater {
   }
 }
 
+
+// Trial discovery: count responding FM1 endpoint pairs, not every MIDI port
+// visible to the OS. Identity probes never send UPGRADE or write requests.
+const livePorts=ports=>[...ports.values()].filter(p=>p.state!=="disconnected");
+export async function probeTrialPorts(access,log=()=>{},times={}){
+    const ins=livePorts(access.inputs),outs=livePorts(access.outputs);
+    const desc=p=>p.name||"(unnamed)";
+    const inventory="MIDI inputs ("+ins.length+"): "+ins.map(desc).join(", ")+"\nMIDI outputs ("+outs.length+"): "+outs.map(desc).join(", ");
+    log(inventory);
+    if(!ins.length||!outs.length)return {device:null,reason:"No bidirectional MIDI ports detected. Check USB OTG/data cable, FM1 power and MIDI permission."};
+    const pairs=[];
+    for(const i of ins){
+        let candidates=outs.filter(o=>i.name&&o.name&&(i.name===o.name||portBase(i.name)===portBase(o.name)));
+        if(!candidates.length){
+            const named=outs.filter(o=>PORT_RE.test(o.name||""));
+            if(PORT_RE.test(i.name||"")&&named.length===1)candidates=named;
+            else if(ins.length===1&&outs.length===1)candidates=outs;
+        }
+        for(const o of candidates)pairs.push([i,o]);
+    }
+    if(pairs.length>32)throw fail("ambiguous","Too many possible MIDI endpoint pairs. Disconnect other MIDI devices.");
+    const found=[];
+    for(const [input,output] of pairs){
+        let link;
+        try{
+            await input.open();await output.open();
+            link=new Link(input,output);
+            const id=await handshake(link,1,times.hs??1000);
+            if(id&&(id.model==="FM-1"||id.model==="ota-FM-1")){
+                log("FM1 identity: "+id.text+" ["+desc(input)+" / "+desc(output)+"]");
+                found.push({input,output,id,name:desc(input)});
+            }
+        }catch(e){log("Port "+desc(input)+": "+(e.message||String(e)));}
+        finally{if(link)link.close();}
+    }
+    if(found.length>1)throw fail("ambiguous","More than one FM1 endpoint pair answered. Disconnect other FM1 units or use a single unambiguous MIDI port.");
+    if(!found.length)return {device:null,reason:"No FM1 identity reply from "+pairs.length+" candidate MIDI pair(s). Check OTG, USB data mode, Chrome MIDI permission and other apps using MIDI."};
+    return {device:found[0],reason:""};
+}
+
+class TrialUpdater extends Updater {
+    async find(filter,{tries=1}={}){
+        for(let k=0;k<tries;k++){
+            if(k){await sleep(this.t.backoff*k);if(this.refresh){try{this.access=await this.refresh();}catch(_){}}}
+            const result=await probeTrialPorts(this.access,line=>{
+                // Suppress identical inventory/reply lines while polling reconnect.
+                if(!this.reported)this.reported=new Set();
+                if(!this.reported.has(line)){this.reported.add(line);this.log(line);}
+            },this.t);
+            this.trialReason=result.reason;
+            const d=result.device;
+            if(d&&(!filter||filter(d.id)))return {link:new Link(d.input,d.output),id:d.id,name:d.name};
+            if(d)this.trialReason="Detected "+d.id.text+" but this firmware/loader is not accepted for the requested operation.";
+        }
+        return null;
+    }
+    notFound(){return fail("notfound",this.trialReason||"No FM1 identity reply.");}
+}
+
+export async function detectSynthTrial({log=()=>{}}={}){
+    const access=await navigator.requestMIDIAccess({sysex:true});
+    const r=await probeTrialPorts(access,log);
+    if(!r.device)throw fail("notfound",r.reason);
+    return r.device.id.text;
+}
+
 import {productOf,logicalImage} from "./fm1pkg.js";
 export async function installSynthTrial(raw,{resume=false,log=()=>{}}={}){
     const product=productOf(raw);
     if(product!=="FM-1_918")throw Error("Wrong SYNTH package identity");
     const access=await navigator.requestMIDIAccess({sysex:true});
-    const live=p=>[...p.values()].filter(v=>v.state!=="disconnected");
-    if(live(access.inputs).length!==1||live(access.outputs).length!==1)throw Error("Disconnect other MIDI devices (including virtual ports); exactly one FM1 input and output required.");
-    const updater=new Updater(access,log,{refresh:()=>navigator.requestMIDIAccess({sysex:true})});
+    const updater=new TrialUpdater(access,log,{refresh:()=>navigator.requestMIDIAccess({sysex:true})});
     const step=(name,n)=>{if(typeof n!=="number"||n===1||n%128===0)log(name+(n===undefined?"":" "+n));};
     const image=logicalImage(raw);
     if(resume){if(!await updater.resume(image,step,product))throw Error("Matching SYNTH trial loader not found or transfer unfinished");}

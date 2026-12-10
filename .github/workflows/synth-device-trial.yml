@@ -63,6 +63,7 @@ jobs:
           cc -O2 -std=c11 -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie tests/synth_loader_test.c -o /tmp/synth-loader-test
           /tmp/synth-loader-test build/installer/mashina-synth-trial.fwsc
           node --input-type=module -e "import('./build/installer/fm1ota.js').then(m=>{if(typeof m.installSynthTrial!=='function')process.exit(1)})"
+          node tests/synth_midi_discovery_test.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: mashina-synth-device-trial
