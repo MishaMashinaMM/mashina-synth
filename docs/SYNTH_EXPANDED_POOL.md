@@ -1,4 +1,6 @@
-# Experimental expanded pool
+# Historical expanded pool probe
+
+Superseded by the integrated 304 KiB MSD5 compact design: [current compact pool](SYNTH_COMPACT_POOL_PROBE.md). The 312 KiB sector-allocation proposal below is historical, not the current capacity.
 Native baseline 509928 B of 584336 B, free 74408 B. Candidate takes 32 KiB from app tail [8b000,93000) and 12 KiB from retired autosave/FM6 [e5000,e8000), retaining 268 KiB main wave region, for 78 sectors / 312 KiB total. Allocation never crosses a physical discontinuity: 67/8/3 sectors. Maximum one contiguous sample remains 268 KiB. App slot 0x86A90, encrypted end <= 0x8b000, unencrypted XIP begins 0x8b000. Loader still overwrites entire original app on update, in accordance with clean-install-only policy. Native reserve gate >=32 KiB. Physical writes remain locked; no hardware package or physical validation. Original data and key/vendor/OTA regions not touched. FM6 companion was already inside main pool and is not additional space.
 
 ## Mixed depth

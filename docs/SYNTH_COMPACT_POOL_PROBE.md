@@ -1,4 +1,6 @@
-# Compact pool investigation (not production firmware)
+# Compact pool — integrated browser design (not production firmware)
+
+**Current status:** C compact allocator, MSD5 directory, scratch/journal recovery, mixed-depth rendering, project storage and browser integration are implemented and validated in host and WASM tests. The original investigation below records design history; physical NOR safety and write authorization remain pending.
 
 Baseline: faf723210500dbfdedaad166fdc93b6b171a1f20. Native image 512100 / 551568 bytes; only 6700 additional bytes above mandatory 32768-byte reserve.
 
@@ -18,5 +20,5 @@ Keep 67 main sectors and 8 application-tail sectors. Keep the first retired sect
 ## Executed design probe
 Run node synth/probe_compact_pool.mjs. Tested 1818 simulated interruption points/partial operations during preparation and payload writes and 39312 interrupted recovery cases. Covered single shared sector, both boundary sectors, intervening full sector, full-sector allocation, first and last allocation units. Checked that unrelated bytes survive and retry succeeds; 64 x 336 bytes allocate 21504 bytes. Prefix partial erase/program model only, abstract durable directory transaction; not native C, physical NOR timing, arbitrary bit corruption or full integrated transaction validation.
 
-## Required before production
-Implement and test C allocator, versioned directory, and journal in a separate experimental change. Add combined directory/payload/recovery power-cut tests, non-prefix torn erase/program and I/O failures, stale journal guards, corrupted scratch and invalid target checks, allocation/overlap/segment boundary tests, mixed-depth playback and render tests, bank replacement, fragmentation and reporting. Measure actual binary and RAM usage; keep 32 KiB app reserve. Do not authorize device writes or ship an installer on this probe.
+## Remaining before production
+Verify physical arbitrary-offset/page-split NOR programming, ownership, real power-cut behavior, core parking, stack and writable image size, installation lock and hardware transfers. Keep 32 KiB engineering reserve. C recovery tests, mixed-depth playback/render, integrated storage and browser tests already run in CI. Do not authorize physical writes or ship an installer from this probe.

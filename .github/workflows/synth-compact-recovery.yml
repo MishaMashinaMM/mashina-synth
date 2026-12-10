@@ -1,7 +1,7 @@
 name: SYNTH compact allocator recovery probe
 on:
   push:
-    branches: [synth-compact-pool-probe]
+    branches: [main, synth-compact-pool-probe]
   workflow_dispatch:
 jobs:
   compact-recovery:

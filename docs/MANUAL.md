@@ -1,3 +1,5 @@
+> **Historical upstream firmware manual, not MASHINA SYNTH. See [SYNTH user manual](SYNTH_MANUAL.md). Do not follow the inherited installation instructions.**
+
 # JIANT FM — User Manual
 
 **Firmware v0.6.30 for the M-VAVE FM-1**

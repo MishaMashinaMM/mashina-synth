@@ -1,3 +1,5 @@
+> **Historical MASHINA Performance manual; not applicable to SYNTH. Use the [SYNTH manual](SYNTH_MANUAL.md). Do not use the old installation instructions.**
+
 # MASHINA — FM1 Performance Firmware User Manual
 
 MASHINA turns the M-VAVE FM1 into a **six-track sound module for external MIDI keyboards, pads and controllers**. This guide explains how to select sounds, route MIDI, build splits and layers, control synthesis and drums, and save your live setup.

@@ -1,3 +1,5 @@
+> **Istorijsko uputstvo za MASHINA Performance, ne za SYNTH. Pogledajte [SYNTH uputstvo](SYNTH_MANUAL.sr.md). Ne koristite stara uputstva za instalaciju.**
+
 # MASHINA — Корисничко упутство за FM1
 
 MASHINA претвара M-VAVE FM1 у шестоканални звучни модул за спољне MIDI клавијатуре, падове и контролере. Ово упутство објашњава свирање уживо, подешавање звука и чување пројеката.
