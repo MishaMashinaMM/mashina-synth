@@ -102,7 +102,7 @@ static void ms_ui_draw_pages(unsigned section)
     if(full||hs!=header){header=hs;
     cv_begin(240,24,T_BG);
     cv_text(4,4,&AF_M,top,trk[t].p[P_MUTE]?T_DIM:T_VALUE);
-    cv_text_r(236,4,&AF_S,right,T_VALUE,T_BG);
+    cv_text_r(196,4,&AF_S,right,T_VALUE,T_BG);
     cv_blit(0,0);}
     }
     for(unsigned k=0;k<4;++k) {

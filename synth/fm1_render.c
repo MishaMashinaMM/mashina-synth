@@ -146,7 +146,7 @@ static void ms_render_draw(void)
     char b[20],track[16]="T1  SYNTH";track[1]=(char)('1'+song.sel);
     if(ms_fm1_pool.part[song.sel].direct_slot<64)str_cpy(track+4,"DIRECT",sizeof track-4);
     cv_begin(240,27,T_BG);cv_text(4,0,&AF_M,track,T_VALUE);
-    fmt_int(b,info.free_now*ms_demo_catalog.space.sector_bytes/1024u);str_cpy(b+str_len(b),"K FREE",sizeof b-str_len(b));cv_text_r(236,0,&AF_S,b,T_VALUE,T_BG);
+    fmt_int(b,info.free_now*ms_demo_catalog.space.sector_bytes/1024u);str_cpy(b+str_len(b),"K FREE",sizeof b-str_len(b));cv_text_r(196,0,&AF_S,b,T_VALUE,T_BG);
     fmt_int(b,(info.required*ms_demo_catalog.space.sector_bytes+1023u)/1024u);str_cpy(b+str_len(b),ms_render_cfg.pcm8?"K REQUIRED / PCM8":"K REQUIRED / PCM16",sizeof b-str_len(b));cv_text(4,17,&AF_X,b,T_TEXT);
     cv_text_r(236,17,&AF_X,s->busy?"WRITING":ms_render_notice[0]?ms_render_notice:why,T_VALUE,T_BG);cv_blit(0,0);
     if(s->busy){

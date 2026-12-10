@@ -122,10 +122,10 @@ static void ms_samples_draw(void)
     if(full||hs!=ms_samples_header){ms_samples_header=hs;
     cv_begin(240,34,T_BG);
     cv_text(4,1,&AF_M,"SAMPLE POOL",T_VALUE);
-    fmt_int(b,pop);ms_samples_append(b,sizeof b,"/64");cv_text_r(236,2,&AF_S,b,T_VALUE,T_BG);
+    fmt_int(b,pop);ms_samples_append(b,sizeof b,"/64");cv_text_r(196,2,&AF_S,b,T_VALUE,T_BG);
     fmt_int(b,used*ms_demo_catalog.space.sector_bytes/1024u);ms_samples_append(b,sizeof b," / ");fmt_int(b+str_len(b),cap*ms_demo_catalog.space.sector_bytes/1024u);ms_samples_append(b,sizeof b," KiB");
     cv_text(4,20,&AF_X,b,T_TEXT);fmt_int(b,(cap-used)*ms_demo_catalog.space.sector_bytes/1024u);ms_samples_append(b,sizeof b," KiB FREE");
-    cv_text_r(236,20,&AF_X,b,T_VALUE,T_BG);
+    cv_text_r(196,20,&AF_X,b,T_VALUE,T_BG);
     cv_rect(4,31,232,3,RGB(58,58,58));if(cap)cv_rect(4,31,232u*used/cap,3,T_VALUE);cv_blit(0,0);}
     if(!ms_samples_page){
         static const char *const filter[]={"ALL","USED","UNUSED","USE"},*const sort[]={"SLOT","NAME","SIZE","USAGE"};

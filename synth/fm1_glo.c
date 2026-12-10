@@ -115,7 +115,7 @@ static void ms_glo_table(unsigned page,unsigned full)
     if(full) {
         cv_begin(240,42,T_BG);
         cv_text(4,2,&AF_M,"TRACKS",T_VALUE);
-        cv_text_r(236,2,&AF_S,"ALGORITHM",T_TEXT,T_BG);
+        cv_text_r(196,2,&AF_S,"ALGORITHM",T_TEXT,T_BG);
         for(unsigned k=0;k<4;++k)cv_text_in(page==SG_MIX?mix_x[k]:centers[k]-20,25,page==SG_MIX?mix_w[k]:40,&AF_S,labels[page][k],T_TEXT,T_BG);
         if(page==SG_MIX)cv_text_in(206,25,34,&AF_S,"ACT",T_TEXT,T_BG);
         cv_text(4,25,&AF_S,"TRK",T_TEXT);cv_blit(0,0);

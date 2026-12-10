@@ -194,10 +194,96 @@ replace(SRC/"ui_input.c", "int result = project_live_sounds(slot[i]);\n         
                     static const char *const names[4]={"PROJECT A","PROJECT B","PROJECT C","PROJECT D"};
                     ui_message(result==0?names[i]:result==1?"EMPTY PROJECT":"INVALID PROJECT");
                     ui.force=1u;""")
-# Keep render serial until event/voice ownership is designed for two cores.
-# Force the old mixer to process blocks even though old voice slots are empty.
-replace(SRC/"fx.c","if (!perf && mix_hush())","if (0 && !perf && mix_hush())")
-replace(SRC/"fx.c","if (!mc_off && mc_live()) {","if (0 && !mc_off && mc_live()) {")
+# The new pool owns the voices. All event admission occurs before dispatch;
+# timer5 defers USB/UART/BLE event processing while the audio ISR is active.
+# Only disjoint note/reader states and private mono buffers go to core 1.
+inject(SRC/"fx.c","static __attribute__((noinline)) void mc_job(uint32_t a)",
+       "if(a&MC_FX)fx_run(a>>8);ms_fm1_worker(1,ms_worker_mask,a>>8);return;")
+inject(SRC/"fx.c","static __attribute__((noinline)) int mix_hush(void)",
+       "if(ms_pool_notes(&ms_fm1_pool)||ms_audition.active)return 0;")
+p=SRC/"fx.c"
+s=p.read_text()
+a=s.index("    if (!mc_off && mc_live()) {",s.index("static __attribute__((noinline)) void mix_block("))
+b=s.index("    t1 = MC_TICKS();",s.index("    if (c1j) {",a))
+s=s[:a]+"""    /* Adapt the previous drum voice scheduler to four independent mono
+     * tracks. Render the voices in parallel, then run each track mixer
+     * exactly once on core 0 (distortion/filter/send state is shared). */
+    uint32_t active=ms_fm1_prepare(), split=0;
+    if(!mc_off&&mc_live()&&active){
+        unsigned fx_weight=prf.rest_ph<6u?4u:0u;
+        split=ms_pool_split_mask(&ms_fm1_pool,active,fx_weight);
+        ms_worker_mask=split;
+        if(split&&mc_run(mc_job,MC_FX|n<<8))c1j=1;
+    }
+    if(c1j){
+        ms_fm1_worker(0,active&~split,n);
+        uint32_t wait_start=MC_TICKS();
+        int failed=mc_wait();
+        prf_blk[PRF_WAIT]=MC_TICKS()-wait_start;
+        if(!failed){
+            ms_fm1_join(n);mc_jobs++;
+        }else{
+            /* The HAL has stopped core 1. Discard partial state and
+             * never replay a note that the failed job may have advanced. */
+            mc_lost();ms_pool_panic(&ms_fm1_pool);
+            fx_clear_audio(n);
+        }
+    }else fx_run0(n);
+    prf_blk[PRF_SEQ]=MC_TICKS()-t0;
+    for(i=0;i<NPART;++i)mix_part_m0(&trk[i],n);
+    ms_block_ready=0;
+"""+s[b:]
+s=s.replace("uint32_t i, c1m = 0, c1j = 0, t0 = MC_TICKS(), t1;","uint32_t i, c1j = 0, t0 = MC_TICKS(), t1;")
+s=s.replace("mc_mask_last = (uint8_t)c1m;","mc_mask_last = 0; /* individual voices, not whole tracks */")
+p.write_text(s)
+# Native audio IRQ governor: operate on real SYNTH voices, not retired
+# voice_t slots. The emulator still exercises the pure governor in C tests.
+if not WEB:
+    inject(SRC/"audio.c","static void gov_tick(int over, int hot, int under, int shed)",
+           """unsigned before=ms_pool_notes(&ms_fm1_pool);
+    unsigned mode=sys_load==LOAD_ECO?0u:mc_two()?2u:1u;
+    ms_pool_govern(&ms_fm1_pool,&ms_runtime_governor,over,hot,under,shed,mode);
+    shed_count+=before-ms_pool_notes(&ms_fm1_pool);
+    return;""")
+    inject(SRC/"audio.c","static void shed_voice(void)","return; /* SYNTH governor already trimmed actual notes at previous half end */")
+# Reuse DRUMS/SEQUENCER's splash font and title conventions.
+replace(SRC/"ui_draw.c",'draw_text_box(0, 24, 240, &AF_L, "MASHINA", T_VALUE, 1);',
+        'draw_text_box(0, 24, 240, &AF_M, "MASHINA SYNTH", T_VALUE, 1);')
+replace(SRC/"ui_draw.c",'draw_text_box(0, 146, 240, &AF_M, "FM1 PERFORMANCE FW", T_TEXT, 1);',
+        'draw_text_box(0, 146, 240, &AF_M, "FM1 SAMPLE SYNTH", T_TEXT, 1);')
+# Reserve the rightmost 40 pixels of the first header line for the common
+# indicators. Dirty tracking catches partial header redraws and modal entry.
+p=SRC/"gfx.c"
+s=p.read_text()
+needle="static void scr_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)"
+assert s.count(needle)==1
+s=s.replace(needle,"static uint8_t ms_status_dirty=1;\\n"+needle)
+for sig in [needle,"static void scr_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)",
+            "static void scr_blit_stride(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride)"]:
+    old=sig+"\\n{"
+    assert s.count(old)==1
+    s=s.replace(old,old+"\\n    if(y<22u&&h&&w&&x+w>200u)ms_status_dirty=1;")
+p.write_text(s)
+replace(SRC/"ui_draw.c","static void ui_draw(void)\\n{",
+        """static void ms_status_draw(void)
+{
+    static unsigned previous=UINT32_MAX;
+    unsigned sig=(unsigned)batt_shown()|(head_load()<<3);
+    if(sig==previous&&!ms_status_dirty)return;
+    previous=sig;
+    cv_begin(40,20,T_BG);draw_load(0);draw_battery(22);cv_blit(200,0);
+    ms_status_dirty=0;
+}
+static void ui_draw(void)
+{""")
+replace(SRC/"ui_draw.c","    ui_draw_page(counting);\\n    scr_shown();","    ui_draw_page(counting);\\n    ms_status_draw();\\n    scr_shown();")
+replace(SRC/"ui_draw.c","        scr_shown();\\n        return;\\n    }\\n    if (panic_drawn)","        ms_status_draw();scr_shown();\\n        return;\\n    }\\n    if (panic_drawn)")
+replace(SRC/"ui_draw.c","head_msg(x, 236 - x);","head_msg(x, 196 - x);")
+replace(SRC/"ui_draw.c","int32_t x = lx + 9 > 142 ? lx + 9 : 142;","int32_t x = lx + 9 > 142 ? lx + 9 : 142;if(x>190)x=190;")
+replace(SRC/"mashina_ble.c",'cv_text_r(115,2,&AF_M,mb.on?"ON":"OFF",T_VALUE,T_BG);',
+        'cv_text_r(95,2,&AF_S,mb.on?"ON":"OFF",T_VALUE,T_BG);')
+replace(SRC/"mashina_ble.c",'cv_text(124,2,&AF_S,"K2 SCAN",T_TEXT);cv_text_r(236,2,&AF_M,mb.scanning?"ON":"OFF",T_VALUE,T_BG);',
+        'cv_text(101,2,&AF_S,"K2 SCAN",T_TEXT);cv_text_r(196,2,&AF_S,mb.scanning?"ON":"OFF",T_VALUE,T_BG);')
 # Disable the old engine-only factory and speech facilities, which are
 # still reachable through the inherited editor/storage/UI. They must never
 # populate a new SYNTH recipe. The inherited callers remain for now.

@@ -69,6 +69,15 @@ static const uint8_t ms_demo_blob[]={
 static ms_catalog ms_demo_catalog;
 static ms_catalog_freezer ms_demo_freezer;
 static ms_pool ms_fm1_pool;
+static ms_governor ms_runtime_governor;
+static uint32_t ms_worker_mask;
+static int32_t ms_block_audio[2][MS_TRACKS][CTL];
+static unsigned ms_block_counts[2][MS_TRACKS];
+static uint8_t ms_block_ready;
+static void ms_fm1_worker(unsigned side,uint32_t mask,unsigned n)
+{
+    ms_pool_render_mask(&ms_fm1_pool,mask,&ms_block_audio[side][0][0],CTL,n,ms_block_counts[side]);
+}
 static uint8_t ms_fm1_ready;
 static volatile uint8_t ms_sample_changing;
 static ms_pcm_voice ms_audition;
@@ -198,7 +207,16 @@ static void ms_fm1_on(track_t *t,uint32_t note,uint32_t vel)
     if (i>=MS_TRACKS || i>=trk_live || t->p[P_MUTE] || note>127 || vel>127) return;
     if (!ms_fm1_ready||ms_sample_changing) return;
     uint64_t pitch=(uint64_t)ms_midi_pitch(note)*ms_edit_pitch(song.g[G_TUNE]+midi_fine[i])>>16;
+    /* Permit one complex note for audition even if its estimated cost
+     * exceeds the current adaptive cap; never bypass it for a chord. */
+    uint16_t budget=ms_fm1_pool.cost_budget;
+    if(!ms_pool_notes(&ms_fm1_pool)){
+        unsigned cost=ms_fm1_pool.part[i].direct_slot<MS_SAMPLE_SLOTS||ms_fm1_pool.part[i].cache?
+            MS_FROZEN_COST:ms_plan_cost(&ms_fm1_pool.part[i].plan);
+        if(cost>budget&&budget)ms_fm1_pool.cost_budget=(uint16_t)cost;
+    }
     ms_pool_note_on(&ms_fm1_pool,i,note,vel,pitch>UINT32_MAX?UINT32_MAX:pitch?(uint32_t)pitch:1u);
+    ms_fm1_pool.cost_budget=budget;
 }
 static void ms_fm1_off(track_t *t,uint32_t note)
 {
@@ -214,6 +232,23 @@ static void ms_fm1_stop(track_t *t)
     ms_local_clear_track(&ms_keybed,i);
     if (ms_fm1_ready) ms_pool_stop_track(&ms_fm1_pool,i);
 }
+static uint32_t ms_fm1_prepare(void)
+{
+    ms_block_ready=0;
+    if(!ms_fm1_ready||ms_sample_changing)return 0;
+    if(!pool_current(&ms_fm1_pool)){ms_pool_panic(&ms_fm1_pool);return 0;}
+    for(unsigned t=0;t<MS_TRACKS;++t)
+        if(t>=trk_live||trk[t].p[P_MUTE])ms_pool_stop_track(&ms_fm1_pool,t);
+    return ms_pool_active_mask(&ms_fm1_pool);
+}
+static void ms_fm1_join(unsigned n)
+{
+    for(unsigned t=0;t<MS_TRACKS;++t){
+        ms_block_counts[0][t]+=ms_block_counts[1][t];
+        for(unsigned f=0;f<n;++f)ms_block_audio[0][t][f]+=ms_block_audio[1][t][f];
+    }
+    ms_block_ready=1;
+}
 static uint32_t ms_fm1_render(track_t *t,int32_t *out,uint32_t n)
 {
     unsigned i=(unsigned)(t-trk);
@@ -228,5 +263,9 @@ static uint32_t ms_fm1_render(track_t *t,int32_t *out,uint32_t n)
     }
     /* The active project owns the live envelope. Never overwrite a
      * restored PATCH's increments with unrelated legacy UI parameters. */
+    if(ms_block_ready){
+        for(unsigned j=0;j<n;++j)out[j]=ms_block_audio[0][i][j];
+        return ms_block_counts[0][i];
+    }
     return ms_pool_render_track(&ms_fm1_pool,i,out,n);
 }

@@ -216,7 +216,7 @@ static void ms_save_draw(void)
     ms_save_sig=sig;if(full)lcd_fill(0,0,240,240,T_BG);ui.force=(uint8_t)full;
     if(ms_save_region(0,song.sel,full)){
     cv_begin(240,36,T_BG);cv_text(4,4,&AF_M,tools?"TOOLS":"PROJECTS A-D",T_VALUE);
-    char tr[4]={'T',(char)('1'+song.sel),0};cv_text_r(236,4,&AF_M,tr,T_VALUE,T_BG);cv_blit(0,0);}
+    char tr[4]={'T',(char)('1'+song.sel),0};cv_text_r(196,4,&AF_M,tr,T_VALUE,T_BG);cv_blit(0,0);}
     if(!tools){
         for(unsigned i=0;i<4;++i){if(!ms_save_region(1+i,(i==ms_save_slot)+2u*!!(ms_save_mask&(1u<<i))+4u*(ms_active_project==i),full))continue;uint16_t bg=i==ms_save_slot?T_VALUE:RGB(36,36,36),ink=i==ms_save_slot?T_INK:T_TEXT;
             cv_begin(54,48,bg);char b[2]={(char)('A'+i),0};cv_text(5,3,&AF_M,b,ink);
