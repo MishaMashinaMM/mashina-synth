@@ -2,7 +2,7 @@ name: Publish validated SYNTH emulator preview
 on:
   workflow_run:
     workflows: ['SYNTH Web Emulator compile probe']
-    branches: [synth-emulator-probe]
+    branches: [main]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -33,7 +33,7 @@ jobs:
           set -euo pipefail
           [[ "$RUN_ID" =~ ^[0-9]+$ ]]
           result=$(gh api "repos/${{ github.repository }}/actions/runs/$RUN_ID")
-          echo "$result" | jq -e '.name == "SYNTH Web Emulator compile probe" and .head_branch == "synth-emulator-probe" and .conclusion == "success"' >/dev/null
+          echo "$result" | jq -e '.name == "SYNTH Web Emulator compile probe" and .head_branch == "main" and .conclusion == "success"' >/dev/null
           echo "sha=$(echo "$result" | jq -r .head_sha)" >> "$GITHUB_OUTPUT"
       - name: Retrieve exact passing emulator build
         uses: actions/download-artifact@v4
@@ -45,7 +45,7 @@ jobs:
       - name: Validate preview package and identify build
         run: |
           set -euo pipefail
-          for f in index.html felucca.wasm worklet.js synth-sample-pool.mjs synth-collection.mjs mashina-nav.css emulator-flash-backup.mjs fm1backup.js fonts/DotGothic16-subset.woff; do
+          for f in index.html felucca.wasm worklet.js synth-sample-pool.mjs synth-collection.mjs manual/index.html manual/es.html manual/ja.html manual/ru.html manual/sr.html manual/hi.html mashina-nav.css emulator-flash-backup.mjs fm1backup.js fonts/DotGothic16-subset.woff; do
             test -s "build/pages/emu/$f"
           done
           printf '%s\n' '${{ steps.source.outputs.sha }}' > build/pages/emu/SOURCE_COMMIT
@@ -78,6 +78,12 @@ jobs:
                 return result;
               };
             });
+            await page.goto('http://127.0.0.1:8765/emu/manual/');
+            assert.match(await page.locator('h1').textContent(),/MASHINA SYNTH/);
+            for(const lang of ['es','ja','ru','sr','hi']){
+              const response=await page.request.get('http://127.0.0.1:8765/emu/manual/'+lang+'.html');
+              assert.ok(response.ok(),'manual '+lang+' must be published');
+            }
             await page.goto('http://127.0.0.1:8765/emu/');
             const pool=page.locator('#synth-pool');
             const status=pool.locator('.sp-status');
