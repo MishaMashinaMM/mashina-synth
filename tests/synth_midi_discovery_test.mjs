@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
-import {pack7,probeTrialPorts} from "../build/installer/fm1ota.js";
+import fs from "node:fs";
+const root=new URL("../build/installer/",import.meta.url);
+const manifest=JSON.parse(fs.readFileSync(new URL("manifest.json",root),"utf8"));
+const page=fs.readFileSync(new URL("index.html",root),"utf8");
+const moduleName="fm1ota-"+manifest.commit.slice(0,12)+".js";
+assert.ok(page.includes("from './"+moduleName+"'"),"HTML must import the revision-specific installer module");
+assert.ok(fs.readFileSync(new URL(moduleName,root),"utf8").includes("./fm1pkg-"+manifest.commit.slice(0,12)+".js"),"Package parser must also be revision-specific");
+const {pack7,probeTrialPorts,detectSynthTrial,installSynthTrial}=await import(new URL(moduleName,root));
+assert.equal(typeof detectSynthTrial,"function");
+assert.equal(typeof installSynthTrial,"function");
 function mock(inputs,outputs,routes){
     const ins=inputs.map((name,i)=>({id:"i"+i,name,state:"connected",open:async()=>{}}));
     const outs=outputs.map((name,j)=>({id:"o"+j,name,state:"connected",open:async()=>{},send(bytes){

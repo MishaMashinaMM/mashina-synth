@@ -59,8 +59,15 @@ data=pkg.ufw(flash,ota,build.PRODUCT)
 (out/name).write_bytes(data)
 (out/"manifest.json").write_text(json.dumps({"file":name,"sha256":hashlib.sha256(data).hexdigest(),"size":len(data),"commit":sha,"product":build.PRODUCT,"status":"device-trial"},indent=2)+"\n")
 (out/"package.json").write_text('{"type":"module"}\n')
-for name in ("index.html","fm1ota.js","fm1pkg.js"):
-    shutil.copyfile(ROOT/"web/installer"/name,out/name)
+# Version the complete module graph, not just the page URL: Android
+# Chrome and the Pages CDN can otherwise mix old JS with new HTML.
+ota_name=f"fm1ota-{sha[:12]}.js"
+pkg_name=f"fm1pkg-{sha[:12]}.js"
+src=ROOT/"web/installer"
+page=(src/"index.html").read_text().replace("./fm1ota.js","./"+ota_name)
+(out/"index.html").write_text(page)
+(out/ota_name).write_text((src/"fm1ota.js").read_text().replace("./fm1pkg.js","./"+pkg_name))
+shutil.copyfile(src/"fm1pkg.js",out/pkg_name)
 shutil.copyfile(ROOT/"LICENSES/Apache-2.0.txt",out/"Apache-2.0.txt")
 shutil.copyfile(ROOT/"LICENSE",out/"LICENSE")
 shutil.copyfile(ROOT/"build/factory/factory.smp",out/"factory.smp")

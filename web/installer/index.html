@@ -7,7 +7,6 @@
 <button id="detect" disabled>Detect FM1 (no flashing)</button> <button id="install" disabled>Install SYNTH</button> <button id="resume" disabled>Resume interrupted SYNTH install</button><p><a href="factory.smp">Factory sample bank</a> · <a href="../emu/">Web Emulator</a> · <a href="LICENSE">License</a></p><pre id="log" aria-live="polite"></pre></main>
 <script type="module">
 import * as ota from './fm1ota.js';
-import * as pkg from './fm1pkg.js';
 const status=document.querySelector('#status'),log=document.querySelector('#log'),ok=document.querySelector('#confirm'),install=document.querySelector('#install'),resume=document.querySelector('#resume'),detect=document.querySelector('#detect');
 const message=s=>{log.textContent+=s+'\n';};
 let manifest,raw;
@@ -17,7 +16,7 @@ ok.addEventListener('change',sync);
 try{
     const m=await fetch('manifest.json',{cache:'no-store'});if(!m.ok)throw Error('No verified package published');
     manifest=await m.json();if(manifest.product!=='FM-1_918'||manifest.status!=='device-trial'||manifest.file!=='mashina-synth-trial.fwsc')throw Error('Unexpected package');
-    const r=await fetch(manifest.file);if(!r.ok)throw Error('Package unavailable');
+    const r=await fetch(manifest.file+'?v='+encodeURIComponent(manifest.commit),{cache:'no-store'});if(!r.ok)throw Error('Package unavailable');
     const b=new Uint8Array(await r.arrayBuffer());
     const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');
     if(b.length!==manifest.size||hash!==manifest.sha256)throw Error('Package integrity failure');
