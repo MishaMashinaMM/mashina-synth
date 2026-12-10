@@ -33,7 +33,7 @@ lines=s.splitlines()
 i=next(i for i,l in enumerate(lines) if l.startswith(old))
 lines[i]='#include "../../synth/install_layout.h"\n#define FL_RANGE_OK(off,n) (MS_INSTALL_PAYLOAD(off,n)||MS_INSTALL_RECORD(off,n)||MS_INSTALL_IN(off,n,MS_INSTALL_MARKER,MS_INSTALL_END))'
 p.write_text("\n".join(lines)+"\n")
-shutil.copyfile(ROOT/"synth/synth_loader_core.c",ROOT/"firmware/loader/ldr_core.c")
+(ROOT/"firmware/loader/ldr_core.c").write_text((ROOT/"synth/synth_loader_core.c").read_text().replace('#include "install_layout.h"','#include "../../synth/install_layout.h"'))
 build.generate()
 ota=build.build_loader()
 app,syms,dis,rt=build.build_app()
@@ -58,6 +58,7 @@ name="mashina-synth-trial.fwsc"
 data=pkg.ufw(flash,ota,build.PRODUCT)
 (out/name).write_bytes(data)
 (out/"manifest.json").write_text(json.dumps({"file":name,"sha256":hashlib.sha256(data).hexdigest(),"size":len(data),"commit":sha,"product":build.PRODUCT,"status":"device-trial"},indent=2)+"\n")
+(out/"package.json").write_text('{"type":"module"}\n')
 for name in ("index.html","fm1ota.js","fm1pkg.js"):
     shutil.copyfile(ROOT/"web/installer"/name,out/name)
 shutil.copyfile(ROOT/"LICENSES/Apache-2.0.txt",out/"Apache-2.0.txt")

@@ -34,7 +34,7 @@
 #define LDR_REC_HI 0xFC000u                     /* ... and below Felucca's globals (Felucca's records: 0xE4F00, */
 #define LDR_DATA_LO 0x97000u                    /* the stock firmware's: 0xE8F00), never in Felucca's store, whose */
 #define LDR_DATA_HI 0xE0000u                    /* bytes (the store) the host writes */
-#include "../../synth/install_layout.h"
+#include "install_layout.h"
 #define LDR_NSEC (MS_INSTALL_END >> 12)
 #define LDR_LAYOUT_OFF 0x40E0u /* reserved app directory padding, 32-byte SFC block */
 #define LDR_LAYOUT_BANK0 0xA0000u
