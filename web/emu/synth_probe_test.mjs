@@ -424,3 +424,45 @@ assert.equal(fullDest.web_synth_slot(0,4)+fullDest.web_synth_slot(12,4)+fullDest
 console.log("MSA1 complete collection: sparse and empty banks, full segmented pool, exact saved and working projects, optional preferences, isolated restore and CRC rejection passed");
 
 }
+
+{
+    const mix=(await WebAssembly.instantiate(fs.readFileSync("build/emu/felucca.wasm"),{})).instance.exports;
+    mix._initialize();mix.web_nor_erase();mix.web_boot();
+    const run=ms=>{let n=Math.round(ms*44.1);while(n>0){const f=Math.min(n,128);mix.web_render(f);n-=f;}};
+    const tap=b=>{mix.web_buttons(1<<b);run(80);mix.web_buttons(0);run(100);};
+    const turn=(r,n)=>{mix.web_enc(r,n);run(150);};
+    const v=(t,k)=>mix.web_synth_glo_value(0,t,k);
+    const note=(t,k,vel)=>mix.web_midi((vel?0x90:0x80)|(v(t,0)-1),k,vel);
+    run(2500);tap(1);
+    const first=mix.web_synth_osc_slot(0,0);
+    assert.equal(mix.web_synth_osc_slot(1,0),255);
+    turn(1,1);turn(3,1);
+    assert.equal(mix.web_synth_osc_slot(1,0),0,"ALGORITHM selects T2 for independent patch editing");
+    assert.equal(mix.web_synth_osc_slot(0,0),first);
+    tap(5);assert.equal(mix.web_synth_glo_page(),0);
+    const volume=v(1,1);assert.equal(v(0,3),1);assert.equal(v(1,3),1);
+    note(0,60,100);note(1,64,100);run(100);
+    assert.ok(mix.web_synth_glo_notes(0)>0);assert.ok(mix.web_synth_glo_notes(1)>0);
+    assert.equal(v(0,4),1);assert.equal(v(1,4),1);
+    const clears=mix.web_screen_full_clears();
+    turn(6,-1);assert.equal(v(1,3),0);assert.equal(v(0,3),1);
+    assert.equal(v(1,4),0);assert.equal(v(1,1),volume);
+    assert.equal(mix.web_synth_glo_notes(1),0);assert.ok(mix.web_synth_glo_notes(0)>0);
+    assert.equal(mix.web_screen_full_clears(),clears,"mute must not clear the full LCD");
+    note(1,65,100);run(100);assert.equal(mix.web_synth_glo_notes(1),0);
+    note(0,60,0);note(1,64,0);note(1,65,0);run(150);
+    // Project save/load keeps mute state and the original level.
+    const size=mix.web_synth_resource_export(2,4);
+    assert.ok(size);assert.equal(mix.web_synth_resource_import(2,0,size),1);
+    turn(6,1);assert.equal(v(1,3),1);note(1,67,100);run(100);
+    assert.ok(mix.web_synth_glo_notes(1)>0);note(1,67,0);run(150);
+    assert.equal(mix.web_synth_resource_load(0),1);assert.equal(v(1,3),0);assert.equal(v(1,1),volume);
+    // The live shortcut must unmute the same state, including the pool gate.
+    mix.web_buttons(1<<5);run(1000);
+    mix.web_keys(1<<3);run(100);mix.web_keys(0);run(100);
+    mix.web_buttons(0);run(150);
+    assert.equal(v(1,3),1,"GLO + second black key unmutes T2");
+    note(1,69,100);run(100);assert.ok(mix.web_synth_glo_notes(1)>0);
+    note(1,69,0);run(100);
+    console.log("GLO MIXER: independent T2 patch, K4 ON/MUTE, separate ACT, sibling isolation, persisted state and shortcut synchronization passed");
+}
