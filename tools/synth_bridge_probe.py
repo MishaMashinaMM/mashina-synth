@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Patch a disposable checkout to link SYNTH into the inherited audio path.
-No runnable image or installer is authorized; old UI/store is still present."""
+Default native build stays read-only; --device-test uses the dedicated installation marker."""
 from pathlib import Path
 import re
 import argparse
@@ -10,7 +10,11 @@ ROOT=Path(__file__).resolve().parents[1]
 SRC=ROOT/"firmware"/"src"
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--web", action="store_true", help="isolated RAM-backed Web Emulator compile probe")
-WEB=parser.parse_args().web
+parser.add_argument("--device-test",action="store_true",help="SYNTH clean-install candidate; dedicated package builder only")
+args=parser.parse_args()
+WEB=args.web
+DEVICE=args.device_test
+assert not (WEB and DEVICE)
 
 def replace(p,old,new):
     s=p.read_text()
@@ -57,12 +61,15 @@ else:
     replace(SRC/"felucca.c",'#include "voice.c"','#include "../../synth/fm1_bridge.c"\n#include "voice.c"')
     # Compile the physical read-only XIP backend, not the RAM demo.
     replace(SRC/"felucca.c",'#include "storage_hw.c"','#include "storage_hw.c"\n#include "../../synth/fm1_nor.c"')
-    replace(SRC/"main.c","    audio_init();","    (void)ms_hw_synth_init();\n    audio_init();")
+    replace(SRC/"main.c","    audio_init();","    (void)ms_hw_synth_init();\\n    audio_init();")
+    if DEVICE:
+        replace(SRC/"felucca.c",'#include "fm1_flash.h"','#define MS_DEVICE_TEST 1\\nstatic volatile uint8_t ms_hw_write_gate;\\n#include "fm1_flash.h"')
+    replace(SRC/"main.c","    autosave_boot(boot_clean);","    /* SYNTH does not restore old session data. */")
     # Old flash writers must never be reachable in this probe. At the lowest
     # driver gate permit only updater staging, not legacy or SYNTH writes.
     replace(ROOT/"firmware"/"hal"/"fm1_flash.h",
             "#define FL_RANGE_OK(off, n) (FL_STORE_OK(off, n) || FL_IN(off, n, FL_OTA_LO, FL_OTA_HI) || FL_LIB32_OK(off,n))",
-            "#define FL_RANGE_OK(off, n) FL_IN(off, n, FL_OTA_LO, FL_OTA_HI)")
+            ("#define FL_RANGE_OK(off, n) (FL_IN(off,n,FL_OTA_LO,FL_OTA_HI)||(ms_hw_write_gate&&(FL_IN(off,n,0x8b000u,0x93000u)||FL_IN(off,n,0x97000u,0xe0000u)||FL_IN(off,n,0xe5000u,0xe8000u)||FL_IN(off,n,0xfc000u,0xfe000u))))" if DEVICE else "#define FL_RANGE_OK(off, n) FL_IN(off, n, FL_OTA_LO, FL_OTA_HI)"))
     replace(SRC/"project.c","static void persist_boot(void)                    /* before settings_init / panel_init */\n{",
            """static void persist_boot(void)
     {

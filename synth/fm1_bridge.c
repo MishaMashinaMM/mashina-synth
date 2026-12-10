@@ -217,7 +217,7 @@ static void ms_fm1_stop(track_t *t)
 static uint32_t ms_fm1_render(track_t *t,int32_t *out,uint32_t n)
 {
     unsigned i=(unsigned)(t-trk);
-    if (!ms_fm1_ready || i>=MS_TRACKS) {
+    if (!ms_fm1_ready || ms_sample_changing || i>=MS_TRACKS) {
         for (unsigned j=0;j<n;++j) out[j]=0;
         return 0;
     }

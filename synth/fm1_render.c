@@ -48,7 +48,7 @@ static void ms_render_begin_ui(void)
     if(ms_demo_catalog.bank.slot[k].data&&!ms_render_armed){ms_render_armed=1;ms_render_notice="REPLACE? OCT+ CONFIRM";ms_render_invalidate();return;}
     ms_render_armed=0;ms_render_preview=MS_NONE;
     ms_name_copy(ms_demo_catalog.next_name,"RENDER T1");ms_demo_catalog.next_name[8]=(char)('1'+song.sel);
-    ms_sample_begin();uint32_t irq=irq_save();int ok=ms_catalog_render_begin(&ms_demo_freezer,song.sel,k,&spec,1);irq_restore(irq);
+    ms_sample_begin();int ok=ms_catalog_render_begin(&ms_demo_freezer,song.sel,k,&spec,1);
     if(!ok){ms_name_copy(ms_demo_catalog.next_name,0);ms_sample_end();}
     ms_render_notice=ok?"RENDERING":"RENDER FAILED";++ms_render_revision;ms_render_invalidate();
 }
@@ -81,7 +81,7 @@ static int ms_render_panel(uint32_t pressed)
     }
     unsigned oct=oct_taps(pressed,1);
     if(ms_fm1_stream.busy){
-        if(oct&1){uint32_t irq=irq_save();ms_stream_cancel(&ms_fm1_stream,&ms_fm1_pool);irq_restore(irq);
+        if(oct&1){ms_stream_cancel(&ms_fm1_stream,&ms_fm1_pool);
             ms_name_copy(ms_demo_catalog.next_name,0);ms_sample_end();ms_render_notice="CANCELED";++ms_render_revision;ms_render_invalidate();}
         else {
             int rc=0;
