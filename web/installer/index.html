@@ -37,7 +37,7 @@ detect.onclick=async()=>{
     try{
         const id=await ota.detectSynthTrial({log:message});
         status.textContent="Detected "+id+" — no firmware written.";
-        if(!/^FM-1_(?:15|015|917|918)$/.test(id)&&id!=="ota-FM-1_918")message("This identity is not supported for SYNTH installation.");
+        if(!ota.supportsSynthInstall(id)&&id!=="ota-FM-1_918")message("This identity is not supported for SYNTH installation.");
     }catch(e){status.textContent=e.message;message(e.message);}
     finally{ok.disabled=false;sync();}
 };

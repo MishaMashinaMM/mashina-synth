@@ -12,6 +12,8 @@ const UPGRADE = [0xF0, 0x22, 0x24, 0x35, 0x7F, 0xF7];
 const MAXDATA = 512;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const IS_OTA = (id) => /^ota-/i.test(id.model);
+// Verified FM1 updater families: stock V15, MASHINA, SYNTH, DRUMS.
+export const supportsSynthInstall = (text) => /^FM-1_(?:0*15|917|918|919)$/.test(text);
 /* (0.9.11) every wait of the update, in ms; the pages keep these, a test passes short ones. Longer than before: a slow
  * USB hub, and Windows installing a driver the first time the update loader (another USB identity) appears, took
  * longer than the 30 s the loader had */
@@ -251,7 +253,7 @@ export class Updater {
   // full install: running firmware -> loader -> new firmware
   async install(image, product, onStep) {
     const step = onStep || (() => {});
-    const dev = await this.find((id) => id.model === "FM-1" && [15,917,918].includes(id.version), { tries: this.t.findTries, others:false });
+    const dev = await this.find((id) => supportsSynthInstall(id.text), { tries: this.t.findTries, others:false });
     if (!dev) throw this.notFound();
     const [model] = product.split("_");
     if (dev.id.model !== model) { dev.link.close(); throw fail("model", `the device is ${dev.id.text}, the package is for ${product}`, dev.id.text); }
