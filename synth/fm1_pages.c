@@ -98,10 +98,10 @@ static void ms_ui_draw_pages(unsigned section)
     if(p->plan.mismatch_mask)str_cpy(right,"SAMPLE MISMATCH",sizeof right);
     else if(p->plan.missing_mask||(p->direct_slot<64&&!ms_pcm_valid(&ms_demo_catalog.bank.slot[p->direct_slot])))str_cpy(right,"SAMPLE MISSING",sizeof right);
     static uint32_t header=UINT32_MAX;
-    uint32_t hs=str_hash(str_hash(2166136261u,top),right);
+    uint32_t hs=str_hash(str_hash(2166136261u,top),right)^((uint32_t)!!trk[t].p[P_MUTE]*0x9e3779b9u);
     if(full||hs!=header){header=hs;
     cv_begin(240,24,T_BG);
-    cv_text(4,4,&AF_M,top,T_VALUE);
+    cv_text(4,4,&AF_M,top,trk[t].p[P_MUTE]?T_DIM:T_VALUE);
     cv_text_r(236,4,&AF_S,right,T_VALUE,T_BG);
     cv_blit(0,0);}
     }
