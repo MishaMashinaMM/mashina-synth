@@ -2391,7 +2391,7 @@ static __attribute__((noinline)) void mc_lost(void)    /* core 1 given up mid-jo
 /* (0.6.76) the buses went out of range (fx_run): their block muted, every line and state of theirs silenced (one
  * long block, once), and core 1 given up as a wrong read if it ran them: a wrong word in a reverb's or the delay's
  * state could ring for seconds or grow through the feedback; no check word can catch that */
-static __attribute__((noinline)) void fx_trip(uint32_t c1, uint32_t n)
+static __attribute__((noinline)) void fx_clear_audio(uint32_t n)
 {
     uint32_t i;
     for (i = 0; i < n; i++)
@@ -2408,6 +2408,10 @@ static __attribute__((noinline)) void fx_trip(uint32_t c1, uint32_t n)
     fx.dt1 = fx.dt2 = fx.rt1 = fx.rt2 = 0;
     fx.dly_lp = fx.dly_hp = fx.rf_lp = fx.rpre_s = fx.cl_lp = fx.cl_half = 0;
     fx_bad = 0;
+}
+static __attribute__((noinline)) void fx_trip(uint32_t c1,uint32_t n)
+{
+    fx_clear_audio(n);
     fx_trips++;
     if (c1) {
 #if FELUCCA_DUAL_CORE

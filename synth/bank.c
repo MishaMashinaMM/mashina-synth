@@ -91,21 +91,26 @@ int ms_bank_usage(ms_source_usage *out,const ms_bank_info *info,uint32_t capacit
 int ms_universal_entry(const uint8_t *data,size_t len,unsigned i,uint32_t *pos,unsigned *slot,unsigned *shift,ms_pcm_sample *a)
 {
     if(!data||!pos||!slot||!shift||!a||len<16||len>UINT32_MAX||i>=MS_SAMPLE_SLOTS||
-       i>=bank_u32(data+12)||len<32u+16u*i||*pos>len)return 0;
-    const uint8_t *e=data+16u+16u*i;
+       i>=bank_u32(data+12)||*pos>len)return 0;
+    unsigned stride=ms_universal_stride(data);
+    if(len<16u+stride*(i+1u))return 0;
+    const uint8_t *e=data+16u+stride*i;
+    if(stride==32&&!ms_name_valid((const char *)(e+16)))return 0;
     uint32_t tag=bank_u32(e),frames=bank_u32(e+4);
-    if((tag&255u)>=MS_SAMPLE_SLOTS||(tag>>8)<MS_MIN_RATE||(tag>>8)>MS_AUDIO_RATE||!frames||frames>(len-*pos)/2u)return 0;
-    ms_pcm_sample next={data+*pos,frames,bank_u32(e+8),bank_u32(e+12)};
+    unsigned pcm8=tag>>24,hz=(tag>>8)&65535u;
+    if((tag&255u)>=MS_SAMPLE_SLOTS||hz<MS_MIN_RATE||hz>MS_AUDIO_RATE||pcm8>(data[3]=='4'?1u:0u)||!frames||frames>(len-*pos)/(pcm8?1u:2u))return 0;
+    ms_pcm_sample next={data+*pos,frames,bank_u32(e+8),bank_u32(e+12),(uint8_t)pcm8};
     if(!ms_pcm_valid(&next))return 0;
-    *slot=tag&255u;*shift=tag>>8;*a=next;*pos+=frames*2u;return 1;
+    *slot=tag&255u;*shift=hz;*a=next;*pos+=(uint32_t)ms_pcm_bytes(&next);return 1;
 }
 int ms_universal_inspect(const uint8_t *data,size_t len,unsigned *count)
 {
-    if(!data||!count||len<16||len>UINT32_MAX||data[0]!='M'||data[1]!='S'||data[2]!='U'||data[3]!='2'||
+    if(!data||!count||len<16||len>UINT32_MAX||data[0]!='M'||data[1]!='S'||data[2]!='U'||(data[3]!='2'&&data[3]!='3'&&data[3]!='4')||
        bank_u32(data+4)!=len||bank_u32(data+8)!=ms_bank_crc32(data+16,len-16))return 0;
     unsigned n=bank_u32(data+12);
-    if(!n||n>MS_SAMPLE_SLOTS||len<16u+16u*n)return 0;
-    uint32_t pos=16u+16u*n;unsigned last=0;
+    unsigned stride=ms_universal_stride(data);
+    if(!n||n>MS_SAMPLE_SLOTS||len<16u+stride*n)return 0;
+    uint32_t pos=16u+stride*n;unsigned last=0;
     for(unsigned i=0;i<n;++i) {
         unsigned k,shift;ms_pcm_sample a;
         if(!ms_universal_entry(data,len,i,&pos,&k,&shift,&a)||(i&&k<=last))return 0;

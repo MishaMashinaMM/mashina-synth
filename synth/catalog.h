@@ -4,17 +4,19 @@
 #include "space.h"
 #include "freeze_stream.h"
 #include "bank.h"
+#include "sample_name.h"
 /* One catalog owns immutable mappings and all 64 disjoint allocations.
  * MSU2 is the universal sparse transport format.
  * Generation is stable across guarded per-slot changes. Full bank changes
  * still use ms_stream_bank. Calls are serialized with audio/control. */
-typedef struct { ms_bank bank; ms_space space; } ms_catalog;
+typedef struct { ms_bank bank; ms_space space; uint8_t replacing,next_pcm8; char name[MS_SAMPLE_SLOTS][MS_SAMPLE_NAME],next_name[MS_SAMPLE_NAME]; } ms_catalog;
 enum { MS_CATALOG_IN_USE=4 };
 int ms_catalog_init(ms_catalog *,uint32_t sectors,uint32_t sector_bytes,uint64_t generation);
 /* Read-only. A slot referenced by any configured recipe or another active
  * cache is locked. Target's own direct frozen playback may be detached
  * explicitly before replacement. No implicit rewriting of recipes. */
 unsigned ms_catalog_preflight(const ms_catalog *,const ms_pool *,const ms_stream *,unsigned slot,uint32_t frames,ms_space_info *);
+unsigned ms_catalog_preflight_format(const ms_catalog *,const ms_pool *,const ms_stream *,unsigned slot,uint32_t frames,unsigned pcm8,ms_space_info *);
 /* Transaction backend owns durable invalidate/erase/write/verify/commit.
  * Publication only after successful verification; mapping must describe
  * the exact committed extent. Never calls flash hardware itself. */
@@ -47,10 +49,12 @@ typedef struct {
     ms_catalog_io io;
     unsigned destination;
     int (*save_recipe)(void *,unsigned,const ms_recipe *,const ms_live *,const ms_render_spec *);
+    uint8_t pcm8;
 } ms_catalog_freezer;
 int ms_catalog_connect_freezer(ms_catalog_freezer *,ms_catalog *,ms_pool *,ms_stream *,const ms_catalog_io *,
     int (*save_recipe)(void *,unsigned,const ms_recipe *,const ms_live *,const ms_render_spec *));
 int ms_catalog_freeze_begin(ms_catalog_freezer *,unsigned track,unsigned destination,const ms_render_spec *,unsigned confirmed);
+int ms_catalog_render_begin(ms_catalog_freezer *,unsigned track,unsigned destination,const ms_render_spec *,unsigned confirmed);
 /* Complete portable bank transfer. Sparse import is a merge: unlisted
  * slots are untouched. All included slots are validated and simulated
  * before the first erase; individual slots are transactional, not the

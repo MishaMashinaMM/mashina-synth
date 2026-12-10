@@ -3,7 +3,7 @@
 
 int ms_pcm_valid(const ms_pcm_sample *s)
 {
-    if (!s || !s->data || !s->frames || s->frames>UINT32_MAX/2u) return 0;
+    if (!s || !s->data || !s->frames || s->pcm8>1 || s->frames>UINT32_MAX/2u) return 0;
     if (!s->loop_end) return s->loop_start == 0;
     return s->loop_start < s->loop_end && s->loop_end <= s->frames;
 }

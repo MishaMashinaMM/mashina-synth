@@ -16,16 +16,24 @@ int main(void)
     static md_mock m,initial;
     memset(m.nor,255,sizeof m.nor);const ms_dir_io io={&m,read_dir,erase_dir,program_dir};
     ms_directory d={0},got={0};uint32_t seq=0;
-    assert(MS_WAVE_SECTORS==67&&ms_flash_wave_range(MS_WAVE_LO,67*4096));
+    assert(MS_WAVE_SECTORS==78&&ms_flash_wave_range(MS_WAVE_LO,67*4096));
     assert(!ms_flash_wave_range(MS_WAVE_LO-1,1)&&!ms_flash_wave_range(MS_WAVE_HI-1,2)&&!ms_flash_wave_range(UINT32_MAX,2));
+    assert(ms_flash_wave_range(MS_WAVE_TAIL_LO,8*4096)&&ms_flash_wave_range(MS_WAVE_RETIRED_LO,3*4096));
+    assert(!ms_flash_wave_range(MS_WAVE_TAIL_LO,9*4096)&&!ms_flash_wave_range(MS_WAVE_RETIRED_LO,4*4096));
+    ms_space space;ms_space_info info;assert(ms_space_init(&space,78,4096));
+    assert(!ms_space_restore(&space,0,(ms_extent){66,2}));
+    assert(ms_space_plan(&space,0,68*4096,&info)==MS_SPACE_FRAGMENTED&&info.largest==67);
+    assert(ms_space_reserve(&space,0,67*4096,0));assert(ms_space_reserve(&space,1,8*4096,0));assert(ms_space_reserve(&space,2,3*4096,0));
+    assert(space.track[1].first==67&&space.track[2].first==75);
     assert(!ms_directory_load(&io,&got,&seq));
     assert(!ms_directory_commit(&io,&d,0,&seq)&&!m.calls);
     d.slot[0]=(ms_dir_entry){0,2,16000,3000,100,2900,123};
     d.slot[63]=(ms_dir_entry){66,1,8000,100,0,0,456};
+    ms_name_copy(d.name[0],"NAMED WAVE");
     assert(ms_directory_valid(&d)&&ms_directory_commit(&io,&d,1,&seq)&&seq==1);
     assert(ms_directory_load(&io,&got,&seq)==1&&got.slot[63].rate==8000&&got.slot[0].frames==3000);
-    initial=m;
-    d.slot[0]=(ms_dir_entry){0};
+    assert(!strcmp(got.name[0],"NAMED WAVE"));initial=m;
+    d.slot[0]=(ms_dir_entry){0};ms_name_copy(d.name[0],0);
     /* Exhaustively interrupt each erase/program, including a torn header. */
     for(unsigned fail=1;fail<=66;++fail) {
         m=initial;m.calls=0;m.fail=fail;

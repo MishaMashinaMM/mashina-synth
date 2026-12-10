@@ -1,3 +1,5 @@
+> **旧 MASHINA Performance の資料です。SYNTH には適用されません。[SYNTH ガイド](SYNTH_MANUAL.ja.md) を参照し、旧インストール手順は使用しないでください。**
+
 # MASHINA — FM1 ユーザーマニュアル
 
 MASHINA は M-VAVE FM1 を外部 MIDI キーボード、パッド、コントローラー向けの 6 トラック音源にします。ライブで使う操作を説明します。

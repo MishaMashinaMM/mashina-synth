@@ -1,3 +1,4 @@
+import {exportSynth,restoreSynth} from "./synth-collection.mjs";
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
 // Felucca in an AudioWorklet: felucca.wasm is the whole FM-1 firmware against a simulated FM-1
@@ -14,7 +15,7 @@
 // MPR1 project banks are inside the former FUN project interval.
 // Only non-erased 4 KiB sectors are retained; OTA/bootloader sectors remain
 // intentionally excluded. This does NOT enable experimental firmware flags.
-export const STORE_AREAS = [[0x97000, 0xE0000], [0xE5000, 0xE7000],
+export const STORE_AREAS = [[0x8B000,0x93000], [0x97000, 0xE0000], [0xE5000, 0xE8000],
                             [0xEA000, 0xF2000], [0xFC000, 0x100000]];
 export function storeSectors(nor) {
   const out = {};
@@ -57,8 +58,9 @@ if (typeof registerProcessor === "function") {
     async onMessage(m) {
       if (m.type === "load") {
         try {
+          this.module=await WebAssembly.compile(m.wasm);this.master=m.master??700;
           const boot = async (sectors) => {
-            const { instance } = await WebAssembly.instantiate(m.wasm, {});
+            const instance=new WebAssembly.Instance(this.module,{});
             const ex = instance.exports;
             ex._initialize();
             ex.web_nor_erase();
@@ -92,15 +94,66 @@ if (typeof registerProcessor === "function") {
           const samples = ex.web_sample_count ? ex.web_sample_count() : 0;
           const kitReady = !!(samples && m.sampleKit && ex.web_sample_kit && !ex.web_sample_kit());
           this.ex = ex;
-          this.sentWrites = ex.web_flash_writes_count();
+          this.sentWrites = ex.web_synth_ready ? -1 : ex.web_flash_writes_count();
+          if(ex.web_synth_ready && !ex.web_synth_ready()) throw Error("SYNTH sample directory could not mount");
           this.port.postMessage({ type: "ready", rate: ex.web_sample_rate(), samples, kitReady });
         } catch (err) {
           this.port.postMessage({ type: "error", message: String(err && err.message || err) });
         }
         return;
       }
-      const ex = this.ex;
+      let ex = this.ex;
       if (!ex) return;
+      if (m.type === "synth-pool" && ex.web_synth_ready) {
+        const mem=()=>ex.memory.buffer;
+        const bytes=n=>new Uint8Array(mem(),ex.web_synth_buffer(),n);
+        const slots=()=>Array.from({length:64},(_,k)=>[...Array.from({length:6},(_,f)=>ex.web_synth_slot(k,f)),String.fromCharCode(...Array.from({length:15},(_,i)=>ex.web_synth_name_char(k,i))).split('\0')[0],ex.web_synth_slot(k,6)]);
+        try {
+          let data=null,rate=0,depth=16;
+          if(m.action==="import" || m.action==="bank") {
+            const input=new Uint8Array(m.bytes);
+            if(input.length>ex.web_synth_capacity()) throw Error("Sample or bank exceeds transfer capacity");
+            bytes(input.length).set(input);
+            if(m.action==="import"){const name=String(m.name||"");for(let i=0;i<15;i++)ex.web_synth_set_name_char(i,name.charCodeAt(i)||0);}
+            const ok=m.action==="bank"?ex.web_synth_import_bank(input.length):
+              ex.web_synth_import_format(m.slot,input.length/((m.depth||16)/8),m.rate,m.loopStart,m.loopEnd,m.depth||16);
+            if(!ok)throw Error("Import refused: check sample format, locked slots, available space and fragmentation");
+          } else if(m.action==="delete") {
+            if(!ex.web_synth_delete(m.slot))throw Error("Slot is in use or could not be deleted");
+          } else if(m.action==="export") {
+            const n=ex.web_synth_export();if(!n)throw Error("No samples to export");
+            data=bytes(n).slice();
+          } else if(m.action==="collection-export") {
+            data=exportSynth(ex,!!m.includePrefs);
+          } else if(m.action==="collection-import") {
+            const candidate=new WebAssembly.Instance(this.module,{}).exports;
+            candidate._initialize();candidate.web_nor_erase();
+            candidate.web_master(this.master);candidate.web_boot();
+            restoreSynth(candidate,ex,new Uint8Array(m.bytes),!!m.restorePrefs);
+            this.ex=ex=candidate;this.queue=[];this.nextOk=0;
+            this.sentDraws=-1;this.sentWrites=-1;this.sentLeds="";this.sentRenderRevision=-1;
+            this.sentBle=undefined;
+            this.port.postMessage({type:"frame",sectors:storeSectors(new Uint8Array(ex.memory.buffer,ex.web_nor(),ex.web_nor_size()))});
+          } else if(m.action==="resource-export") {
+            const n=ex.web_synth_resource_export(m.kind,m.source);
+            if(!n)throw Error("No valid resource at the selected source");
+            data=bytes(n).slice();
+          } else if(m.action==="resource-import") {
+            const input=new Uint8Array(m.bytes);
+            if(input.length>ex.web_synth_capacity())throw Error("Resource too large");
+            bytes(input.length).set(input);
+            if(!ex.web_synth_resource_import(m.kind,m.dest,input.length))
+              throw Error("Resource refused: invalid format, CRC, parameters or busy firmware");
+          } else if(m.action==="resource-load") {
+            if(!ex.web_synth_resource_load(m.dest))throw Error("Project could not be recalled");
+          } else if(m.action==="audition") {
+            const n=ex.web_synth_audition(m.slot);if(!n)throw Error("Empty slot");
+            depth=ex.web_synth_slot(m.slot,6);data=bytes(n*(depth/8)).slice();rate=ex.web_synth_slot(m.slot,1);
+          }
+          this.port.postMessage({type:"synth-pool",id:m.id,slots:slots(),capacity:ex.web_synth_pool_bytes(),unit:ex.web_synth_allocation_unit(),projects:ex.web_synth_project_mask(),active:ex.web_synth_active_project(),data,rate,depth});
+        }catch(err){this.port.postMessage({type:"synth-pool",id:m.id,slots:slots(),capacity:ex.web_synth_pool_bytes(),unit:ex.web_synth_allocation_unit(),projects:ex.web_synth_project_mask(),active:ex.web_synth_active_project(),error:String(err.message||err)});}
+        return;
+      }
       if (m.type === "flash-snapshot") {
         // Snapshot actual WASM NOR, not potentially stale browser storage.
         // Read-only: never changes an active sound, flash or project.
@@ -114,7 +167,7 @@ if (typeof registerProcessor === "function") {
       }
       else if (m.type === "buttons" || m.type === "keys") this.queue.push(m);
       else if (m.type === "enc") ex.web_enc(m.role, m.n | 0);
-      else if (m.type === "master") ex.web_master(m.value | 0);
+      else if (m.type === "master") {this.master=m.value|0;ex.web_master(this.master);}
       else if (m.type === "ble-control" && ex.web_ble_control) {
         if(ex.web_ble_select && m.peer!==undefined)ex.web_ble_select(m.peer|0);
         if(m.cmd!==undefined)ex.web_ble_control(m.cmd|0);
@@ -136,7 +189,7 @@ if (typeof registerProcessor === "function") {
       const ex = this.ex, mem = ex.memory.buffer;
       const msg = { type: "frame" };
       if(ex.web_ble_status){const state=ex.web_ble_status();if(state!==this.sentBle){this.sentBle=state;this.port.postMessage({type:"ble-state",state});}}
-      if (ex.web_drum_pad_note) {
+      if (!ex.web_synth_ready && ex.web_drum_pad_note) {
         const notes = Array.from({ length: 12 }, (_, i) => ex.web_drum_pad_note(i));
         const track = ex.web_drum_selected_track();
         const key = `${track}:${notes.join(",")}`;
@@ -167,11 +220,13 @@ if (typeof registerProcessor === "function") {
         transfer.push(msg.fb.buffer);
       }
       const writes = ex.web_flash_writes_count();
-      if (writes !== this.sentWrites) {               // a save is done within one main-loop pass: whole here
+      if (writes !== this.sentWrites && !(ex.web_synth_render_busy && ex.web_synth_render_busy())) { // snapshot completed render transactions
         this.sentWrites = writes;
         msg.sectors = storeSectors(new Uint8Array(mem, ex.web_nor(), ex.web_nor_size()));
       }
-      if (msg.leds || msg.fb || msg.sectors || msg.drumPads || msg.load !== undefined) this.port.postMessage(msg, transfer);
+      if(ex.web_synth_render_revision){const revision=ex.web_synth_render_revision();
+        if(revision!==this.sentRenderRevision){this.sentRenderRevision=revision;msg.synthPoolChanged=true;}}
+      if (msg.leds || msg.fb || msg.sectors || msg.drumPads || msg.load !== undefined || msg.synthPoolChanged) this.port.postMessage(msg, transfer);
     }
 
     // A click's down and up can arrive within one render quantum, but the FM-1's contacts never close for less than

@@ -6,7 +6,7 @@
 enum { MS_RENDER_PAGES=2 };
 typedef struct {
     uint32_t duration_ms,loop_start_ms,crossfade_ms;
-    uint8_t destination,quality,loop;
+    uint8_t destination,quality,loop,pcm8;
 } ms_render_settings;
 extern const ms_grain_control ms_render_controls[MS_RENDER_PAGES][MS_KNOBS];
 extern const unsigned ms_render_rates[3];

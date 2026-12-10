@@ -14,7 +14,10 @@ enum { MS_PCM_SLOTS=8, MS_FROZEN_SLOTS=4, MS_SAMPLE_SLOTS=64, MS_PCM_OSCS=4, MS_
 typedef struct {
     const void *data; /* bytes of little-endian PCM16; may be unaligned */
     uint32_t frames, loop_start, loop_end;
+    uint8_t pcm8; /* 0: PCM16 LE, 1: signed PCM8 */
 } ms_pcm_sample;
+static inline unsigned ms_pcm_stride(const ms_pcm_sample *s){return s->pcm8?1u:2u;}
+static inline size_t ms_pcm_bytes(const ms_pcm_sample *s){return (size_t)s->frames*ms_pcm_stride(s);}
 /* Two grain heads live in a reader; no copied source or heap. */
 typedef struct {
     uint64_t phase[2];
@@ -32,6 +35,7 @@ typedef struct {
 /* Read a validated frame; no type punning, aligned loads or RAM copy required. */
 static inline int32_t ms_pcm_at(const ms_pcm_sample *s,uint32_t i)
 {
+    if(s->pcm8){unsigned v=((const uint8_t *)s->data)[i];return (v<128?(int32_t)v:(int32_t)v-256)*256;}
     const uint8_t *p=(const uint8_t *)s->data+(size_t)i*2u;
     uint32_t u=(uint32_t)p[0]|(uint32_t)p[1]<<8;
     return u>=32768u?(int32_t)u-65536:(int32_t)u;

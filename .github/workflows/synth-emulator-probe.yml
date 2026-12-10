@@ -1,0 +1,52 @@
+name: SYNTH Web Emulator compile probe
+on:
+  push:
+    branches: [main, synth-emulator-probe, synth-expanded-pool, synth-compact-pool-probe]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  web-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Host prerequisites
+        run: |
+          sudo apt-get update
+          python3 -m pip install --break-system-packages Pillow fonttools
+      - name: Validate native control model and bar geometry
+        run: |
+          set -eu
+          for t in control_pages vertical project_store stream directory nor_store; do
+            cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-missing-field-initializers -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie synth/pcm.c synth/engine.c synth/pool.c synth/freeze.c synth/freeze_slots.c synth/freeze_stream.c synth/space.c synth/grain_page.c synth/env_page.c synth/filter_page.c synth/pair_page.c synth/pcm_page.c synth/bank.c synth/catalog.c synth/render_page.c synth/directory.c synth/nor_store.c synth/project_store.c synth/control_pages.c synth/test_$t.c -o /tmp/test-$t
+            /tmp/test-$t
+          done
+      - name: Install pinned Emscripten SDK
+        run: |
+          git clone --depth 1 --branch 3.1.64 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          cd "$RUNNER_TEMP/emsdk"
+          ./emsdk install 3.1.64
+          ./emsdk activate 3.1.64
+          echo "$RUNNER_TEMP/emsdk" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/emsdk/upstream/emscripten" >> "$GITHUB_PATH"
+          echo "EM_CONFIG=$RUNNER_TEMP/emsdk/.emscripten" >> "$GITHUB_ENV"
+      - name: Generate shared firmware assets (no hardware package)
+        run: python3 -c 'from tools.build import generate; generate()'
+      - name: Wire shared SYNTH engine into isolated host
+        run: |
+          sh tools/fetch_ble_experiment.sh
+          python3 tools/synth_engine_removal_probe.py --sever
+          python3 tools/synth_bridge_probe.py --web
+      - name: Compile WebAssembly probe
+        run: MASHINA_EMU_BLE=1 EMU_VERSION="SYNTH-$(git rev-parse --short=7 HEAD)" sh web/emu/build.sh
+      - name: Verify SYNTH boot and screen access
+        run: node web/emu/synth_probe_test.mjs
+      - name: Upload standalone browser preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: mashina-synth-emulator-preview
+          path: build/emu/
+          if-no-files-found: error

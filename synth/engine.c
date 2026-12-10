@@ -22,11 +22,15 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
            ((m->target==MS_MOD_GAIN||m->target==MS_MOD_RATE||m->target==MS_MOD_SCAN||m->target==MS_MOD_PHASE) &&
             m->osc>=MS_PCM_OSCS)) return 0;
         if((m->target==MS_MOD_GAIN||m->target==MS_MOD_RATE||m->target==MS_MOD_SCAN||m->target==MS_MOD_PHASE)&&!r->osc[m->osc].enabled)continue;
-        if(m->target>=MS_MOD_CUTOFF && m->target<=MS_MOD_DRIVE && r->filter.mode==MS_FILTER_OFF) return 0;
-        if(m->target>=MS_MOD_PAIR_AMOUNT &&
-           (r->interaction!=MS_PAIRS||m->osc>=MS_PAIRS_COUNT)) return 0;
-        if(m->target==MS_MOD_PHASE && r->wave[m->osc].mode!=MS_MODE_TABLE) return 0;
-        if(m->target==MS_MOD_SCAN && r->wave[m->osc].mode==MS_MODE_PCM) return 0;
+        /* A temporarily unavailable modulation destination is suspended,
+         * not deleted. Still reject malformed pair indices. */
+        if(m->target>=MS_MOD_CUTOFF && m->target<=MS_MOD_DRIVE && r->filter.mode==MS_FILTER_OFF) continue;
+        if(m->target>=MS_MOD_PAIR_AMOUNT) {
+            if(m->osc>=MS_PAIRS_COUNT)return 0;
+            if(r->interaction!=MS_PAIRS)continue;
+        }
+        if(m->target==MS_MOD_PHASE && r->wave[m->osc].mode!=MS_MODE_TABLE) continue;
+        if(m->target==MS_MOD_SCAN && r->wave[m->osc].mode==MS_MODE_PCM) continue;
         if(m->source<MS_LFOS) {
             if(r->lfo[m->source].shape>MS_SQUARE) return 0;
             if(m->amount) p->lfo_mask|=(uint8_t)(1u<<m->source);
@@ -69,7 +73,7 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
                 uint32_t lo=(uint32_t)(((uint64_t)s->frames*e->start)>>15);
                 uint32_t hi=(uint32_t)(((uint64_t)s->frames*end+32767u)>>15);
                 ms_pcm_sample *d=&p->region[i];
-                d->data=(const uint8_t *)s->data+(size_t)lo*2u;
+                d->data=(const uint8_t *)s->data+(size_t)lo*ms_pcm_stride(s);d->pcm8=s->pcm8;
                 d->frames=hi-lo;
                 if(e->loop==MS_PCM_REGION_LOOP) d->loop_end=d->frames;
                 else if(e->loop==MS_PCM_BANK_LOOP&&s->loop_end) {
@@ -84,7 +88,9 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
             if(w->log2_size<4 || w->log2_size>11 || !w->cycles || w->cycles>256 ||
                w->scan>32768) return 0;
             if(!empty&&(w->first>s->frames||
-               ((uint32_t)w->cycles<<w->log2_size)>s->frames-w->first)) return 0;
+               ((uint32_t)w->cycles<<w->log2_size)>s->frames-w->first)) {
+                p->mismatch_mask|=(uint8_t)(1u<<i);continue;
+            }
             if(!empty) p->wave_mask|=(uint8_t)(1u<<i);
         } else if(w->mode==MS_MODE_GRAIN) {
             const ms_grain *g=&r->grain[i];
@@ -99,7 +105,20 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
     /* A silent PATCH is editable; additions saturate before the filter. */
     (void)gains;
     if(r->interaction==MS_RING && enabled>2) return 0;
-    p->audio_mask&=p->osc_mask;
+    /* Preserve route definitions, but suspend connections to/from missing
+     * or incompatible oscillators. Recalculate execution masks. */
+    p->lfo_mask=p->audio_mask=p->env_mask=0;
+    for(unsigned i=0;i<r->routes;++i)if(p->route_mask&(1u<<i)){
+        const ms_route *m=&r->route[i];unsigned src=m->source,dst=m->target;
+        if((src>=MS_SOURCE_OSC&&src<MS_SOURCE_ENV&&!(p->osc_mask&(1u<<(src-MS_SOURCE_OSC))))||
+           ((dst==MS_MOD_GAIN||dst==MS_MOD_RATE||dst==MS_MOD_SCAN||dst==MS_MOD_PHASE)&&!(p->osc_mask&(1u<<m->osc)))||
+           (dst>=MS_MOD_PAIR_AMOUNT&&!(p->osc_mask&(3u<<(2u*m->osc))))) {
+            p->route_mask&=(uint16_t)~(1u<<i);continue;
+        }
+        if(src<MS_LFOS)p->lfo_mask|=(uint8_t)(1u<<src);
+        else if(src<MS_SOURCE_ENV)p->audio_mask|=(uint8_t)(1u<<(src-MS_SOURCE_OSC));
+        else p->env_mask|=(uint8_t)(1u<<(src-MS_SOURCE_ENV));
+    }
     p->bank=b; p->generation=b->generation; p->recipe=*r;
     return 1;
 }
@@ -191,7 +210,7 @@ int ms_freeze_root(ms_cache *c,const ms_plan *p,int16_t *dst,size_t cap)
         dst[f]=(int16_t)y;
     }
     c->bank=p->bank; c->generation=p->generation; c->recipe=p->recipe;
-    c->sample=*s[0]; c->sample.data=dst; c->valid=1;
+    c->sample=*s[0]; c->sample.data=dst;c->sample.pcm8=0; c->valid=1;
     return 1;
 }
 int ms_voice_start(ms_voice *v,const ms_plan *p,uint32_t pitch,uint16_t velocity)

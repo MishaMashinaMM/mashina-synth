@@ -15,10 +15,11 @@ typedef struct {
 typedef struct {
     ms_nor_io hal;
     ms_directory directory;
+    ms_catalog *catalog;
     uint32_t sequence;
     ms_extent pending;
     uint32_t written;
-    uint8_t mounted, writable, fault, slot;
+    uint8_t mounted, writable, fault, slot, pcm8;
 } ms_nor_store;
 int ms_nor_init(ms_nor_store *,const ms_nor_io *);
 /* Mount only verified records; fail closed on any payload CRC mismatch.

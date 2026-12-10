@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Compile-only integration harness, not a release firmware. Included after
  * core.h and engines.c in a disposable inherited checkout. */
+#define MS_ENABLE_COMPACT_POOL_PROBE 1
 #include "../../synth/pcm.c"
 #define mul ms_engine_private_mul
 #define combine ms_engine_private_combine
@@ -15,6 +16,7 @@
 #include "../../synth/space.c"
 #include "../../synth/catalog.c"
 #include "../../synth/directory.c"
+#include "../../synth/compact_recovery.c"
 #include "../../synth/nor_store.c"
 #include "../../synth/project_store.c"
 #include "../../synth/grain_page.c"
@@ -25,6 +27,7 @@
 #include "../../synth/pcm_page.c"
 #include "../../synth/render_page.c"
 #include "../../synth/local_keys.h"
+#include "../../firmware/src/midi_rx.h"
 
 /* Original generated test waves, no proprietary samples. Approx. C4 at FS. */
 static const uint8_t ms_demo_blob[]={
@@ -67,14 +70,28 @@ static ms_catalog ms_demo_catalog;
 static ms_catalog_freezer ms_demo_freezer;
 static ms_pool ms_fm1_pool;
 static uint8_t ms_fm1_ready;
+static volatile uint8_t ms_sample_changing;
+static ms_pcm_voice ms_audition;
+static uint32_t ms_audition_remaining;
+static void ms_audition_stop(void){ms_audition.active=0;ms_audition_remaining=0;}
+/* A dedicated raw preview reader, mixed after project effects. */
+static void ms_audition_mix(int32_t *l,int32_t *r,unsigned n){
+    for(unsigned i=0;i<n&&ms_audition.active&&ms_audition_remaining;++i){
+        int32_t x=ms_pcm_next(&ms_audition);l[i]+=x;r[i]+=x;
+        if(!--ms_audition_remaining)ms_audition_stop();
+    }
+}
 static ms_local_keys ms_keybed;
 static uint8_t ms_local_mode=MS_LOCAL_ALL;
 static uint8_t ms_mute_seen;
 static ms_control_pages ms_pages;
 static int ms_hw_recall(unsigned slot);
+static const ms_nor_io *ms_store_io(void);
+static unsigned ms_store_authorized(void);
+static void ms_device_pref_changed(void);
 static inline uint32_t irq_save(void);
 static inline void irq_restore(uint32_t);
-static uint8_t ms_active_project=MS_NONE;
+static uint8_t ms_active_project=MS_NONE,ms_last_project=MS_NONE;
 /* Shared RAM mock only; the eventual NOR layout must be audited. */
 enum { MS_DEMO_SECTORS=20, MS_DEMO_SECTOR_FRAMES=128 };
 static int16_t ms_demo_samples[MS_DEMO_SECTORS*MS_DEMO_SECTOR_FRAMES];
@@ -174,12 +191,14 @@ static void ms_fm1_init(void)
     }
     ms_fm1_ready=1;
 }
+static void drum_delay_drop_track(uint32_t ti);
 static void ms_fm1_on(track_t *t,uint32_t note,uint32_t vel)
 {
     unsigned i=(unsigned)(t-trk);
     if (i>=MS_TRACKS || i>=trk_live || t->p[P_MUTE] || note>127 || vel>127) return;
-    if (!ms_fm1_ready) return;
-    ms_pool_note_on(&ms_fm1_pool,i,note,vel,ms_midi_pitch(note));
+    if (!ms_fm1_ready||ms_sample_changing) return;
+    uint64_t pitch=(uint64_t)ms_midi_pitch(note)*ms_edit_pitch(song.g[G_TUNE]+midi_fine[i])>>16;
+    ms_pool_note_on(&ms_fm1_pool,i,note,vel,pitch>UINT32_MAX?UINT32_MAX:pitch?(uint32_t)pitch:1u);
 }
 static void ms_fm1_off(track_t *t,uint32_t note)
 {
@@ -188,6 +207,10 @@ static void ms_fm1_off(track_t *t,uint32_t note)
 static void ms_fm1_stop(track_t *t)
 {
     unsigned i=(unsigned)(t-trk);
+    if(i>=MS_TRACKS)return;
+    drum_delay_drop_track(i);
+    t->nheld=t->arp_phys=t->arp_note=0;t->arp_ch[0]=t->arp_ch[1]=t->arp_ch[2]=0;
+    t->arp_pos=t->arp_off=t->arp_idx=0;
     ms_local_clear_track(&ms_keybed,i);
     if (ms_fm1_ready) ms_pool_stop_track(&ms_fm1_pool,i);
 }

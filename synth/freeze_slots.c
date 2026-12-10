@@ -34,7 +34,7 @@ int ms_slots_begin(ms_slots *s,ms_pool *p,unsigned track,int16_t *dst,size_t cap
     size_t bytes=(size_t)frames*2u;
     for(unsigned i=0;i<MS_SAMPLE_SLOTS;++i) {
         const ms_pcm_sample *x=&p->bank->slot[i];
-        if(ms_pcm_valid(x)&&ms_range_overlap(dst,bytes,x->data,(size_t)x->frames*2u)) return 0;
+        if(ms_pcm_valid(x)&&ms_range_overlap(dst,bytes,x->data,ms_pcm_bytes(x))) return 0;
     }
     for(unsigned i=0;i<MS_TRACKS;++i) {
         if(i==track) continue;

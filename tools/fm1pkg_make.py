@@ -31,7 +31,8 @@ from pathlib import Path
 # block + cfg_tool.bin + the cfg directory with eq_cfg_hw.bin) now ends at 0x92FFE, inside flash.bin [0, 0x93000)
 # that every Felucca/JIANT loader already writes whole (0xFF padding up to 0x93000 until 0.9.12): no loader change.
 # firmware/app.ld's XIP LENGTH is this value (tools/build.py checks it).
-APP_SLOT = 0x8EA90
+APP_SLOT = 0x86A90
+APP_REGION_END = 0x8B000 # 32 KiB candidate sample tail; full updater still overwrites it
 FLASH_SIZE = 0x93000
 KEY = 0x980F
 # flash header: JieLi SDK defaults (burner_size 544, VID "0.01", flash_size 0xFF000,
@@ -158,7 +159,7 @@ def flash_image(app, key, layout_tag=None):
     cfg_body = eq_e + eq
     cfg = entry(crc16(cfg_body), 0x20, 0x20 + len(cfg_body), 0x83, 0xFF, 1, "cfg") + cfg_body
     region = bytearray(area + cfg)
-    if 0x4000 + len(region) > FLASH_SIZE:               # the loaders write flash.bin [0x4000, FLASH_SIZE) only
+    if 0x4000 + len(region) > APP_REGION_END:               # the loaders write flash.bin [0x4000, FLASH_SIZE) only
         raise SystemExit(f"app region ends at {0x4000 + len(region):#x}, past flash.bin ({FLASH_SIZE:#x})")
     sfc(region, 0, len(region), 0, key)
     f[0x4000:0x4000 + len(region)] = region

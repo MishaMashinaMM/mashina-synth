@@ -1,3 +1,5 @@
+> **Manual histórico de MASHINA Performance; no corresponde a SYNTH. Consulta la [guía SYNTH](SYNTH_MANUAL.es.md). No utilices las instrucciones de instalación anteriores.**
+
 # MASHINA — Manual de usuario para FM1
 
 MASHINA convierte el M-VAVE FM1 en un módulo de sonido de seis pistas para teclados, pads y controladores MIDI externos. Esta guía explica cómo configurarlo y tocar en vivo.

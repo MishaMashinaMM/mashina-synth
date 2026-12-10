@@ -80,7 +80,8 @@ int main(void)
     pool.part[1].live.cutoff=2000;
     assert(ms_cache_matches(&cache,&pool.part[1].plan));
     r.filter.resonance=0;assert(ms_plan_compile(&p,&bank,&r)&&!ms_cache_matches(&cache,&p));
-    r.filter.mode=MS_FILTER_OFF;assert(!ms_plan_compile(&p,&bank,&r));
+    r.filter.mode=MS_FILTER_OFF;assert(ms_plan_compile(&p,&bank,&r)&&!p.route_mask);
+    r.filter.mode=MS_FILTER_LP;assert(ms_plan_compile(&p,&bank,&r)&&p.route_mask==7);
     r.routes=0;r.filter.mode=MS_FILTER_BP;assert(ms_plan_compile(&p,&bank,&r));
     assert(!ms_freeze_root(&cache,&p,frozen,1024));
     puts("Resonant multimode filter: DC and high-frequency response, ringing, bounded modulation stress, freeze equality and live cutoff independence passed");

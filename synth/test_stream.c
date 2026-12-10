@@ -128,6 +128,15 @@ int main(void)
     for(unsigned i=32;i<512;++i)assert(m.wave[0][i]>=-40&&m.wave[0][i]<=40);
     spec.sample_rate=16000;calls=m.calls;
     assert(!ms_stream_begin(&s,&p,0,&spec,1)&&m.calls==calls);
+    spec=(ms_render_spec){256,0,0,0,44100};
+    assert(ms_pool_patch(&p,0,&r,0));assert(ms_pool_note_on(&p,0,60,127,65536));
+    m.recipe[0]=r;m.fail_save=1;
+    assert(ms_stream_begin_export(&s,&p,0,&spec,1));
+    assert(p.part[0].enabled&&!p.part[0].cache&&ms_pool_track_notes(&p,0)==1);
+    assert(run(&s,&p)==1&&m.valid[0]&&!p.part[0].cache&&ms_pool_track_notes(&p,0)==1);
+    assert(ms_stream_begin_export(&s,&p,0,&spec,1));ms_stream_cancel(&s,&p);
+    assert(!m.valid[0]&&p.part[0].enabled&&!p.part[0].cache&&ms_pool_track_notes(&p,0)==1);
+    puts("Independent RENDER bypasses recipe save, preserves live source and cancel semantics");
     puts("Reduced-rate FREEZE: output geometry, sustained DC, anti-alias rejection and playback speed passed");
     puts("Single-slot destructive freeze: save-before-erase, streamed PCM, crossfade equality, CRC verification, failure injection and other-track isolation passed");
     return 0;
