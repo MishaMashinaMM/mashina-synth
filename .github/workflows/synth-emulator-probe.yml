@@ -44,6 +44,13 @@ jobs:
         run: MASHINA_EMU_BLE=1 EMU_VERSION="SYNTH-$(git rev-parse --short=7 HEAD)" sh web/emu/build.sh
       - name: Verify SYNTH boot and screen access
         run: node web/emu/synth_probe_test.mjs
+      - name: Export verified clean factory image
+        run: node tools/synth_factory_image.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synth-factory-image
+          path: build/factory/
+          if-no-files-found: error
       - name: Upload standalone browser preview
         uses: actions/upload-artifact@v4
         with:

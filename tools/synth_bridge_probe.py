@@ -61,9 +61,9 @@ else:
     replace(SRC/"felucca.c",'#include "voice.c"','#include "../../synth/fm1_bridge.c"\n#include "voice.c"')
     # Compile the physical read-only XIP backend, not the RAM demo.
     replace(SRC/"felucca.c",'#include "storage_hw.c"','#include "storage_hw.c"\n#include "../../synth/fm1_nor.c"')
-    replace(SRC/"main.c","    audio_init();","    (void)ms_hw_synth_init();\\n    audio_init();")
+    replace(SRC/"main.c","    audio_init();","    (void)ms_hw_synth_init();\n    audio_init();")
     if DEVICE:
-        replace(SRC/"felucca.c",'#include "fm1_flash.h"','#define MS_DEVICE_TEST 1\\nstatic volatile uint8_t ms_hw_write_gate;\\n#include "fm1_flash.h"')
+        replace(SRC/"felucca.c",'#include "fm1_flash.h"','#define MS_DEVICE_TEST 1\nstatic volatile uint8_t ms_hw_write_gate;\n#include "fm1_flash.h"')
     replace(SRC/"main.c","    autosave_boot(boot_clean);","    /* SYNTH does not restore old session data. */")
     # Old flash writers must never be reachable in this probe. At the lowest
     # driver gate permit only updater staging, not legacy or SYNTH writes.
@@ -326,7 +326,7 @@ inject(SRC/"ui_draw.c","static void draw_foot(void)",
        }""")
 
 replace(SRC/"ui_draw.c","static void draw_foot(void)",
-        "static void ms_footer(const char *,const char *,const char *,unsigned,unsigned,unsigned);\\nstatic void draw_foot(void)".replace("\\n","\n"))
+        "static void ms_footer(const char *,const char *,const char *,unsigned,unsigned,unsigned);\nstatic void draw_foot(void)".replace("\n","\n"))
 
 inject(SRC/"ui_draw.c","static void draw_cc_macros(void)",
        "ms_ui_return_redraw();")

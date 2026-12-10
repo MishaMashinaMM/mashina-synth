@@ -29,7 +29,7 @@ int main(void)
     r.wave[0].scan=8192;
     assert(ms_plan_compile(&p,&b,&r) && ms_voice_start(&v,&p,65536,32768));
     assert(ms_voice_next(&v,&l)==0);
-    r.wave[0].first=1; assert(!ms_plan_compile(&p,&b,&r)); r.wave[0].first=0;
+    r.wave[0].first=1; assert(ms_plan_compile(&p,&b,&r)&&p.mismatch_mask==1&&!p.wave_mask); r.wave[0].first=0;
     /* Mixed PCM and table, plus audio-rate phase and rate modulation.
      * A silent-output oscillator is still a modulation source. */
     r.osc[3]=(ms_osc_recipe){1,0,0,131072};
