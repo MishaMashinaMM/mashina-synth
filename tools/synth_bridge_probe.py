@@ -367,3 +367,9 @@ replace(SRC/"mashina_ble.c",
 # invalidation only on entry/page changes; document mode keeps its own path.
 inject(SRC/"ui_menu.c","static void draw_menu(void)",
        "if(ui.menu==1){unsigned page=menu_page();ui.force=(ms_menu_view!=page);ms_menu_view=(uint8_t)page;}else ms_menu_view=255;")
+
+# Both held-GLO mute controls and mixer K4 use the same per-track state.
+replace(SRC/"ui_layer.c","trk[p].p[P_MUTE] = (int16_t)!trk[p].p[P_MUTE];",
+        "ms_glo_set_state(p,trk[p].p[P_MUTE]);")
+replace(SRC/"ui_layer.c","trk[i].p[P_MUTE] = 0;",
+        "ms_glo_set_state(i,1);")
