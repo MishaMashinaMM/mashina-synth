@@ -200,7 +200,7 @@ replace(SRC/"ui_input.c", "int result = project_live_sounds(slot[i]);\n         
 inject(SRC/"fx.c","static __attribute__((noinline)) void mc_job(uint32_t a)",
        "if(a&MC_FX)fx_run(a>>8);ms_fm1_worker(1,ms_worker_mask,a>>8);return;")
 inject(SRC/"fx.c","static __attribute__((noinline)) int mix_hush(void)",
-       "if(ms_pool_notes(&ms_fm1_pool)||ms_audition.active)return 0;")
+       "if(ms_pool_notes(&ms_fm1_pool)||ms_audition.active||ms_pool_has_tail(&ms_fm1_pool))return 0;")
 p=SRC/"fx.c"
 s=p.read_text()
 a=s.index("    if (!mc_off && mc_live()) {",s.index("static __attribute__((noinline)) void mix_block("))
@@ -220,13 +220,13 @@ s=s[:a]+"""    /* Adapt the previous drum voice scheduler to four independent mo
         uint32_t wait_start=MC_TICKS();
         int failed=mc_wait();
         prf_blk[PRF_WAIT]=MC_TICKS()-wait_start;
-        if(!failed){
+        if(!failed&&ms_fm1_worker_sane(n)){
             ms_fm1_join(n);mc_jobs++;
         }else{
             /* The HAL has stopped core 1. Discard partial state and
              * never replay a note that the failed job may have advanced. */
-            mc_lost();ms_pool_panic(&ms_fm1_pool);
-            fx_clear_audio(n);
+            if(!failed)fx_trip(1,n);else{mc_lost();fx_clear_audio(n);}
+            ms_pool_panic(&ms_fm1_pool);
         }
     }else fx_run0(n);
     prf_blk[PRF_SEQ]=MC_TICKS()-t0;
@@ -257,14 +257,14 @@ p=SRC/"gfx.c"
 s=p.read_text()
 needle="static void scr_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)"
 assert s.count(needle)==1
-s=s.replace(needle,"static uint8_t ms_status_dirty=1;\\n"+needle)
+s=s.replace(needle,"static uint8_t ms_status_dirty=1;\n"+needle)
 for sig in [needle,"static void scr_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px)",
             "static void scr_blit_stride(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *px, uint32_t stride)"]:
-    old=sig+"\\n{"
+    old=sig+"\n{"
     assert s.count(old)==1
-    s=s.replace(old,old+"\\n    if(y<22u&&h&&w&&x+w>200u)ms_status_dirty=1;")
+    s=s.replace(old,old+"\n    if(y<22u&&h&&w&&x+w>200u)ms_status_dirty=1;")
 p.write_text(s)
-replace(SRC/"ui_draw.c","static void ui_draw(void)\\n{",
+replace(SRC/"ui_draw.c","static void ui_draw(void)\n{",
         """static void ms_status_draw(void)
 {
     static unsigned previous=UINT32_MAX;
@@ -276,8 +276,8 @@ replace(SRC/"ui_draw.c","static void ui_draw(void)\\n{",
 }
 static void ui_draw(void)
 {""")
-replace(SRC/"ui_draw.c","    ui_draw_page(counting);\\n    scr_shown();","    ui_draw_page(counting);\\n    ms_status_draw();\\n    scr_shown();")
-replace(SRC/"ui_draw.c","        scr_shown();\\n        return;\\n    }\\n    if (panic_drawn)","        ms_status_draw();scr_shown();\\n        return;\\n    }\\n    if (panic_drawn)")
+replace(SRC/"ui_draw.c","    ui_draw_page(counting);\n    scr_shown();","    ui_draw_page(counting);\n    ms_status_draw();\n    scr_shown();")
+replace(SRC/"ui_draw.c","        scr_shown();\n        return;\n    }\n    if (panic_drawn)","        ms_status_draw();scr_shown();\n        return;\n    }\n    if (panic_drawn)")
 replace(SRC/"ui_draw.c","head_msg(x, 236 - x);","head_msg(x, 196 - x);")
 replace(SRC/"ui_draw.c","int32_t x = lx + 9 > 142 ? lx + 9 : 142;","int32_t x = lx + 9 > 142 ? lx + 9 : 142;if(x>190)x=190;")
 replace(SRC/"mashina_ble.c",'cv_text_r(115,2,&AF_M,mb.on?"ON":"OFF",T_VALUE,T_BG);',

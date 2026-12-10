@@ -71,12 +71,12 @@ static ms_catalog_freezer ms_demo_freezer;
 static ms_pool ms_fm1_pool;
 static ms_governor ms_runtime_governor;
 static uint32_t ms_worker_mask;
-static int32_t ms_block_audio[2][MS_TRACKS][CTL];
+static int32_t ms_block_audio[2][MS_TRACKS*CTL];
 static unsigned ms_block_counts[2][MS_TRACKS];
 static uint8_t ms_block_ready;
 static void ms_fm1_worker(unsigned side,uint32_t mask,unsigned n)
 {
-    ms_pool_render_mask(&ms_fm1_pool,mask,&ms_block_audio[side][0][0],CTL,n,ms_block_counts[side]);
+    ms_pool_render_mask(&ms_fm1_pool,mask,ms_block_audio[side],CTL,n,ms_block_counts[side]);
 }
 static uint8_t ms_fm1_ready;
 static volatile uint8_t ms_sample_changing;
@@ -241,11 +241,23 @@ static uint32_t ms_fm1_prepare(void)
         if(t>=trk_live||trk[t].p[P_MUTE])ms_pool_stop_track(&ms_fm1_pool,t);
     return ms_pool_active_mask(&ms_fm1_pool);
 }
+static int ms_fm1_worker_sane(unsigned n)
+{
+    for(unsigned t=0;t<MS_TRACKS;++t){
+        if(ms_block_counts[1][t]>MS_NOTES)return 0;
+        for(unsigned f=0;f<n;++f){
+            int32_t v=ms_block_audio[1][t*CTL+f];
+            if(v<-(MS_NOTES*32768)||v>MS_NOTES*32768)return 0;
+        }
+    }
+    return 1;
+}
 static void ms_fm1_join(unsigned n)
 {
     for(unsigned t=0;t<MS_TRACKS;++t){
         ms_block_counts[0][t]+=ms_block_counts[1][t];
-        for(unsigned f=0;f<n;++f)ms_block_audio[0][t][f]+=ms_block_audio[1][t][f];
+        for(unsigned f=0;f<n;++f)ms_block_audio[0][t*CTL+f]+=ms_block_audio[1][t*CTL+f];
+        ms_block_counts[0][t]+=ms_pool_render_tail(&ms_fm1_pool,t,ms_block_audio[0]+t*CTL,n);
     }
     ms_block_ready=1;
 }
@@ -264,7 +276,7 @@ static uint32_t ms_fm1_render(track_t *t,int32_t *out,uint32_t n)
     /* The active project owns the live envelope. Never overwrite a
      * restored PATCH's increments with unrelated legacy UI parameters. */
     if(ms_block_ready){
-        for(unsigned j=0;j<n;++j)out[j]=ms_block_audio[0][i][j];
+        for(unsigned j=0;j<n;++j)out[j]=ms_block_audio[0][i*CTL+j];
         return ms_block_counts[0][i];
     }
     return ms_pool_render_track(&ms_fm1_pool,i,out,n);

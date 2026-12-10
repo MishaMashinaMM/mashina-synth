@@ -43,6 +43,7 @@ static void pool_drop(ms_pool *p,unsigned i)
 }
 void ms_pool_panic(ms_pool *p)
 {
+    for(unsigned t=0;t<MS_TRACKS;++t){p->shed_tail[t]=0;p->shed_frames[t]=0;}
     for (unsigned i=0;i<MS_NOTES;++i) p->note[i]=(ms_note){0};
     for (unsigned i=0;i<MS_READERS;++i) p->reader[i].owner=MS_NONE;
 }
@@ -61,6 +62,8 @@ void ms_pool_init(ms_pool *p,unsigned notes,unsigned readers)
 }
 void ms_pool_stop_track(ms_pool *p,unsigned track)
 {
+    if(track>=MS_TRACKS)return;
+    p->shed_tail[track]=0;p->shed_frames[track]=0;
     for (unsigned i=0;i<MS_NOTES;++i)
         if (p->note[i].active && p->note[i].track==track) pool_drop(p,i);
 }
@@ -150,12 +153,10 @@ unsigned ms_plan_cost(const ms_plan *p)
         if((p->pcm_edit_mask&(1u<<k))&&p->recipe.pcm[k].reverse) ++cost;
     }
     const ms_recipe *r=&p->recipe;
-    unsigned routes=0;
-    for(unsigned i=0;i<r->routes;++i) routes+=r->route[i].amount!=0;
-    cost+=(routes+3u)/4u;
-    if(p->lfo_mask) ++cost;
-    if(p->env_mask) ++cost;
-    if(p->audio_mask) ++cost;
+    cost+=p->route_count;
+    for(unsigned i=0;i<MS_LFOS;++i)cost+=(p->lfo_mask>>i)&1u;
+    for(unsigned i=0;i<MS_ENVS;++i)cost+=(p->env_mask>>i)&1u;
+    for(unsigned i=0;i<MS_PCM_OSCS;++i)cost+=(p->audio_mask>>i)&1u;
     if(r->fold) ++cost;
     if(r->interaction==MS_PAIRS) cost+=2;
     else if(r->interaction==MS_RING) ++cost;
@@ -300,15 +301,20 @@ static int32_t pool_next(ms_pool *p,unsigned i)
     ms_note *n=&p->note[i];
     ms_pcm_voice *osc[MS_PCM_OSCS];uint16_t gain[MS_PCM_OSCS];
     pool_readers(p,n,osc,gain);
-    return pool_tick(p,i,n,&p->part[n->track],osc,gain);
+    int32_t v=pool_tick(p,i,n,&p->part[n->track],osc,gain);
+    if(n->active)n->last=v;
+    return v;
 }
 static void pool_render_note(ms_pool *p,unsigned i,int32_t *out,size_t frames)
 {
     ms_note *n=&p->note[i];const ms_part *part=&p->part[n->track];
     ms_pcm_voice *osc[MS_PCM_OSCS];uint16_t gain[MS_PCM_OSCS];
     pool_readers(p,n,osc,gain);
-    for(size_t f=0;f<frames&&n->active;++f)
-        out[f]+=pool_tick(p,i,n,part,osc,gain);
+    int32_t last=0;
+    for(size_t f=0;f<frames&&n->active;++f){
+        last=pool_tick(p,i,n,part,osc,gain);out[f]+=last;
+    }
+    if(n->active)n->last=last;
 }
 unsigned ms_pool_render_track(ms_pool *p,unsigned track,int32_t *out,size_t frames)
 {
@@ -321,7 +327,22 @@ unsigned ms_pool_render_track(ms_pool *p,unsigned track,int32_t *out,size_t fram
         ++count;
         pool_render_note(p,i,out,frames);
     }
-    return count;
+    return count+ms_pool_render_tail(p,track,out,frames);
+}
+unsigned ms_pool_has_tail(const ms_pool *p)
+{
+    for(unsigned t=0;t<MS_TRACKS;++t)if(p->shed_frames[t])return 1;
+    return 0;
+}
+unsigned ms_pool_render_tail(ms_pool *p,unsigned t,int32_t *out,size_t frames)
+{
+    if(t>=MS_TRACKS||!p->shed_frames[t])return 0;
+    for(size_t f=0;f<frames&&p->shed_frames[t];++f){
+        out[f]+=p->shed_tail[t]*(int32_t)p->shed_frames[t]/16;
+        --p->shed_frames[t];
+    }
+    if(!p->shed_frames[t])p->shed_tail[t]=0;
+    return 1;
 }
 void ms_pool_render(ms_pool *p,int16_t *out,size_t frames)
 {
@@ -335,6 +356,12 @@ void ms_pool_render(ms_pool *p,int16_t *out,size_t frames)
             x=pool_mul(x,pool_q15(t->volume));
             l+=pool_mul(x,32768-(pan>0?pan:0));
             r+=pool_mul(x,32768+(pan<0?pan:0));
+        }
+        for(unsigned t=0;t<MS_TRACKS;++t)if(p->shed_frames[t]){
+            int32_t x=0;ms_pool_render_tail(p,t,&x,1);
+            const ms_part *part=&p->part[t];int32_t pan=part->pan;
+            x=pool_mul(pool_clip(x),pool_q15(part->volume));
+            l+=pool_mul(x,32768-(pan>0?pan:0));r+=pool_mul(x,32768+(pan<0?pan:0));
         }
         out[2*f]=(int16_t)pool_clip(l); out[2*f+1]=(int16_t)pool_clip(r);
     }
@@ -393,7 +420,10 @@ unsigned ms_pool_trim_cost(ms_pool *p,unsigned target)
             else if((uint32_t)(p->age-n->age)>(uint32_t)(p->age-b->age))best=i;
         }
         if(best==MS_NONE)break;
-        work-=p->note[best].cost;pool_drop(p,best);++removed;
+        ms_note *v=&p->note[best];unsigned t=v->track;
+        p->shed_tail[t]=p->shed_tail[t]*(int32_t)p->shed_frames[t]/16+v->last;
+        p->shed_frames[t]=16;
+        work-=v->cost;pool_drop(p,best);++removed;
     }
     return removed;
 }

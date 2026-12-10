@@ -24,7 +24,7 @@ typedef struct {
     ms_mod_state mod;
     ms_amp_state amp;
     uint16_t env, velocity;
-    int32_t filter;
+    int32_t filter,last;
     uint32_t age;
 } ms_note;
 typedef struct {
@@ -44,6 +44,8 @@ typedef struct {
     ms_note note[MS_NOTES];
     ms_reader reader[MS_READERS];
     uint32_t age;
+    int32_t shed_tail[MS_TRACKS];
+    uint8_t shed_frames[MS_TRACKS];
     uint8_t reader_budget, note_budget;
     uint16_t cost_budget; /* zero disables weighted admission */
 } ms_pool;
@@ -71,6 +73,8 @@ uint32_t ms_pool_active_mask(const ms_pool *);
 uint32_t ms_pool_split_mask(const ms_pool *,uint32_t active,unsigned secondary_cost);
 void ms_pool_render_mask(ms_pool *,uint32_t mask,int32_t *out,size_t stride,size_t frames,unsigned counts[MS_TRACKS]);
 unsigned ms_pool_trim_cost(ms_pool *,unsigned target);
+unsigned ms_pool_has_tail(const ms_pool *);
+unsigned ms_pool_render_tail(ms_pool *,unsigned track,int32_t *out,size_t frames);
 typedef struct {uint16_t cap,calm,hot;uint8_t mode;} ms_governor;
 void ms_pool_govern(ms_pool *,ms_governor *,int over,int hot,int under,int shed,unsigned mode);
 /* Standalone stereo mix, with saturation at the final output only. */
