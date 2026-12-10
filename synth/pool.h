@@ -5,7 +5,8 @@
 
 /* Engineering limits, not measured hardware polyphony. No dynamic allocation.
  * One shared reader pool: a frozen note uses one reader rather than four.
- * All mutation/render calls must be serialized by the caller. */
+ * Admission and graph mutation are serialized. Disjoint note-mask renders
+ * may run concurrently after the caller snapshots ownership. */
 enum { MS_TRACKS=4, MS_NOTES=24, MS_READERS=48, MS_PER_TRACK=6, MS_NONE=255,
        MS_FROZEN_COST=2, MS_DEFAULT_COST_BUDGET=112 };
 typedef struct {
@@ -63,6 +64,15 @@ unsigned ms_pool_midi_on(ms_pool *, unsigned channel, unsigned key, unsigned vel
 void ms_pool_midi_off(ms_pool *, unsigned channel, unsigned key);
 /* Render one mono track, for later integration with inherited mixer/FX. */
 unsigned ms_pool_render_track(ms_pool *, unsigned track, int32_t *out, size_t frames);
+/* Snapshot/split on core 0; each worker owns disjoint notes and readers.
+ * Output has MS_TRACKS rows of stride samples; counts are private per worker.
+ * Caller must validate bank and finish all mutation before dispatch. */
+uint32_t ms_pool_active_mask(const ms_pool *);
+uint32_t ms_pool_split_mask(const ms_pool *,uint32_t active,unsigned secondary_cost);
+void ms_pool_render_mask(ms_pool *,uint32_t mask,int32_t *out,size_t stride,size_t frames,unsigned counts[MS_TRACKS]);
+unsigned ms_pool_trim_cost(ms_pool *,unsigned target);
+typedef struct {uint16_t cap,calm,hot;uint8_t mode;} ms_governor;
+void ms_pool_govern(ms_pool *,ms_governor *,int over,int hot,int under,int shed,unsigned mode);
 /* Standalone stereo mix, with saturation at the final output only. */
 void ms_pool_render(ms_pool *, int16_t *stereo, size_t frames);
 unsigned ms_pool_notes(const ms_pool *);

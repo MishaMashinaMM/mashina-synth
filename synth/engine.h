@@ -79,6 +79,7 @@ typedef struct {
     ms_env_plan envelope[MS_ENVS];
     ms_pcm_sample region[MS_PCM_OSCS]; /* immutable trimmed descriptors */
     uint16_t route_mask;
+    uint8_t route_count, route_index[MS_ROUTES]; /* compiled active connections only */
     uint8_t count, index[MS_PCM_OSCS], lfo_mask, audio_mask, wave_mask, grain_mask, env_mask, osc_mask, missing_mask, mismatch_mask, pcm_edit_mask;
 } ms_plan;
 typedef struct {

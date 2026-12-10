@@ -266,27 +266,49 @@ void ms_pool_midi_off(ms_pool *p,unsigned channel,unsigned key)
     for (unsigned i=0;i<MS_TRACKS;++i)
         if (p->part[i].channel==channel) ms_pool_note_off(p,i,key);
 }
-static int32_t pool_next(ms_pool *p,unsigned i)
+static inline int32_t pool_tick(ms_pool *p,unsigned i,ms_note *n,const ms_part *part,
+                                ms_pcm_voice *const *osc,const uint16_t *gain)
 {
-    ms_note *n=&p->note[i]; const ms_live *l=&p->part[n->track].live;
-    ms_pcm_voice *osc[MS_PCM_OSCS]; uint16_t gain[MS_PCM_OSCS];
-    for(unsigned j=0;j<n->count;++j) {
-        ms_reader *r=&p->reader[n->reader[j]];
-        osc[j]=&r->pcm; gain[j]=r->gain;
-    }
+    const ms_live *l=&part->live;
     unsigned sounding;
-    int32_t y=ms_dry_tick(n->frozen?0:&p->part[n->track].plan,&n->mod,
+    int32_t y=ms_dry_tick(n->frozen?0:&part->plan,&n->mod,
                           osc,gain,n->count,n->interaction,&sounding);
     if (!sounding) { pool_drop(p,i); return 0; }
-    if(p->part[n->track].adsr.enabled) {
-        if(!amp_tick(n,&p->part[n->track].adsr)){pool_drop(p,i);return 0;}
+    if(part->adsr.enabled) {
+        if(!amp_tick(n,&part->adsr)){pool_drop(p,i);return 0;}
     } else if (n->released) {
         unsigned s=pool_q15(l->release);
         if (!s || s>=n->env) { pool_drop(p,i); return 0; }
         n->env=(uint16_t)(n->env-s);
     } else n->env=pool_q15((unsigned)n->env+pool_q15(l->attack));
-    n->filter+=pool_mul(y-n->filter,pool_q15(l->cutoff));
-    return pool_mul(pool_mul(pool_mul(n->filter,n->env),n->velocity),pool_q15(l->level));
+    unsigned cutoff=pool_q15(l->cutoff);
+    if(cutoff==32768)n->filter=y;
+    else n->filter+=pool_mul(y-n->filter,cutoff);
+    int32_t v=n->env==32768?n->filter:pool_mul(n->filter,n->env);
+    if(n->velocity!=32768)v=pool_mul(v,n->velocity);
+    return l->level==32768?v:pool_mul(v,pool_q15(l->level));
+}
+static void pool_readers(ms_pool *p,const ms_note *n,ms_pcm_voice **osc,uint16_t *gain)
+{
+    for(unsigned j=0;j<n->count;++j){
+        ms_reader *r=&p->reader[n->reader[j]];
+        osc[j]=&r->pcm;gain[j]=r->gain;
+    }
+}
+static int32_t pool_next(ms_pool *p,unsigned i)
+{
+    ms_note *n=&p->note[i];
+    ms_pcm_voice *osc[MS_PCM_OSCS];uint16_t gain[MS_PCM_OSCS];
+    pool_readers(p,n,osc,gain);
+    return pool_tick(p,i,n,&p->part[n->track],osc,gain);
+}
+static void pool_render_note(ms_pool *p,unsigned i,int32_t *out,size_t frames)
+{
+    ms_note *n=&p->note[i];const ms_part *part=&p->part[n->track];
+    ms_pcm_voice *osc[MS_PCM_OSCS];uint16_t gain[MS_PCM_OSCS];
+    pool_readers(p,n,osc,gain);
+    for(size_t f=0;f<frames&&n->active;++f)
+        out[f]+=pool_tick(p,i,n,part,osc,gain);
 }
 unsigned ms_pool_render_track(ms_pool *p,unsigned track,int32_t *out,size_t frames)
 {
@@ -297,7 +319,7 @@ unsigned ms_pool_render_track(ms_pool *p,unsigned track,int32_t *out,size_t fram
     for (unsigned i=0;i<MS_NOTES;++i) {
         if (!p->note[i].active || p->note[i].track!=track) continue;
         ++count;
-        for (size_t f=0;f<frames && p->note[i].active;++f) out[f]+=pool_next(p,i);
+        pool_render_note(p,i,out,frames);
     }
     return count;
 }
@@ -316,4 +338,95 @@ void ms_pool_render(ms_pool *p,int16_t *out,size_t frames)
         }
         out[2*f]=(int16_t)pool_clip(l); out[2*f+1]=(int16_t)pool_clip(r);
     }
+}
+
+/* The only shared mutable state during rendering is disjoint ownership:
+ * each note and every reader it owns are written by exactly one worker.
+ * No worker performs global panic, admission, graph edits or allocation. */
+uint32_t ms_pool_active_mask(const ms_pool *p)
+{
+    uint32_t mask=0;
+    for(unsigned i=0;i<MS_NOTES;++i)if(p->note[i].active)mask|=UINT32_C(1)<<i;
+    return mask;
+}
+uint32_t ms_pool_split_mask(const ms_pool *p,uint32_t active,unsigned secondary_cost)
+{
+    uint32_t result=0;unsigned primary=0;
+    while(active){
+        unsigned best=MS_NONE;
+        for(unsigned i=0;i<MS_NOTES;++i)if((active>>i)&1u)
+            if(best==MS_NONE||p->note[i].cost>p->note[best].cost)best=i;
+        if(best==MS_NONE)break;
+        uint32_t bit=UINT32_C(1)<<best;
+        active&=~bit;
+        unsigned weight=p->note[best].cost;
+        if(secondary_cost<primary){result|=bit;secondary_cost+=weight;}
+        else primary+=weight;
+    }
+    return result;
+}
+void ms_pool_render_mask(ms_pool *p,uint32_t mask,int32_t *out,size_t stride,size_t frames,unsigned counts[MS_TRACKS])
+{
+    for(unsigned t=0;t<MS_TRACKS;++t){
+        counts[t]=0;
+        for(size_t f=0;f<frames;++f)out[t*stride+f]=0;
+    }
+    for(unsigned i=0;i<MS_NOTES;++i)if((mask>>i)&1u){
+        ms_note *n=&p->note[i];
+        if(!n->active||n->track>=MS_TRACKS)continue;
+        unsigned t=n->track;++counts[t];
+        pool_render_note(p,i,out+t*stride,frames);
+    }
+}
+unsigned ms_pool_trim_cost(ms_pool *p,unsigned target)
+{
+    unsigned removed=0,work=ms_pool_cost(p);
+    while(work>target){
+        unsigned best=MS_NONE;
+        for(unsigned i=0;i<MS_NOTES;++i){
+            const ms_note *n=&p->note[i];
+            if(!n->active)continue;
+            if(best==MS_NONE){best=i;continue;}
+            const ms_note *b=&p->note[best];
+            if(n->released!=b->released){if(n->released)best=i;}
+            else if(n->released&&n->env!=b->env){if(n->env<b->env)best=i;}
+            else if((uint32_t)(p->age-n->age)>(uint32_t)(p->age-b->age))best=i;
+        }
+        if(best==MS_NONE)break;
+        work-=p->note[best].cost;pool_drop(p,best);++removed;
+    }
+    return removed;
+}
+/* Cost units are estimates, not a fixed note ceiling. Grow only under
+ * demonstrated demand; reduce the actual workload on repeated pressure.
+ * Idle time cannot qualify a higher-than-baseline cap. */
+void ms_pool_govern(ms_pool *p,ms_governor *g,int over,int hot,int under,int shed,unsigned mode)
+{
+    unsigned baseline=mode==2?32u:mode==1?20u:16u;
+    unsigned maximum=mode==2?MS_DEFAULT_COST_BUDGET:mode==1?64u:48u;
+    unsigned work=ms_pool_cost(p);
+    if(!g->cap||g->mode!=mode){g->mode=(uint8_t)mode;g->cap=(uint16_t)baseline;g->calm=g->hot=0;}
+    if(shed||over||hot){
+        g->calm=0;
+        if(work&&(shed||++g->hot>=(hot?2u:8u))){
+            unsigned step=shed?(work+4u)/5u:2u;
+            unsigned target=work>step?work-step:1u;
+            if(target<g->cap)g->cap=(uint16_t)target;
+            /* Do not cut held notes for an isolated ordinary busy half. */
+            if(shed||hot)ms_pool_trim_cost(p,g->cap);
+            g->hot=0;
+        }
+    }else{
+        g->hot=0;
+        if(under&&(g->cap<baseline||work+8u>=g->cap)){
+            if(++g->calm>=24u){
+                unsigned cap=g->cap+2u;
+                g->cap=(uint16_t)(cap>maximum?maximum:cap);
+                g->calm=0;
+            }
+        }else g->calm=0;
+    }
+    /* A single expensive recipe may be auditioned after idle recovery.
+     * Admission remains weighted, and the measured governor can shed it. */
+    p->cost_budget=g->cap;
 }

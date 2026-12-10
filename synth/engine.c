@@ -119,6 +119,8 @@ int ms_plan_compile(ms_plan *p, const ms_bank *b, const ms_recipe *r)
         else if(src<MS_SOURCE_ENV)p->audio_mask|=(uint8_t)(1u<<(src-MS_SOURCE_OSC));
         else p->env_mask|=(uint8_t)(1u<<(src-MS_SOURCE_ENV));
     }
+    for(unsigned i=0;i<r->routes;++i)if(p->route_mask&(1u<<i))
+        p->route_index[p->route_count++]=(uint8_t)i;
     p->bank=b; p->generation=b->generation; p->recipe=*r;
     return 1;
 }
@@ -471,6 +473,27 @@ int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
         *sounding=osc[0]->active!=0;
         return ms_pcm_next(osc[0]);
     }
+    /* Common unmodulated PCM patch: no graph arrays, unused LFOs or
+     * mode dispatch. Keep exact signed rounding and per-osc saturation
+     * semantics of the general path. Trim/reverse/loop remain supported. */
+    if(p && !p->route_mask && !p->wave_mask && !p->grain_mask && interaction==MS_ADD) {
+        int32_t sum=0;
+        *sounding=0;
+        for(unsigned i=0;i<count;++i){
+            ms_pcm_voice *v=osc[i];
+            unsigned k=p->index[i];
+            *sounding+=v->active!=0;
+            int32_t raw=(p->pcm_edit_mask&(1u<<k))&&p->recipe.pcm[k].reverse?
+                ms_pcm_reverse_next(v):ms_pcm_next(v);
+            sum+=gain[i]==32768?raw:mul(raw,gain[i]);
+        }
+        int32_t y=ms_clamp(sum,-32768,32767);
+        if(p->recipe.fold)y=ms_fold_sample(y,p->recipe.fold);
+        if(p->recipe.filter.mode!=MS_FILTER_OFF)
+            y=ms_filter_tick(&st->filter,p->recipe.filter.mode,y,p->recipe.filter.cutoff,
+                             p->recipe.filter.resonance,p->recipe.filter.drive);
+        return y;
+    }
     int32_t x[MS_PCM_OSCS]={0};
     int32_t g[MS_PCM_OSCS]={0},rate[MS_PCM_OSCS]={0},fold=0;
     int32_t scan[MS_PCM_OSCS]={0},pm[MS_PCM_OSCS]={0};
@@ -490,9 +513,8 @@ int32_t ms_dry_tick(const ms_plan *p,ms_mod_state *st,ms_pcm_voice *const *osc,
                 for(unsigned i=0;i<MS_ENVS;++i) if(p->env_mask&(1u<<i)) env[i]=ms_mod_env_value(p,i,st->age);
                 if(st->age<3u*MS_ENV_MAX_FRAMES) ++st->age;
             }
-            for(unsigned i=0;i<r->routes;++i) {
-                const ms_route *m=&r->route[i];
-                if(!(p->route_mask&(1u<<i))) continue;
+            for(unsigned i=0;i<p->route_count;++i) {
+                const ms_route *m=&r->route[p->route_index[i]];
                 int32_t src=m->source<MS_LFOS?lfo[m->source]:
                     m->source<MS_SOURCE_ENV?st->prev[m->source-MS_SOURCE_OSC]:env[m->source-MS_SOURCE_ENV];
                 int32_t d=mul(src,m->amount);
