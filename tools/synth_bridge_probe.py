@@ -298,6 +298,15 @@ inject(SRC/"sing.c",
 inject(SRC/"sing.c",
        "static void lyr_dice(const track_t *t, uint32_t lang, uint32_t seed, char *out, uint32_t max)",
        "(void)t; (void)lang; (void)seed; if(max) out[0]=0; return;")
+# SYNTH has its own project/sample format, no legacy physical editor.
+# Discard only old editor frames; preserve the independent OTA handshake
+# and upgrade transport for the current and every future firmware.
+if not WEB:
+    inject(SRC/"editor.c","static void ed_service(void)",
+           """const uint8_t *frame;uint32_t size;
+    if(ota_frame_get(&frame,&size)&&size>=3u&&frame[0]==ED_HDR0&&
+       frame[1]==ED_HDR1&&frame[2]==ED_HDR2)ota_frame_done();
+    return;""")
 # Keep the original hot RAM whitelist and safety checks.
 print("SYNTH note events -> shared pool -> per-track mixer connected for "+("RAM-only web" if WEB else "FM1 compile-only")+" probe")
 
