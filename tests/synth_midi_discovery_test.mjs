@@ -10,8 +10,8 @@ assert.ok(fs.readFileSync(new URL(moduleName,root),"utf8").includes("./fm1pkg-"+
 const {pack7,probeTrialPorts,detectSynthTrial,installSynthTrial,supportsSynthInstall}=await import(new URL(moduleName,root));
 assert.equal(typeof detectSynthTrial,"function");
 assert.equal(typeof installSynthTrial,"function");
-for(const id of ["FM-1_15","FM-1_015","FM-1_917","FM-1_918","FM-1_919"])assert.ok(supportsSynthInstall(id),id);
-for(const id of ["FM-1_920","FM-1_999","ota-FM-1_919","FM-2_919"])assert.ok(!supportsSynthInstall(id),id);
+for(const id of ["FM-1_15","FM-1_015","FM-1_917","FM-1_918","FM-1_919","FM-1_920","FM-1_999","FM-1_001","FM-1_1000"])assert.ok(supportsSynthInstall(id),id);
+for(const id of ["ota-FM-1_919","ota-FM-1_918","FM-2_919","FM-1","FM-1_","FM-1_abc","FM-1_919x"])assert.ok(!supportsSynthInstall(id),id);
 function mock(inputs,outputs,routes){
     const ins=inputs.map((name,i)=>({id:"i"+i,name,state:"connected",open:async()=>{}}));
     const outs=outputs.map((name,j)=>({id:"o"+j,name,state:"connected",open:async()=>{},send(bytes){
@@ -35,4 +35,5 @@ r=await scan(mock(["Unknown input"],["Unknown output"],[[0,0,"ota-FM-1_918"]]));
 await assert.rejects(scan(mock(["FM-1 A","FM-1 B"],["FM-1 A","FM-1 B"],[[0,0,"FM-1_917"],[1,1,"FM-1_917"]])),/More than one FM1/);
 r=await scan(mock(["Virtual MIDI"],["Virtual MIDI"],[]));assert.match(r.reason,/No FM1 identity/);
 r=await scan(mock(["MASHINA DRUMS"],["Scope","MASHINA DRUMS"],[[1,0,"FM-1_919"]]));assert.equal(r.device.id.text,"FM-1_919");assert.ok(supportsSynthInstall(r.device.id.text));assert.equal(r.device.output.name,"MASHINA DRUMS");
+r=await scan(mock(["Future FM1 firmware"],["Future FM1 firmware"],[[0,0,"FM-1_1000"]]));assert.ok(supportsSynthInstall(r.device.id.text));
 console.log("SYNTH MIDI discovery: zero ports, extra virtual ports, duplicate Android port labels, loader and ambiguous multiple FM1 safeguards passed");

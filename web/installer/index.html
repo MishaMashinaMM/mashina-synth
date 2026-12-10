@@ -2,7 +2,7 @@
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MASHINA SYNTH — device trial installer</title>
 <style>body{margin:0;background:#171717;color:#eee;font:16px system-ui}main{max-width:720px;margin:auto;padding:28px}h1{color:#e4b64d}button{padding:12px 20px;font:inherit}label{display:block;margin:16px 0}pre{white-space:pre-wrap;background:#252525;padding:15px;overflow:auto}a{color:#e4b64d}</style>
-<main><h1>MASHINA SYNTH</h1><h2>FM1 clean-install device trial</h2><p>This is an engineering trial, not a hardware-validated release. Use only one FM1 of the supported type, with a stable direct USB connection. The installation erases existing projects and sample data. Save a full backup with your current firmware before proceeding. Do not disconnect during installation.</p>
+<main><h1>MASHINA SYNTH</h1><h2>FM1 clean-install device trial</h2><p>This is an engineering trial, not a hardware-validated release. Use only one FM1 with a stable direct USB connection. Any stock or custom FM1 firmware implementing the compatible MIDI updater protocol can initiate installation; the source version is not restricted. The installation erases existing projects and sample data. Save a full backup with your current firmware before proceeding. Do not disconnect during installation.</p>
 <p id="status">Checking release manifest…</p><label><input type="checkbox" id="confirm"> I have backed up my FM1 and accept the complete clean installation and hardware-trial risk.</label>
 <button id="detect" disabled>Detect FM1 (no flashing)</button> <button id="install" disabled>Install SYNTH</button> <button id="resume" disabled>Resume interrupted SYNTH install</button><p><a href="factory.smp">Factory sample bank</a> · <a href="../emu/">Web Emulator</a> · <a href="LICENSE">License</a></p><pre id="log" aria-live="polite"></pre></main>
 <script type="module">
@@ -37,7 +37,7 @@ detect.onclick=async()=>{
     try{
         const id=await ota.detectSynthTrial({log:message});
         status.textContent="Detected "+id+" — no firmware written.";
-        if(!ota.supportsSynthInstall(id)&&id!=="ota-FM-1_918")message("This identity is not supported for SYNTH installation.");
+        if(!ota.supportsSynthInstall(id)&&id!=="ota-FM-1_918")message("Normal installation requires an FM-1 application identity. Recovery requires the exact SYNTH loader (ota-FM-1_918).");
     }catch(e){status.textContent=e.message;message(e.message);}
     finally{ok.disabled=false;sync();}
 };

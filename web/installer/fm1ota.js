@@ -12,8 +12,10 @@ const UPGRADE = [0xF0, 0x22, 0x24, 0x35, 0x7F, 0xF7];
 const MAXDATA = 512;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const IS_OTA = (id) => /^ota-/i.test(id.model);
-// Verified FM1 updater families: stock V15, MASHINA, SYNTH, DRUMS.
-export const supportsSynthInstall = (text) => /^FM-1_(?:0*15|917|918|919)$/.test(text);
+// The source firmware version is not a hardware identity. Accept any
+// numeric FM-1 application identity answering the native OTA handshake.
+// Recovery still requires the exact destination loader identity.
+export const supportsSynthInstall = (text) => /^FM-1_[0-9]+$/.test(text);
 /* (0.9.11) every wait of the update, in ms; the pages keep these, a test passes short ones. Longer than before: a slow
  * USB hub, and Windows installing a driver the first time the update loader (another USB identity) appears, took
  * longer than the 30 s the loader had */
