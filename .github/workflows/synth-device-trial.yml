@@ -1,0 +1,67 @@
+name: SYNTH device trial candidate
+on:
+  workflow_run:
+    workflows: ['SYNTH Web Emulator compile probe']
+    branches: [main]
+    types: [completed]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  candidate:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: synth-factory-image
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: build/factory
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y git curl xz-utils
+          python3 -m pip install --break-system-packages Pillow fonttools
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.jieli
+            ~/fw-AC79_AIoT_SDK/cpu/wl82/tools
+          key: jieli-synth-device-v1
+      - name: Obtain pinned native build tools
+        run: |
+          set -euo pipefail
+          retry() { for d in 0 5 15 30; do sleep "$d"; "$@" && return 0; done; return 1; }
+          T=$HOME/fw-AC79_AIoT_SDK/cpu/wl82/tools
+          [ -x "$HOME/.jieli/toolchain/pi32v2/bin/clang" ] || retry sh tools/get_toolchain.sh "$HOME/.jieli"
+          if [ ! -f "$T/uboot.boot" ]; then
+            rm -rf "$HOME/fw-AC79_AIoT_SDK"
+            retry git clone --filter=blob:none --no-checkout https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git "$HOME/fw-AC79_AIoT_SDK"
+            git -C "$HOME/fw-AC79_AIoT_SDK" sparse-checkout set --no-cone /cpu/wl82/tools/uboot.boot /cpu/wl82/tools/cfg_tool.bin /cpu/wl82/tools/cfg/eq_cfg_hw.bin
+            retry git -C "$HOME/fw-AC79_AIoT_SDK" checkout d179b4484759423312073f5fbb232501aa491047
+          fi
+      - name: Compile dedicated writable candidate and loader
+        env:
+          JIELI_TOOLCHAIN: /home/runner/.jieli/toolchain
+          AC79_SDK: /home/runner/fw-AC79_AIoT_SDK
+        run: |
+          set -euo pipefail
+          sh tools/fetch_ble_experiment.sh
+          python3 tools/synth_engine_removal_probe.py --sever
+          python3 tools/synth_bridge_probe.py --device-test
+          python3 tools/build_synth_device.py
+      - name: Check actual package with simulated device loader
+        run: |
+          cc -O2 -std=c11 -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie tests/synth_loader_test.c -o /tmp/synth-loader-test
+          /tmp/synth-loader-test build/installer/mashina-synth-trial.fwsc
+          node --input-type=module -e "import('./build/installer/fm1ota.js').then(m=>{if(typeof m.installSynthTrial!=='function')process.exit(1)})"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mashina-synth-device-trial
+          path: build/installer/
+          if-no-files-found: error

@@ -251,7 +251,7 @@ export class Updater {
   // full install: running firmware -> loader -> new firmware
   async install(image, product, onStep) {
     const step = onStep || (() => {});
-    const dev = await this.find((id) => !IS_OTA(id), { tries: this.t.findTries });
+    const dev = await this.find((id) => id.model === "FM-1" && [15,917,918].includes(id.version), { tries: this.t.findTries, others:false });
     if (!dev) throw this.notFound();
     const [model] = product.split("_");
     if (dev.id.model !== model) { dev.link.close(); throw fail("model", `the device is ${dev.id.text}, the package is for ${product}`, dev.id.text); }
@@ -272,13 +272,13 @@ export class Updater {
     if (!s1.finished) throw fail(s1.lost ? "lost" : "stopped", `the device ${s1.lost ? "was disconnected" : "stopped"} after ${s1.served} requests: nothing was written`);
     step("loader");
     await sleep(this.t.loaderSettle);
-    const ota = await this.waitFor((id) => id.model === "ota-" + model, this.t.loader);
+    const ota = await this.waitFor((id) => id.text === "ota-" + product, this.t.loader);
     if (!ota) throw fail("noloader", "the update loader did not appear. Replug the USB cable and press Install again: the device stays in update mode until it is finished.");
     const s2 = await this.write(ota, image, step);
     if (!s2.finished) throw fail(s2.lost ? "lost" : "stopped", `the loader ${s2.lost ? "was disconnected" : "stopped"} after ${s2.served} requests. Replug and press Install again to resume.`);
     step("reboot");
     await sleep(this.t.loaderSettle);
-    const back = await this.waitFor((id) => !IS_OTA(id), this.t.back);
+    const back = await this.waitFor((id) => id.text === product, this.t.back);
     if (!back) throw fail("noreturn", "the device did not come back: power-cycle it");
     back.link.close();
     if (back.id.text !== product) throw fail("mismatch", `installed, but the device reports ${back.id.text}`, back.id.text);
@@ -299,7 +299,7 @@ export class Updater {
   // resume: the device is already in update mode (loader) -> true when the write finished
   async resume(image, onStep, product = null) {
     const model = product && product.split("_")[0];
-    const ota = await this.find((id) => model ? id.model === "ota-" + model : IS_OTA(id), { tries: 2 });
+    const ota = await this.find((id) => product && id.text === "ota-" + product, { tries: 2 });
     if (!ota) return false;
     const step = onStep || (() => {});
     const result = await this.write(ota, image, step);
@@ -307,7 +307,7 @@ export class Updater {
     if (product) {
       step("reboot");
       await sleep(this.t.loaderSettle);
-      const back = await this.waitFor((id) => id.model === model, this.t.back);
+      const back = await this.waitFor((id) => id.text === product, this.t.back);
       if (!back) throw fail("noreturn", "The FM-1 did not return after resuming the write.");
       back.link.close();
       if (back.id.text !== product) throw fail("mismatch", "The FM-1 reports a different firmware after resuming.", back.id.text);
@@ -315,4 +315,18 @@ export class Updater {
     }
     return true;
   }
+}
+
+import {productOf,logicalImage} from "./fm1pkg.js";
+export async function installSynthTrial(raw,{resume=false,log=()=>{}}={}){
+    const product=productOf(raw);
+    if(product!=="FM-1_918")throw Error("Wrong SYNTH package identity");
+    const access=await navigator.requestMIDIAccess({sysex:true});
+    const live=p=>[...p.values()].filter(v=>v.state!=="disconnected");
+    if(live(access.inputs).length!==1||live(access.outputs).length!==1)throw Error("Disconnect other MIDI devices (including virtual ports); exactly one FM1 input and output required.");
+    const updater=new Updater(access,log,{refresh:()=>navigator.requestMIDIAccess({sysex:true})});
+    const step=(name,n)=>{if(typeof n!=="number"||n===1||n%128===0)log(name+(n===undefined?"":" "+n));};
+    const image=logicalImage(raw);
+    if(resume){if(!await updater.resume(image,step,product))throw Error("Matching SYNTH trial loader not found or transfer unfinished");}
+    else await updater.install(image,product,step);
 }

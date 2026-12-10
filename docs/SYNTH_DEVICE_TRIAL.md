@@ -1,0 +1,7 @@
+# SYNTH physical device trial
+
+The clean-install candidate is separate from the read-only native audit and emulator. It uses an exact factory seed from the tested WASM build, a dedicated update loader and an install-complete marker. No migration of earlier physical project or sample data is attempted. Back up the device with its current firmware before trying SYNTH.
+
+The loader verifies the complete package and per-sector CRCs before writing, checks the chip key and SYNTH tag, and verifies the installed bytes before committing the marker. Its only payload write ranges are 0x4000–0x92fff, 0x97000–0xdffff, 0xe5000–0xe7fff and 0xfc000–0xfdfff; 0xfe000 is the marker sector. Only recognized OTA records in 0xe4000 and 0xe8000 are cleared. Other sectors, including the chip identity and bootloader head, are preserved. Application writes require a valid installation marker and a mounted healthy directory; legacy writers stay blocked. Device trial packages require the native 32 KiB reserve, real package loader simulation, and a passing emulator build at the same commit.
+
+Physical flash timing, interrupted recovery on the actual FM1, audio and MIDI operation, and settings persistence still need device testing. This is not a public stable release. The browser WebMIDI installer is prepared as a candidate artifact; it does not run automatically. Never use a legacy updater to resume a SYNTH trial. 
