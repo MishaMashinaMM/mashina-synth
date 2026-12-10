@@ -17,13 +17,13 @@ static void ms_arp_turn(unsigned k,int32_t delta)
 static void ms_arp_draw(void)
 {
     unsigned t=song.sel<MS_TRACKS?song.sel:0;
-    uint32_t sig=t|(ms_arp_page<<4)|((uint32_t)song.g[G_BPM]<<8);
+    uint32_t sig=t|(ms_arp_page<<4)|((uint32_t)song.g[G_BPM]<<8)|((uint32_t)!!trk[t].p[P_MUTE]<<24);
     unsigned full=ms_arp_sig==UINT32_MAX;
     ui.force=(uint8_t)full;
     if(full)lcd_fill(0,0,240,240,T_BG);
     if(full||ms_arp_sig!=sig){cv_begin(240,24,T_BG);
         char b[16]="T1  ARP",tempo[16]="BPM ";b[1]=(char)('1'+t);fmt_int(tempo+4,song.g[G_BPM]);
-        cv_text(4,4,&AF_M,b,T_VALUE);cv_text_r(236,4,&AF_S,tempo,T_VALUE,T_BG);cv_blit(0,0);}
+        cv_text(4,4,&AF_M,b,trk[t].p[P_MUTE]?T_DIM:T_VALUE);cv_text_r(236,4,&AF_S,tempo,T_VALUE,T_BG);cv_blit(0,0);}
     for(unsigned k=0;k<4;++k){
         unsigned j=4*ms_arp_page+k,id=ms_arp_ids[j];const param_desc_t *d=&TP[id];
         int32_t x=trk[t].p[id],hi=j?d->max:14;char val[16];const char *v=val,*unit="";
