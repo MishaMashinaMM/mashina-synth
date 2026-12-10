@@ -10,6 +10,16 @@ ex.web_boot();
 const render=ms=>{let n=Math.round(ms*44.1);while(n>0){const m=Math.min(n,128);ex.web_render(m);n-=m;}};
 render(2500);
 assert.equal(ex.web_trk_live(),4,"SYNTH must boot with four tracks");
+const {createHash}=await import("node:crypto");
+for(const [k,name,digest] of [[0,"BASS","0281760e52fef78ec8c116e7d167b06db1bb6ca7fe8470fb0d71ae550c07b51b"],[1,"LEAD","950ec2bd1e0bf86d85afb30a64e3c5125868616ee22590dec84d5d8d30c675c1"]]){
+    assert.equal(String.fromCharCode(...Array.from({length:15},(_,i)=>ex.web_synth_name_char(k,i))).split("\0")[0],name);
+    assert.equal(ex.web_synth_slot(k,0),11036);assert.equal(ex.web_synth_slot(k,1),11025);
+    assert.equal(ex.web_synth_slot(k,6),8);assert.equal(ex.web_synth_slot(k,3),0);
+    assert.equal(ex.web_synth_audition(k),11036);
+    const signed=new Uint8Array(ex.memory.buffer,ex.web_synth_buffer(),11036);
+    assert.equal(createHash("sha256").update(Uint8Array.from(signed,x=>x^128)).digest("hex"),digest);
+}
+console.log("S01 BASS and S02 LEAD: source PCM SHA-256 exact, 11025 Hz, signed PCM8, no loop");
 const screen=()=>new Uint16Array(ex.memory.buffer,ex.web_screen(),240*240).slice();
 const tap=b=>{ex.web_buttons(1<<b);render(80);ex.web_buttons(0);render(80);};
 tap(1); // SEL
@@ -140,7 +150,7 @@ assert.ok(rendered.some(x=>x>1000)&&rendered.some(x=>x< -1000));
 tap(13);assert.equal(ex.web_synth_render_armed(),1);tap(12);
 assert.equal(ex.web_synth_render_armed(),0);assert.equal(ex.web_synth_slot(16,0),11025);
 turn(3,-16);assert.equal(ex.web_synth_render_dest(),0);tap(13);
-assert.equal(ex.web_synth_slot(0,0),168);assert.equal(ex.web_synth_render_busy(),0);
+assert.equal(ex.web_synth_slot(0,0),11036);assert.equal(ex.web_synth_render_busy(),0);
 turn(3,17);turn(5,1);tap(13);render(3500);
 assert.equal(ex.web_synth_slot(17,0),22050);assert.equal(ex.web_synth_slot(17,1),44100);
 turn(3,1);turn(0,1);turn(5,1);tap(13);render(3500);
@@ -160,19 +170,19 @@ console.log("PLAY RENDER: panel, 22/44 kHz output, loop, nonzero PCM, confirmati
 assert.equal(ex.web_synth_ready(),1);
 assert.equal(Array.from({length:64},(_,k)=>ex.web_synth_slot(k,0)).filter(Boolean).length,16);
 const used=()=>Array.from({length:64},(_,k)=>ex.web_synth_slot(k,4)).reduce((a,b)=>a+b,0);
-assert.equal(ex.web_synth_pool_bytes(),304*1024);assert.equal(ex.web_synth_allocation_unit(),16);assert.equal(used(),47744);
+assert.equal(ex.web_synth_pool_bytes(),304*1024);assert.equal(ex.web_synth_allocation_unit(),16);assert.equal(used(),69152);
 const buf=new Uint8Array(ex.memory.buffer,ex.web_synth_buffer(),ex.web_synth_capacity());
 buf.fill(0,0,4098);
 assert.equal(ex.web_synth_import(16,2049,22050,0,0),1);
 assert.equal(ex.web_synth_slot(16,4),4112);
 assert.equal(ex.web_synth_slot(16,1),22050);
-const originalFrames=ex.web_synth_audition(0);const original=buf.slice(0,originalFrames*2);
+const originalFrames=ex.web_synth_audition(0);const original=buf.slice(0,originalFrames);
 assert.equal(ex.web_synth_delete(0),1,"referenced slot can be deleted with panic");
 assert.equal(ex.web_synth_osc_slot(0,0),0);assert.equal(ex.web_synth_missing(0)&1,1);
-buf.set(original);assert.equal(ex.web_synth_import(0,originalFrames,44100,0,originalFrames),1);
+buf.set(original);assert.equal(ex.web_synth_import_format(0,originalFrames,11025,0,0,8),1);
 assert.equal(ex.web_synth_missing(0)&1,0,"restoring sample reactivates oscillator");
 assert.equal(ex.web_synth_delete(16),1);
-assert.equal(used(),47744);
+assert.equal(used(),69152);
 assert.equal(ex.web_synth_import(63,2049,22050,0,0),1);
 const bankLen=ex.web_synth_export();
 assert.ok(bankLen>0);
@@ -266,7 +276,7 @@ const sbRun=ms=>{let n=Math.round(ms*44.1);while(n>0){const m=Math.min(n,128);sb
 const sbTap=b=>{sb.web_buttons(1<<b);sbRun(80);sb.web_buttons(0);sbRun(80);};
 const sbTurn=(r,n)=>{sb.web_enc(r,n);sbRun(150);};
 const sbName=k=>String.fromCharCode(...Array.from({length:15},(_,i)=>sb.web_synth_name_char(k,i))).split("\0")[0];
-sbRun(2500);assert.equal(sbName(0),"SINE");sbTap(9);assert.equal(sb.web_synth_browser_open(),1);
+sbRun(2500);assert.equal(sbName(0),"BASS");sbTap(9);assert.equal(sb.web_synth_browser_open(),1);
 assert.equal(sb.web_synth_browser_count(),16);assert.equal(sb.web_synth_browser_use(0),1);
 sbTurn(3,1);assert.equal(sb.web_synth_browser_count(),1);assert.equal(sb.web_synth_browser_selected(),0);
 sbTurn(3,1);assert.equal(sb.web_synth_browser_count(),15);

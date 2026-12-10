@@ -57,12 +57,13 @@ static void ms_device_pref_changed(void)
 }
 static int ms_web_no_recipe(void *ctx,unsigned t,const ms_recipe *r,const ms_live *l,const ms_render_spec *s)
 {(void)ctx;(void)t;(void)r;(void)l;(void)s;return 0;}
+#include "synth_factory_pcm.h"
 static int ms_web_starters(void)
 {
-    /* Original synthetic fixtures; S13/14 approximate plucked/struck
-     * instruments, not recordings. All use the ordinary import path. */
+    /* User-supplied S01 BASS/S02 LEAD; S03–S16 unchanged generated fixtures.
+     * All use the ordinary import path, no migration of existing saves. */
     static int16_t pcm[4096];
-    static const char *const names[]={"SINE","TRIANGLE","SAW","SQUARE","HARMONIC 1","HARMONIC 2","HARMONIC 3","HARMONIC 4","WHITE NOISE","PINK NOISE","TABLE 1","TABLE 2","PLUCK","STRIKE","GRAIN 1","GRAIN 2"};
+    static const char *const names[]={"BASS","LEAD","SAW","SQUARE","HARMONIC 1","HARMONIC 2","HARMONIC 3","HARMONIC 4","WHITE NOISE","PINK NOISE","TABLE 1","TABLE 2","PLUCK","STRIKE","GRAIN 1","GRAIN 2"};
     uint32_t rng=0x91f23ba1u;
     for(unsigned k=0;k<16;++k) {
         unsigned n=k<8?168:k<10?2048:k<12?1024:4096;
@@ -96,6 +97,7 @@ static int ms_web_starters(void)
             if(x>1)x=1;if(x< -1)x=-1;pcm[i]=(int16_t)(x*24000);
         }
         ms_pcm_sample a={pcm,n,0,loop};
+        if(k<2){a=(ms_pcm_sample){k?ms_factory_lead:ms_factory_bass,11036,0,0,1};rate=11025;}
         ms_name_copy(ms_demo_catalog.next_name,names[k]);
         if(!ms_catalog_import(&ms_demo_catalog,&ms_fm1_pool,&ms_fm1_stream,k,&a,rate,&ms_web_io,1))return 0;
         ms_name_copy(ms_demo_catalog.next_name,0);

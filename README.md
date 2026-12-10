@@ -14,7 +14,7 @@ Four-track sample-based synthesis firmware for the M-VAVE FM1.
 - Four projects A–D with independent MIDI routing, note/velocity zones, tuning, mixer level/pan/STATE (mute), ACT indicator, FX, EQ and ARP. 32 MIDI CC macros per project; live recall.
 - Golden-yellow interface, remembered pages, incremental LCD redraw and foreground button LEDs.
 - Web Library with WAV import/resampling, sample audition and .SMP, .PATCH, .PROJECT and complete .SYNTH import/export. Complete restore validates in an isolated emulator before replacement, including empty slots and optional device preferences.
-- Local browser persistence, RESTORE LAST, and 16 generated starter waveforms. Starter content is for testing; final factory collection and Project A are pending.
+- Local browser persistence, RESTORE LAST, and 16 starter waveforms (S01 BASS and S02 LEAD supplied by the project author; remaining 14 generated). Starter content is for testing; final factory collection and Project A are pending.
 
 ## User manuals
 

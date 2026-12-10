@@ -1,0 +1,2 @@
+# SYNTH starter waveforms
+S01 BASS and S02 LEAD are the project author's supplied WAV files, stored losslessly as XZ. Original mono 8-bit PCM, 11025 Hz, 11036 frames each, no loop. Generator verifies the exact source hashes and converts unsigned WAV PCM8 to signed PCM8 by XOR 0x80, without resampling, normalization or trimming. Slots S03–S16 retain the original generated fixtures. Fresh browser storage receives these samples; existing saves are unaffected. Physical factory installation still requires the validated device installer path.

@@ -14,6 +14,7 @@ cd "$(dirname "$0")/../.."
 command -v emcc >/dev/null 2>&1 || { echo "emu: no emcc (Emscripten)"; exit 1; }
 VERSION=$(sed -n 's/^#define FELUCCA_VERSION "\([^"]*\)".*/\1/p' firmware/src/felucca.c)
 [ -z "${EMU_VERSION:-}" ] || VERSION="$EMU_VERSION"
+python3 tools/gen_synth_factory.py build/gen/synth_factory_pcm.h
 mkdir -p build/emu/fonts build/emu/manual
 # shellcheck disable=SC2086
 emcc ${EMU_OPT:--O2} -ffp-contract=off -std=gnu99 -w ${EMU_CFLAGS:-} \

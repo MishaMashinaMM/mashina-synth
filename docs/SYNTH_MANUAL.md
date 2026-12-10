@@ -6,10 +6,10 @@ Open the [Web Emulator](https://mishamashinamm.github.io/mashina-synth/emu/), pr
 
 ## 1. Quick start: make a layered instrument
 
-The first browser session has 16 generated starter waveforms and a simple T1 patch. T2–T4 have no enabled oscillators. These are test fixtures, not the final factory collection.
+The first browser session has 16 starter waveforms (S01 BASS and S02 LEAD are user-supplied PCM8, S03–S16 are generated fixtures) and a simple T1 patch. T2–T4 have no enabled oscillators. These are test fixtures, not the final factory collection.
 
 1. Open SEL. Turn ALGORITHM to select T2 (check the T2 label at the top of the display). On a touch screen drag the knob up/down; with a mouse drag or use the wheel. Left/right keyboard arrows also select tracks.
-2. On SEL 1/2, turn K1 clockwise from OFF to select a populated sample, e.g. S01 SINE. K2–K4 assign additional oscillators of that same track.
+2. On SEL 1/2, turn K1 clockwise from OFF to select a populated sample, e.g. S01 BASS. K2–K4 assign additional oscillators of that same track.
 3. Open EDIT. PRESETS selects OSC 1–4 or PATCH. Use SELECT to move through the target's pages. Change oscillator mode, level and pitch; use ENV to set amplitude attack, decay, sustain and release.
 4. Open GLO 1/8 (MIXER). Select T2 with ALGORITHM. Set K1 MIDI channel to match your controller (use the same channel as T1 to layer them), K2 volume, K3 pan and K4 STATE. Turn K4 left for MUTE, right for ON. ACT at the right indicates note activity; it is read-only.
 5. Play the built-in keys or send external MIDI. GLO 6/8 K3 KEYS=ALL plays eligible unmuted tracks; SEL plays only the selected track. For external MIDI, use K4 MIDI=CH for independent channel routing or SEL for selected-track routing.
