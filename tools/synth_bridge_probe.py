@@ -23,7 +23,8 @@ def replace(p,old,new):
 
 def inject(p,signature,code):
     s=p.read_text()
-    pattern=re.escape(signature)+r"\s*\{"
+    # Inherited definitions may carry a C block comment before the opening brace.
+    pattern=re.escape(signature)+r"\s*(?:/\*[\s\S]*?\*/\s*)?\{"
     s,n=re.subn(pattern,lambda m:m[0]+"\n    "+code+"\n",s,count=1)
     assert n==1,(p,signature)
     p.write_text(s)
