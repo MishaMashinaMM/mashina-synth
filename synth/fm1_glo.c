@@ -10,6 +10,7 @@ enum { SG_MIX, SG_ZONES, SG_TUNING, SG_SENDS, SG_EQ, SG_PERF, SG_SYSTEM, SG_BT }
 static const char *const sg_titles[]={"MIXER","ZONES","TUNING","SENDS","EQ","PERFORMANCE","SYSTEM","BLUETOOTH"};
 static const uint8_t sg_sends[]={P_DIST,P_CHOR,P_DLY,P_REV};
 static uint32_t sg_page_cache=UINT32_MAX,sg_rows[MS_TRACKS];
+static uint8_t sg_activity[MS_TRACKS];
 static int32_t accel(uint32_t role,int32_t s,int32_t range);
 static unsigned ms_glo_page(void)
 {
@@ -26,8 +27,10 @@ static unsigned ms_glo_page(void)
 static void ms_glo_invalidate(void){sg_page_cache=UINT32_MAX;}
 static int32_t ms_glo_value(unsigned page,unsigned t,unsigned k)
 {
-    if(t>=MS_TRACKS||k>=4)return 0;
-    if(page==SG_MIX) return k==0?(int32_t)midi_live_channel(t):k==1?trk[t].p[P_LEVEL]:k==2?trk[t].p[P_PAN]:!!midi_track_held(t);
+    if(t>=MS_TRACKS)return 0;
+    if(page==SG_MIX&&k==4)return !trk[t].p[P_MUTE]&&!!midi_track_held(t); /* read-only ACT */
+    if(k>=4)return 0;
+    if(page==SG_MIX) return k==0?(int32_t)midi_live_channel(t):k==1?trk[t].p[P_LEVEL]:k==2?trk[t].p[P_PAN]:!trk[t].p[P_MUTE];
     if(page==SG_ZONES)return midi_zone[t][k];
     if(page==SG_TUNING)return k==0?midi_transpose[t]:k==1?midi_fine[t]:k==2?drum_track_delay[t]:midi_fixed_vel[t];
     if(page==SG_SENDS)return trk[t].p[sg_sends[k]];
@@ -46,12 +49,23 @@ static void ms_glo_sync_track(unsigned t)
     p->volume=(uint16_t)clamp((int32_t)LEVEL_Q12[trk[t].p[P_LEVEL]&127]*8,0,32768);
     p->pan=(int16_t)(trk[t].p[P_PAN]*512);p->enabled=!trk[t].p[P_MUTE];
 }
+/* Same state for the mixer and the held-GLO shortcuts. Do not disturb
+ * sibling tracks, mixer volume, or shared effect tails. */
+static void ms_glo_set_state(unsigned t,unsigned on)
+{
+    if(t>=MS_TRACKS)return;
+    uint32_t irq=irq_save();
+    trk[t].p[P_MUTE]=(int16_t)!on;
+    if(!on){midi_forget_track(t);ms_fm1_stop(&trk[t]);}
+    ms_glo_sync_track(t);
+    irq_restore(irq);
+}
 static void ms_glo_turn(unsigned k,int32_t delta)
 {
     unsigned page=ms_glo_page(),t=song.sel;
     if(t>=MS_TRACKS||k>=4||!delta||page==SG_BT)return;
     int32_t v=ms_glo_value(page,t,k),lo=0,hi=127;
-    if(page==SG_MIX&&k==3)return; /* ACT is read only */
+    if(page==SG_MIX&&k==3){if(v!=(delta>0))ms_glo_set_state(t,delta>0);return;}
     if(page==SG_SYSTEM&&k==3)return; /* four tracks, not a CPU setting */
     if(page==SG_MIX){if(!k){lo=1;hi=16;}else if(k==2){lo=-64;hi=63;}}
     else if(page==SG_ZONES) {
@@ -95,40 +109,49 @@ static void ms_glo_footer(unsigned page)
 {ms_footer("GLO",sg_titles[page],"",0,page,SG_COUNT);}
 static void ms_glo_table(unsigned page,unsigned full)
 {
-    static const char *const labels[4][4]={{"MIDI","VOL","PAN","ACT"},{"MIN","MAX","VMN","VMX"},{"TRN","FINE","DLY","VEL"},{"DIST","CHOR","DLY","REV"}};
+    static const char *const labels[4][4]={{"MIDI","VOL","PAN","STATE"},{"MIN","MAX","VMN","VMX"},{"TRN","FINE","DLY","VEL"},{"DIST","CHOR","DLY","REV"}};
     static const int16_t centers[4]={91,132,173,214};
+    static const int16_t mix_x[4]={50,84,118,152},mix_w[4]={34,34,34,54};
     if(full) {
         cv_begin(240,42,T_BG);
         cv_text(4,2,&AF_M,"TRACKS",T_VALUE);
         cv_text_r(236,2,&AF_S,"ALGORITHM",T_TEXT,T_BG);
-        for(unsigned k=0;k<4;++k)cv_text_in(centers[k]-20,25,40,&AF_S,labels[page][k],T_TEXT,T_BG);
+        for(unsigned k=0;k<4;++k)cv_text_in(page==SG_MIX?mix_x[k]:centers[k]-20,25,page==SG_MIX?mix_w[k]:40,&AF_S,labels[page][k],T_TEXT,T_BG);
+        if(page==SG_MIX)cv_text_in(206,25,34,&AF_S,"ACT",T_TEXT,T_BG);
         cv_text(4,25,&AF_S,"TRK",T_TEXT);cv_blit(0,0);
         cv_begin(240,24,T_BG);
-        for(unsigned k=0;k<4;++k){char b[3]={'K',(char)('1'+k),0};cv_text_in(centers[k]-20,4,40,&AF_S,page==SG_MIX&&k==3?"-":b,T_DIM,T_BG);}
+        for(unsigned k=0;k<4;++k){char b[3]={'K',(char)('1'+k),0};cv_text_in(page==SG_MIX?mix_x[k]:centers[k]-20,4,page==SG_MIX?mix_w[k]:40,&AF_S,b,T_DIM,T_BG);}
+        if(page==SG_MIX)cv_text_in(206,4,34,&AF_S,"-",T_DIM,T_BG);
         cv_blit(0,198);
     }
     for(unsigned t=0;t<MS_TRACKS;++t) {
         int32_t v[4];uint32_t selected=t==song.sel,direct=ms_fm1_pool.part[t].direct_slot<64,mute=!!trk[t].p[P_MUTE];
         uint32_t sig=1u+selected+2u*direct+4u*mute;
         for(unsigned k=0;k<4;++k){v[k]=ms_glo_value(page,t,k);sig=(sig^(uint32_t)v[k])*16777619u;}
-        if(!full&&sg_rows[t]==sig)continue;
-        sg_rows[t]=sig;
-        uint16_t bg=selected?T_VALUE:t&1?RGB(23,23,23):RGB(36,36,36),ink=selected?T_INK:T_VALUE,tc=selected?T_INK:mute?T_DIM:T_TEXT;
+        unsigned act=page==SG_MIX?(unsigned)ms_glo_value(page,t,4):0;
+        uint16_t bg=selected?T_VALUE:t&1?RGB(23,23,23):RGB(36,36,36),ink=selected?T_INK:T_VALUE,tc=mute?(selected?RGB(100,85,0):T_DIM):selected?T_INK:T_TEXT;
+        if(!full&&sg_rows[t]==sig){
+            if(page==SG_MIX&&sg_activity[t]!=act){
+                cv_begin(34,38,bg);mixer_midi_activity_dot(17,18,act);cv_blit(206,42+t*39);
+                sg_activity[t]=(uint8_t)act;
+            }
+            continue;
+        }
+        sg_rows[t]=sig;sg_activity[t]=(uint8_t)act;
         cv_begin(240,38,bg);
         char tr[4]={'T',(char)('1'+t),0};cv_text(4,3,&AF_M,tr,tc);
-        cv_text(4,21,&AF_X,mute?"MUTE":direct?"DIRECT":"SYNTH",tc);
+        cv_text(4,21,&AF_X,mute&&page!=SG_MIX?"MUTE":direct?"DIRECT":"SYNTH",tc);
         for(unsigned k=0;k<4;++k) {
             char b[12];const char *value=b;
-            if(page==SG_MIX&&k==3) {
-                mixer_midi_activity_dot(centers[k],18,v[k]);continue;
-            }
-            if(page==SG_ZONES&&k<2)note_name(b,v[k]);
+            if(page==SG_MIX&&k==3)value=v[k]?"ON":"MUTE";
+            else if(page==SG_ZONES&&k<2)note_name(b,v[k]);
             else if(page==SG_TUNING&&k==3&&!v[k])value="OFF";
             else if((page==SG_TUNING&&k<2)||(page==SG_MIX&&k==2)) {
                 if(v[k]>0){b[0]='+';fmt_int(b+1,v[k]);}else fmt_int(b,v[k]);
             } else fmt_int(b,v[k]);
-            cv_text_in(centers[k]-20,9,40,&AF_M,value,ink,bg);
+            cv_text_in(page==SG_MIX?mix_x[k]:centers[k]-20,9,page==SG_MIX?mix_w[k]:40,&AF_M,value,ink,bg);
         }
+        if(page==SG_MIX)mixer_midi_activity_dot(223,18,act);
         cv_blit(0,42+t*39);
     }
 }
