@@ -1,26 +1,29 @@
 name: SYNTH device trial candidate
 on:
-  workflow_run:
-    workflows: ['SYNTH Web Emulator compile probe']
-    branches: [main]
-    types: [completed]
+  workflow_call:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+      run_id:
+        required: true
+        type: string
 permissions:
   contents: read
   actions: read
 jobs:
   candidate:
-    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ inputs.source_sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: synth-factory-image
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
           path: build/factory
       - run: |

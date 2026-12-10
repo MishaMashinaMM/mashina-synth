@@ -19,8 +19,37 @@ concurrency:
   group: synth-pages
   cancel-in-progress: false
 jobs:
-  preview:
+  source:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      run_id: ${{ steps.source.outputs.run_id }}
+    steps:
+      - name: Verify source run and factory artifact
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          result=$(gh api "repos/${{ github.repository }}/actions/runs/$RUN_ID")
+          echo "$result" | jq -e '.name == "SYNTH Web Emulator compile probe" and .head_branch == "main" and .conclusion == "success"' >/dev/null
+          echo "sha=$(echo "$result" | jq -r .head_sha)" >> "$GITHUB_OUTPUT"
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+  candidate:
+    needs: source
+    uses: ./.github/workflows/synth-device-trial.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      source_sha: ${{ needs.source.outputs.sha }}
+      run_id: ${{ needs.source.outputs.run_id }}
+  preview:
+    needs: [source, candidate]
+    if: always() && needs.source.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -51,6 +80,25 @@ jobs:
           printf '%s\n' '${{ steps.source.outputs.sha }}' > build/pages/emu/SOURCE_COMMIT
           printf '%s\n' '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MASHINA SYNTH preview</title><meta http-equiv="refresh" content="0;url=emu/"><p><a href="emu/">Open MASHINA SYNTH Web Emulator</a> (development preview; no hardware installer)</p></html>' > build/pages/index.html
           touch build/pages/.nojekyll
+      - name: Retrieve tested installer candidate
+        if: needs.candidate.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: mashina-synth-device-trial
+          path: build/pages/installer
+      - name: Verify installer matches emulator commit
+        if: needs.candidate.result == 'success'
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          p=pathlib.Path("build/pages/installer")
+          m=json.loads((p/"manifest.json").read_text())
+          b=(p/m["file"]).read_bytes()
+          assert m["commit"]==os.environ["SOURCE_SHA"] and len(b)==m["size"] and hashlib.sha256(b).hexdigest()==m["sha256"]
+          PY
+          printf '%s\n' '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MASHINA SYNTH</title><h1>MASHINA SYNTH</h1><p><a href="emu/">Web Emulator</a></p><p><a href="installer/">FM1 device-trial installer</a> (hardware validation pending; clean install)</p></html>' > build/pages/index.html
       - name: Set up browser acceptance tests
         run: |
           npm install --no-save --package-lock=false playwright@1.51.1
