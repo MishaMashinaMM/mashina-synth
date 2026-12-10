@@ -66,13 +66,6 @@ a { color: inherit; }
 .start p { margin: 0; max-width: 32em; text-align: center; color: #fff; }
 .keys, footer { margin: 16px 0 0; color: var(--dim); text-align: center; }
 .keys span { white-space: nowrap; margin: 0 8px; }
-.emu-flash-controls { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:6px; }
-.emu-flash-controls button { font:inherit; padding:6px 12px; cursor:pointer; }
-.emu-flash-controls label { display:inline-flex; align-items:center; gap:5px; }
-.emu-flash-controls input { max-width:220px; }
-#flash-status { max-width:800px; margin:6px auto; }
-#backup-controls details { margin-top:8px; }
-#backup-controls summary { cursor:pointer; }
 kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--rule); padding: 0 4px; color: var(--fg); }
 footer { margin-top: 12px; font-size: 12px; }
 .midi-test { max-width: 900px; margin: 18px auto; padding: 12px 16px; border: 1px solid var(--rule); border-radius: 8px; }
@@ -87,29 +80,12 @@ footer nav a { margin: 0 6px; }
 footer small { font-size: 11px; opacity: .8; }
 </style>
 <link rel="stylesheet" href="../mashina-nav.css">
-<!-- SYNTH preview has no inherited firmware navigation. -->
-<!-- SYNTH preview controls are English only. -->
 </head>
 <body>
 <main>
-<nav id="mashina-langs"></nav>
 <div class="mashina-site-header"><a class="mashina-brand" href="https://github.com/MishaMashinaMM/mashina-synth"><strong>MASHINA SYNTH</strong><span>FM1 SYNTHESIS FW</span></a></div>
 <p id="emulator-build-label" style="margin:4px 0 12px;text-align:center;font:600 12px ui-monospace,monospace;color:#27272a">Build: @VERSION@@PREVIEW@</p>
-<p style="font-size:12px;text-align:center">Storage: compact MSD5. Older browser saves are retained separately but cannot load directly in this build. Export a complete .SYNTH backup before upgrading. <a href="manual/">User manual / guides</a>.</p>
-<div class="keys" id="backup-controls" hidden style="display:none">
-  <div class="emu-flash-controls">
-    <button id="flash-export" type="button">Export emulator data (.json)</button>
-    <label>Import emulator data (.json) <input id="flash-import" type="file" accept=".json,application/json"></label>
-    <button id="flash-restore" type="button" disabled>Restore permanently</button>
-  </div>
-  <p id="flash-status" role="status">Export includes all saved USER/LIBRARY presets, projects, settings and RESTORE LAST data. Select a JSON and choose Switch on for a temporary isolated session, or Restore permanently to replace browser saves after confirmation.</p>
-  <details>
-    <summary>Import an older device backup instead</summary>
-    <label><span data-ml="backup">Device backup (.json):</span> <input id="backup-file" type="file" accept=".json,application/json"></label>
-    <span data-ml="optional">Optional: select before Switch on. The backup is validated and loaded into an isolated session; existing browser saves and your original file are not changed.</span>
-    <p id="backup-status" role="status" data-ml="none">No backup selected — normal emulator.</p>
-  </details>
-</div>
+<p style="font-size:12px;text-align:center">Storage: compact MSD5. Export a complete .SYNTH backup before upgrading. <a href="manual/">User manual / guides</a>.</p>
 <div class="device" id="device">
   <svg id="panel" viewBox="0 0 1000 624" aria-hidden="true"></svg>
   <canvas id="screen" width="240" height="240" role="img" aria-label="The screen"></canvas>
@@ -174,9 +150,7 @@ footer small { font-size: 11px; opacity: .8; }
     <label><span data-ml="pcNum">Program Change (0–127)</span> <input id="midi-test-pc" type="number" min="0" max="127" value="127"></label>
     <button id="midi-test-send-pc" type="button" disabled data-ml="sendPC">Send PC</button>
   </div>
-  <p data-ml="pcHint">PC 0–127 addresses presets 001–128. Channel 16 is reserved for projects and sections.</p>
-  <div class="pads" id="midi-test-pads" hidden style="display:none"></div>
-  <p id="midi-test-pad-status" hidden style="display:none" data-ml="drums">Select a DRUM-X or DRUM-LAB track to use its MIDI note assignments. Set Channel to that track's RX channel. All Notes Off sends CC123 on every channel.</p>
+  <p data-ml="pcHint">Send MIDI Program Change for testing; SYNTH has no legacy preset library.</p>
 </details>
 <p class="keys">
   <span><kbd>Z</kbd>–<kbd>'</kbd> <kbd>Q</kbd>–<kbd>O</kbd> keys</span>
@@ -192,10 +166,8 @@ footer small { font-size: 11px; opacity: .8; }
 </main>
 
 <script type="module">
-import { readBackup } from "./fm1backup.js";
 import { createSynthPool } from "./synth-sample-pool.mjs";
 const synthPool=createSynthPool(document.getElementById("synth-pool"));
-import {encodeEmulatorFlash,decodeEmulatorFlash,restorePersistentEmulatorFlash} from "./emulator-flash-backup.mjs";
 const NS = "http://www.w3.org/2000/svg";
 // panel.c's labels (bit = label) and encoder roles
 const B = { FX: 0, SCL: 1, ENV: 2, LFO: 3, EDIT: 4, GLO: 5, HOME: 6, SAVE: 7, ARP: 8, SEQ: 9, PLAY: 10, REC: 11, "OCT-": 12, "OCT+": 13 };
@@ -205,79 +177,8 @@ const PLAY_GREEN = 14;
 const WHITE = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26];
 const BLACK = [1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25];
 const BLACK_AFTER = [0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14];      // the white key each black one follows
-const LIBRARY_SLOTS = Number("@LIBRARY_SLOTS@") || 32;
 // MSD5 is incompatible with prior raw NOR snapshots. Preserve their keys.
 const STORE = "mashina-synth-emu-compact-msd5-v1";
-const flashStatus=document.getElementById("flash-status");
-const flashImport=document.getElementById("flash-import");
-const flashExport=document.getElementById("flash-export");
-const flashRestore=document.getElementById("flash-restore");
-let checkedImport=null, flashImportGeneration=0;
-let flashSession=false;
-let snapshotRequested=false;
-function downloadFlash(sectors){
-  const doc=encodeEmulatorFlash(sectors,LIBRARY_SLOTS);
-  const blob=new Blob([JSON.stringify(doc,null,2)],{type:"application/json"});
-  const url=URL.createObjectURL(blob);
-  const a=document.createElement("a");
-  a.href=url;
-  a.download="mashina-emulator-flash-"+new Date().toISOString().slice(0,10)+".json";
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
-  flashStatus.textContent="Exported "+doc.sectors.length+" saved flash sectors. Keep the JSON safe.";
-}
-flashExport.addEventListener("click",()=>{
-  try {
-    if(node){
-      if(snapshotRequested)return;
-      snapshotRequested=true;
-      flashExport.disabled=true;
-      node.port.postMessage({type:"flash-snapshot"});
-      flashStatus.textContent="Capturing current emulator data...";
-    } else downloadFlash(loadFlash());
-  }catch(err){
-    snapshotRequested=false;flashExport.disabled=false;
-    flashStatus.textContent="Export failed: "+err.message;
-  }
-});
-flashImport.addEventListener("change",async()=>{
-  const generation=++flashImportGeneration;
-  checkedImport=null;
-  flashRestore.disabled=true;
-  if(node){flashStatus.textContent="Restart the emulator page before importing.";return;}
-  const file=flashImport.files[0];
-  if(!file){flashStatus.textContent="No emulator backup selected.";return;}
-  try {
-    const sectors=decodeEmulatorFlash(await file.text(),LIBRARY_SLOTS);
-    if(generation!==flashImportGeneration)return;
-    checkedImport=sectors;
-    flashRestore.disabled=false;
-    flashStatus.textContent="Validated "+Object.keys(sectors).length+" sectors from "+file.name+". Switch on opens an isolated session; Restore permanently replaces browser saves after confirmation.";
-  }catch(err){
-    if(generation===flashImportGeneration)flashStatus.textContent="Import refused: "+err.message;
-  }
-});
-flashRestore.addEventListener("click",()=>{
-  if(node||!checkedImport||flashRestore.disabled)return;
-  if(document.getElementById("backup-file").files.length){
-    flashStatus.textContent="Remove the older device backup selection before restoring emulator data.";
-    return;
-  }
-  if(!window.confirm("REPLACE this browser's saved MASHINA emulator presets, projects, settings and RESTORE LAST data with this JSON? This cannot be undone without an earlier export. The JSON file itself will not change."))return;
-  try{
-    const count=restorePersistentEmulatorFlash(localStorage,STORE,checkedImport);
-    flashImport.value="";
-    ++flashImportGeneration;
-    checkedImport=null;
-    flashRestore.disabled=true;
-    flashStatus.textContent="Permanent restore verified: "+count+" sectors saved to this browser. Click Switch on normally. Reloads at this same address will use the restored data.";
-  }catch(err){
-    flashStatus.textContent="Permanent restore refused: "+err.message;
-  }
-});
-
 // ------------------------------------------------------------------ the panel
 // Two drawings of the same controls: WIDE after the FM-1's own layout, TALL for a phone held upright (the
 // screen larger, the keys across the whole width). Rebuilt when the orientation changes; the state stays.
@@ -682,38 +583,8 @@ document.getElementById("midi-test-panic").addEventListener("click", () => {
   for (const key of [...testHeld]) testStop(Math.floor(key / 128), key % 128);
   for (let ch = 0; ch < 16; ch++) midiTestSend(0xB0 | ch, 123, 0);
 });
-const testPads = [];
-for (let lane = 0; lane < 12; lane++) {
-  const pad = document.createElement("button");
-  pad.type = "button";
-  pad.disabled = true;
-  pad.className = "midi-test-pad";
-  pad.textContent = `${String(lane + 1).padStart(2, "0")} · —`;
-  pad.title = "Select a drum track";
-  pad.dataset.note = "255";
-  pad.addEventListener("click", () => {
-    const note = Number(pad.dataset.note);
-    if (note <= 127) testPulse(testChannel(), note, testVelocity());
-  });
-  document.getElementById("midi-test-pads").append(pad);
-  testPads.push(pad);
-}
-function midiTestPadMap(map) {
-  const active = map.notes.some(n => n <= 127);
-  document.getElementById("midi-test-pad-status").textContent = active
-    ? `Track ${map.track + 1} drum pad notes (live assignments). Set Channel to this track's RX channel.`
-    : `Track ${map.track + 1} is not a drum engine. Select DRUM-X or DRUM-LAB to audition pads.`;
-  testPads.forEach((pad, i) => {
-    const note = map.notes[i];
-    pad.dataset.note = String(note);
-    pad.textContent = `${String(i + 1).padStart(2, "0")} · ${note <= 127 ? note : "—"}`;
-    pad.title = note <= 127 ? `Pad ${i + 1}, MIDI note ${note}` : "Select a drum track";
-    pad.disabled = !node || note > 127;
-  });
-}
 function midiTestEnable(on) {
   for (const b of document.querySelectorAll("#midi-test button")) b.disabled = !on;
-  for (const pad of testPads) if (Number(pad.dataset.note) > 127) pad.disabled = true;
 }
 
 // ------------------------------------------------------------------ Web MIDI in (channel messages)
@@ -743,14 +614,7 @@ async function switchOn() {
   go.textContent = "Starting…";
   try {
     const ac = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });
-    const backupFile = document.getElementById("backup-file").files[0];
-    const importFile = flashImport.files[0];
-    if (importFile && backupFile) throw Error("Choose only one import type");
-    const backup = backupFile ? readBackup(await backupFile.text()) : null;
-    const importedFlash = importFile ? decodeEmulatorFlash(await importFile.text(),LIBRARY_SLOTS) : null;
-    const backupMode = !!backup;
-    flashSession = !!importedFlash;
-    let sectors = backupMode ? {} : importedFlash || loadFlash();
+    const sectors = loadFlash();
     const [wasm] = await Promise.all([
       fetch("felucca.wasm", { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(`felucca.wasm: ${r.status}`); return r.arrayBuffer(); }),
       ac.audioWorklet.addModule("worklet.js?v=" + Date.now())]);
@@ -767,35 +631,21 @@ async function switchOn() {
         else if (m.type === "synth-pool") synthPool.receive(m);
         else if (m.type === "ble-state") { bleState=m.state; bleRefresh(); }
         else if (m.type === "ble-count") document.getElementById("ble-count").textContent="Accepted MIDI events: "+m.count;
-        else if (m.type === "flash-snapshot") {
-          snapshotRequested=false;
-          flashExport.disabled=false;
-          try { downloadFlash(m.sectors); }
-          catch(err) { flashStatus.textContent="Export failed: "+err.message; }
-        }
-        else if (m.type === "backup-ready")
-          document.getElementById("backup-status").textContent =
-            `Loaded ${m.objects} backup entries in an isolated emulator session.`;
         else if (m.type === "error") rej(new Error(m.message));
         else if (m.type === "frame") {
-          if (m.drumPads) midiTestPadMap(m.drumPads);
           if (m.synthPoolChanged) synthPool.refresh();
           if (m.fb) drawScreen(m.fb);
           if (m.leds) drawLights(lastLeds = m.leds, m.anim);
-          if (m.sectors && !backupMode && !flashSession && !saveFlash(m.sectors) && !warned) {
+          if (m.sectors && !saveFlash(m.sectors) && !warned) {
             warned = true;
             synthPool.persistenceWarning();
             console.warn("MASHINA SYNTH: browser persistence unavailable.");
           }
         }
       };
-      node.port.postMessage({ type: "load", wasm, sectors, backupObjects: backup?.objects.map(({id, bytes}) => ({id, bytes})), master: masterValue }, [wasm]);
+      node.port.postMessage({ type: "load", wasm, sectors, master: masterValue }, [wasm]);
     });
     await ac.resume();
-    document.getElementById("backup-file").disabled = true;
-    flashImport.disabled=true;
-    flashRestore.disabled=true;
-    if(flashSession)flashStatus.textContent="Isolated imported emulator running. Export any changes before closing: browser saves remain untouched.";
     document.getElementById("start").hidden = true;
     midiTestEnable(true);
     bleReady=true; bleRefresh();
@@ -807,7 +657,6 @@ async function switchOn() {
     midiOn();
   } catch (err) {
     node = null;
-    flashSession=false;
     midiTestEnable(false);
     bleReady=false; bleState=0; bleRefresh();
     go.disabled = false;

@@ -6,17 +6,9 @@ import {exportSynth,restoreSynth} from "./synth-collection.mjs";
 // between quanta the page's input goes in and, about 30 times a second (4 when the page is hidden), the screen,
 // the lights and any changed flash go out. After X0X's web/emu/worklet.js (charlesvestal/fm1-x0x, GPL-3.0).
 
-// The flash the page keeps: former FUN project and USER sectors (0x97000..
-// 0xDFFFF), including reclaimed LIBRARY A/B at 0xC0000..0xC7FFF;
-// autosave (0xE5000..0xE6FFF); global settings (0xFC000..0xFFFFF).
-// The OLD experimental LIBRARY sectors 0xEA000..0xF1FFF are retained here
-// solely so historical offline emulator JSON can still be imported. The
-// relocated firmware NEVER treats those old USR addresses as LIBRARY storage.
-// MPR1 project banks are inside the former FUN project interval.
-// Only non-erased 4 KiB sectors are retained; OTA/bootloader sectors remain
-// intentionally excluded. This does NOT enable experimental firmware flags.
-export const STORE_AREAS = [[0x8B000,0x93000], [0x97000, 0xE0000], [0xE5000, 0xE8000],
-                            [0xEA000, 0xF2000], [0xFC000, 0x100000]];
+// Persist only SYNTH's compact sample/project directory, waveform regions,
+ // recovery scratch/journal and separate simulated device preferences.
+export const STORE_AREAS = [[0x8B000,0x93000],[0x97000,0xE0000],[0xE5000,0xE8000],[0xFC000,0xFE000]];
 export function storeSectors(nor) {
   const out = {};
   for (const [a, b] of STORE_AREAS)
@@ -45,7 +37,6 @@ if (typeof registerProcessor === "function") {
       this.sentDraws = -1;
       this.sentWrites = -1;
       this.sentLeds = "";
-      this.sentDrumPads = "";
       this.lastFrame = 0;
       this.period = 1 / 30;
       this.busy = 0;
@@ -70,33 +61,11 @@ if (typeof registerProcessor === "function") {
             ex.web_boot();
             return ex;
           };
-          let ex = await boot(m.sectors);
-          if (m.backupObjects) {
-            const byId = new Map(m.backupObjects.map(o => [o.id, o.bytes]));
-            const put = (id) => {
-              const bytes = byId.get(id);
-              if (!bytes || !bytes.length) return;
-              if (bytes.length > ex.web_bk_max())
-                throw new Error(`backup object ${id}: too large`);
-              new Uint8Array(ex.memory.buffer, ex.web_bk_buf(), bytes.length).set(bytes);
-              const rc = ex.web_bk_put(id, bytes.length);
-              if (rc) throw new Error(`backup object ${id}: firmware refused it (code ${rc})`);
-            };
-            put(1);                             // PER4/PER5/PER6 settings, migrated in the firmware
-            put(10);                            // song index
-            for (let id = 40; id < 72; id++) put(id); // all saved song sections
-            put(6); put(7); put(9);              // user presets and FM6 patches
-            const imported = storeSectors(new Uint8Array(ex.memory.buffer, ex.web_nor(), ex.web_nor_size()));
-            ex = await boot(imported);          // rebuild RAM caches from restored flash
-            put(0);                            // unsaved live music belongs in RAM, after the reboot
-            this.port.postMessage({type:"backup-ready", objects: m.backupObjects.length});
-          }
-          const samples = ex.web_sample_count ? ex.web_sample_count() : 0;
-          const kitReady = !!(samples && m.sampleKit && ex.web_sample_kit && !ex.web_sample_kit());
+          const ex = await boot(m.sectors);
           this.ex = ex;
           this.sentWrites = ex.web_synth_ready ? -1 : ex.web_flash_writes_count();
           if(ex.web_synth_ready && !ex.web_synth_ready()) throw Error("SYNTH sample directory could not mount");
-          this.port.postMessage({ type: "ready", rate: ex.web_sample_rate(), samples, kitReady });
+          this.port.postMessage({ type: "ready", rate: ex.web_sample_rate() });
         } catch (err) {
           this.port.postMessage({ type: "error", message: String(err && err.message || err) });
         }
@@ -154,18 +123,7 @@ if (typeof registerProcessor === "function") {
         }catch(err){this.port.postMessage({type:"synth-pool",id:m.id,slots:slots(),capacity:ex.web_synth_pool_bytes(),unit:ex.web_synth_allocation_unit(),projects:ex.web_synth_project_mask(),active:ex.web_synth_active_project(),error:String(err.message||err)});}
         return;
       }
-      if (m.type === "flash-snapshot") {
-        // Snapshot actual WASM NOR, not potentially stale browser storage.
-        // Read-only: never changes an active sound, flash or project.
-        const snapshot = storeSectors(new Uint8Array(ex.memory.buffer, ex.web_nor(), ex.web_nor_size()));
-        this.port.postMessage({type:"flash-snapshot", sectors:snapshot});
-      }
-      else if (m.type === "sample-kit") {
-        const samples = ex.web_sample_count ? ex.web_sample_count() : 0;
-        const kitReady = !!(samples && ex.web_sample_kit && !ex.web_sample_kit());
-        this.port.postMessage({type:"sample-ready", samples, kitReady});
-      }
-      else if (m.type === "buttons" || m.type === "keys") this.queue.push(m);
+      if (m.type === "buttons" || m.type === "keys") this.queue.push(m);
       else if (m.type === "enc") ex.web_enc(m.role, m.n | 0);
       else if (m.type === "master") {this.master=m.value|0;ex.web_master(this.master);}
       else if (m.type === "ble-control" && ex.web_ble_control) {
@@ -189,15 +147,6 @@ if (typeof registerProcessor === "function") {
       const ex = this.ex, mem = ex.memory.buffer;
       const msg = { type: "frame" };
       if(ex.web_ble_status){const state=ex.web_ble_status();if(state!==this.sentBle){this.sentBle=state;this.port.postMessage({type:"ble-state",state});}}
-      if (!ex.web_synth_ready && ex.web_drum_pad_note) {
-        const notes = Array.from({ length: 12 }, (_, i) => ex.web_drum_pad_note(i));
-        const track = ex.web_drum_selected_track();
-        const key = `${track}:${notes.join(",")}`;
-        if (key !== this.sentDrumPads) {
-          this.sentDrumPads = key;
-          msg.drumPads = { track, notes };
-        }
-      }
       const leds = [ex.web_lit_buttons(), ex.web_lit_keys(), ex.web_dim_buttons(), ex.web_dim_keys(), ex.web_dim_level(),
                     ex.web_breath_buttons(), ex.web_breath_keys(), ex.web_mid_keys ? ex.web_mid_keys() : 0];
       const an = ex.web_anim_levels ? ex.web_anim_levels() : 0;   // the power-on sweep: each LED's level
@@ -226,7 +175,7 @@ if (typeof registerProcessor === "function") {
       }
       if(ex.web_synth_render_revision){const revision=ex.web_synth_render_revision();
         if(revision!==this.sentRenderRevision){this.sentRenderRevision=revision;msg.synthPoolChanged=true;}}
-      if (msg.leds || msg.fb || msg.sectors || msg.drumPads || msg.load !== undefined || msg.synthPoolChanged) this.port.postMessage(msg, transfer);
+      if (msg.leds || msg.fb || msg.sectors || msg.load !== undefined || msg.synthPoolChanged) this.port.postMessage(msg, transfer);
     }
 
     // A click's down and up can arrive within one render quantum, but the FM-1's contacts never close for less than

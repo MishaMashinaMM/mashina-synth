@@ -20,7 +20,7 @@ Four-track sample-based synthesis firmware for the M-VAVE FM1.
 
 [English](docs/SYNTH_MANUAL.md) · [Español](docs/SYNTH_MANUAL.es.md) · [日本語](docs/SYNTH_MANUAL.ja.md) · [Русский](docs/SYNTH_MANUAL.ru.md) · [Srpski](docs/SYNTH_MANUAL.sr.md) · [हिन्दी](docs/SYNTH_MANUAL.hi.md)
 
-The English manual is the complete reference. The other five languages provide localized operating guides. The firmware preview UI is currently English. Inherited MASHINA/JIANT manuals and assets are historical, not SYNTH instructions.
+The English manual is the complete reference. The other five languages provide localized operating guides. The firmware preview UI is currently English. Only SYNTH user documentation is maintained here. Shared upstream source and required licensing/attribution are retained.
 
 ## Start playing
 
