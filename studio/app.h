@@ -18,7 +18,8 @@ typedef struct {
     uint16_t last_motif,last_song;
     sm_track standalone[6];st_patch standalone_patch[6];
     uint16_t ref_base[6];
-    sp_sink sink;void *ctx;
+    sp_sink sink,ram_sink;void *ctx;
+    uint32_t transport_serial;
     uint8_t page,menu_from,menu_choice,monitor,loop,rec_after,back_after,review_choice;
     int error;
 } sa_app;
@@ -45,7 +46,7 @@ static void sa_remember(sa_app *a){
     if(a->g.type==SO_SONG)a->last_song=a->g.song.id;
 }
 static void sa_stop(sa_app *a){
-    sp_stop(&a->player);a->loop=0;a->g.song.playing=a->g.song.audition=0;a->ru.preview=0;
+    a->transport_serial++;sp_stop(&a->player);a->loop=0;a->g.song.playing=a->g.song.audition=0;a->ru.preview=0;
 }
 static int sa_refs(void *v,unsigned t,uint16_t i,sm_ref *r){
     sa_app *a=v;unsigned k=a->ref_base[t]+i;
@@ -83,7 +84,8 @@ static int sa_loop_start(sa_app *a,unsigned kind){
     }
     cfg=sa_track(a,track);
     if(kind==3){cfg.channel=a->ru.cfg.channel;cfg.transpose=a->ru.cfg.transpose;cfg.mute=0;}
-    rc=sp_start_ram(&a->player,a->s,n,count,bars,track,cfg,bpm,a->sink,a->ctx);
+    a->transport_serial++;
+    rc=sp_start_ram(&a->player,a->s,n,count,bars,track,cfg,bpm,a->ram_sink?a->ram_sink:a->sink,a->ctx);
     if(!rc){a->loop=(uint8_t)kind;a->g.song.audition=kind==2;a->ru.preview=kind==3;}
     return rc;
 }

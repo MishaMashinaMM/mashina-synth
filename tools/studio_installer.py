@@ -18,13 +18,13 @@ def strip_exports(s):
 def make(out):
     out=Path(out)
     manifest=json.loads((out/"manifest.json").read_text())
-    assert manifest["product"]=="FM-1_922" and manifest["status"]=="device-trial"
+    assert manifest["product"]=="FM-1_923" and manifest["status"]=="device-trial"
     raw=(out/manifest["file"]).read_bytes()
     import hashlib
     assert len(raw)==manifest["size"] and hashlib.sha256(raw).hexdigest()==manifest["sha256"]
     src=ROOT/"web/installer"
     pkg=strip_exports((src/"fm1pkg.js").read_text())
-    ota=(src/"fm1ota.js").read_text().replace("SYNTH","STUDIO").replace("Synth","Studio").replace("FM-1_918","FM-1_922")
+    ota=(src/"fm1ota.js").read_text().replace("SYNTH","STUDIO").replace("Synth","Studio").replace("FM-1_918","FM-1_923")
     ota,n=re.subn(r'^import \{productOf,logicalImage\} from "\./fm1pkg\.js";$',"const {productOf,logicalImage}=pkg;",ota,flags=re.M)
     assert n==1 and not re.search(r"^import\b",ota,re.M)
     ota=strip_exports(ota)

@@ -161,7 +161,7 @@ if "--linked" in sys.argv:
     s=p.read_text()
     s=s.replace("ui_input();","studio_native_poll();").replace("ui_draw();","studio_native_draw();")
     s=s.replace("ed_service();","/* STUDIO: legacy editor disabled */")
-    s=s.replace("        ui_leds();","        /* STUDIO: physical LEDs follow new controller in a later pass. */")
+    s=s.replace("        ui_leds();","        studio_native_leds();")
     for call in ("settings_poll();","autosave_poll();","mutate_poll();","song_poll();"):
         s=s.replace(call,"/* STUDIO: legacy poll disabled */")
     p.write_text(s)

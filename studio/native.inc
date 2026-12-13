@@ -6,6 +6,7 @@
  */
 #define STUDIO_FREESTANDING 1
 #include "../../studio/app.h"
+#include "../../studio/ram_clock.h"
 #define SN_BASE 0x97000u
 #define SN_END 0xE0000u
 #define SN_Q 256u
@@ -16,6 +17,11 @@ _Static_assert(CV_MAX>=240u*SN_STRIP,"LCD strip scratch");
 static ss_store sn_store __attribute__((section(".pool")));
 static sa_app sn_app __attribute__((section(".pool")));
 static ss_index_entry sn_index[768] __attribute__((section(".pool")));
+static sc_clock sn_ram __attribute__((section(".pool")));
+static volatile uint8_t sn_ram_on,sn_ram_release;
+static volatile uint16_t sn_ram_tick;
+static uint8_t sn_ram_gate[128],sn_ram_gate_track;
+static uint32_t sn_ram_serial,sn_ticks,sn_tick_rem;
 typedef struct {uint8_t t,ch,p,v,send;} sn_event;
 static sn_event sn_q[SN_Q];
 static volatile uint16_t sn_w,sn_r;
@@ -74,6 +80,31 @@ static void sn_queue(unsigned t,unsigned ch,unsigned p,unsigned v,unsigned send)
     sn_q[w%SN_Q]=(sn_event){(uint8_t)t,(uint8_t)ch,(uint8_t)p,(uint8_t)v,(uint8_t)send};
     RING_PUBLISH();sn_w=(uint16_t)(w+1u);
 }
+/* Motif playback owns a separate set of gate counts, so stopping a loop
+ * never releases a note still held by a live input. Audio ISR alone
+ * touches voice state. */
+static void sn_ram_emit(void *ctx,unsigned p,unsigned v){
+    unsigned t=sn_ram.track;(void)ctx;
+    if(v){sn_ram_gate_track=(uint8_t)t;
+        if(sn_ram_gate[p]<255&&sn_gate[t][p]<255){sn_ram_gate[p]++;sn_gate[t][p]++;trk_note_on(&trk[t],p,v);}
+    }else if(sn_ram_gate[p]){
+        sn_ram_gate[p]--;
+        if(sn_gate[t][p]&&!--sn_gate[t][p])trk_note_off(&trk[t],p);
+    }
+}
+static void sn_ram_drop(void){
+    unsigned t=sn_ram_gate_track;
+    for(unsigned p=0;p<128;p++)if(sn_ram_gate[p]){
+        unsigned k=sn_ram_gate[p];sn_ram_gate[p]=0;
+        if(sn_gate[t][p]){sn_gate[t][p]=sn_gate[t][p]>k?(uint8_t)(sn_gate[t][p]-k):0;
+            if(!sn_gate[t][p])trk_note_off(&trk[t],p);}
+    }
+}
+static void sn_ram_cancel(void){
+    uint32_t f=irq_save();
+    if(sn_ram_on){sn_ram_on=0;sn_ram_release=1;}
+    irq_restore(f);
+}
 /* Audio ISR, one consumer; no main-loop storage or LCD calls. */
 static void studio_audio_events(uint32_t n){
     unsigned t,p,ch;(void)n;
@@ -83,9 +114,15 @@ static void studio_audio_events(uint32_t n){
         for(ch=0;ch<16;ch++)for(p=0;p<128;p++)if(sn_out[ch][p]){
             sn_out[ch][p]=0;sn_send((uint8_t)(ch+1),p,0);
         }
-        memset(sn_gate,0,sizeof sn_gate);
+        memset(sn_gate,0,sizeof sn_gate);memset(sn_ram_gate,0,sizeof sn_ram_gate);
+        sn_ram_on=sn_ram_release=0;
     }
     for(t=0;t<6;t++)engine_block(&trk[t]);
+    if(sn_ram_release){sn_ram_release=0;sn_ram_drop();}
+    if(sn_ram_on){
+        if(sc_step(&sn_ram,n,sn_ram_emit,0)){sn_ram_on=0;sn_ram_drop();sn_over=1;}
+        sn_ram_tick=sn_ram.tick;
+    }
     /* Bound work per block even after dense timestamp bursts. */
     for(unsigned k=0;k<48&&sn_r!=sn_w;k++){
         sn_event e=sn_q[sn_r%SN_Q];sn_r++;
@@ -127,6 +164,41 @@ static void sn_sync(void){
 static void sn_sink(void *ctx,uint32_t tick,uint8_t t,uint8_t ch,uint8_t p,uint8_t v,uint16_t token){
     (void)ctx;(void)tick;(void)token;sn_sync();
     sn_queue(t,ch,p,v,0); /* outbound MIDI is opt-in in a later revision */
+}
+/* Portable controller remains responsible for navigation and edits.
+ * Native RAM previews have their own audio sink and clock. */
+static void sn_ram_ignore(void *ctx,uint32_t tick,uint8_t t,uint8_t ch,uint8_t p,uint8_t v,uint16_t token){
+    (void)ctx;(void)tick;(void)t;(void)ch;(void)p;(void)v;(void)token;
+}
+static void sn_clock_reset(void){sn_ticks=fm1_ticks();sn_tick_rem=0;}
+static void sn_ram_update(void){
+    sp_player *p=&sn_app.player;uint32_t serial=sn_app.transport_serial;
+    if(!p->running||!p->ram_mode){
+        if(sn_ram_on)sn_ram_cancel();
+        if(serial!=sn_ram_serial){sn_ram_serial=serial;sn_clock_reset();}
+        return;
+    }
+    if(serial==sn_ram_serial&&sn_ram_on)return;
+    if(serial==sn_ram_serial&&!sn_ram_on){sa_stop(&sn_app);return;}
+    sn_ram_cancel();sn_ram_serial=serial;
+    {int rc=sc_prepare(&sn_ram,p->ram_notes,p->ram_count,p->end/SM_BAR,p->ram_track,p->song.t[p->ram_track],p->song.bpm);
+     if(rc){sa_stop(&sn_app);sn_set_error(rc);return;}}
+    sn_ram_tick=0;sn_clock_reset();RING_PUBLISH();sn_ram_on=1;
+}
+static void sn_clock_service(void){
+    uint32_t now=fm1_ticks(),delta=now-sn_ticks,us=delta/24u;
+    sn_ticks=now;sn_tick_rem+=delta%24u;us+=sn_tick_rem/24u;sn_tick_rem%=24u;
+    if(!sn_ready)return;
+    if(sn_app.player.running&&sn_app.player.ram_mode){
+        sn_app.player.tick=sn_ram_tick;
+        return;
+    }
+    if(us&&sa_running(&sn_app)){
+        int was=sa_running(&sn_app);
+        while(us&&sa_running(&sn_app)){uint32_t k=us>1000000u?1000000u:us;
+            int rc=sa_elapsed(&sn_app,k);if(rc){sn_set_error(rc);break;}us-=k;}
+        if(was&&!sa_running(&sn_app))sn_dirty_draw=1;
+    }
 }
 static unsigned sn_track(void){return sa_selected_track(&sn_app);}
 static void sn_release(sn_live *h){
@@ -202,7 +274,7 @@ static void sn_midi(void){
 static int sn_open(void){
     int rc=ss_open(&sn_store,sn_io);if(rc)return rc;
     studio_write_unlock=1;
-    rc=sa_init(&sn_app,&sn_store,sn_sink,0);
+    rc=sa_init(&sn_app,&sn_store,sn_sink,0);sn_app.ram_sink=sn_ram_ignore;
     if(rc){studio_write_unlock=0;return rc;}
     if((rc=so_index_build(&sn_store,sn_index,768))){studio_write_unlock=0;return rc;}
     sn_ready=1;sn_gen=sn_store.cur.gen;sn_synced=0;
@@ -231,7 +303,7 @@ static void studio_native_boot(void){
     sn_flash_known=id==0x856014u||id==0xB36014u;
     studio_write_unlock=0;
     sn_storage_rc=sn_flash_known?sn_open():SS_IO;
-    sn_ms=fm1_ms;sn_keys=fm1_in.notes;sn_btn=fm1_in.buttons;
+    sn_ms=fm1_ms;sn_clock_reset();sn_keys=fm1_in.notes;sn_btn=fm1_in.buttons;
     sn_dirty_draw=1;
 }
 static void sn_format(void){
@@ -256,7 +328,7 @@ static void sn_button(unsigned b,int hold){
     }
     if(b==B_HOME&&hold){
         sa_stop(&sn_app);if(ru_active(&sn_app.ru))sr_stop(&sn_app.recorder);
-        memset(sn_held,0,sizeof sn_held);sn_panic=1;sn_dirty_draw=1;return;
+        sn_ram_cancel();memset(sn_held,0,sizeof sn_held);sn_panic=1;sn_dirty_draw=1;return;
     }
     if(b==B_OCTDN||b==B_OCTUP){
         if(!sn_app.g.modal&&(sn_app.page==SA_REC&&sn_app.recorder.state!=SR_REVIEW||
@@ -273,22 +345,17 @@ static void sn_button(unsigned b,int hold){
     case B_ARP:key=SA_ROUTING;break;case B_ENV:key=SA_ENV_KEY;break;
     case B_LFO:key=SA_LFO_KEY;break;case B_FX:key=SA_FX_KEY;break;
     default:break;}
-    if(key){sn_sync();rc=sa_key(&sn_app,key,hold);sn_sync();sn_set_error(rc);}
+    if(key){int rec_was=ru_active(&sn_app.ru);sn_sync();rc=sa_key(&sn_app,key,hold);sn_sync();sn_ram_update();
+        if(rec_was!=ru_active(&sn_app.ru))sn_clock_reset();sn_set_error(rc);}
     sn_dirty_draw=1;
 }
 static void studio_native_poll(void){
     uint32_t released,pressed=fm1_input_edges(&released);
-    uint32_t now=fm1_ms,dt=now-sn_ms,buttons=fm1_in.buttons,delta=buttons^sn_btn;
+    uint32_t now=fm1_ms,buttons=fm1_in.buttons,delta=buttons^sn_btn;
     unsigned b,k;static const uint8_t enc[NE]={SE_SELECT,SE_ALGORITHM,SE_PRESET,SE_K1,SE_K2,SE_K3,SE_K4};
-    if(dt){sn_ms=now;
-        if(sn_ready&&sa_running(&sn_app)){
-            int was=sa_running(&sn_app);
-            sn_set_error(sa_elapsed(&sn_app,(dt>1000?1000:dt)*1000u));
-            if(was&&!sa_running(&sn_app))sn_dirty_draw=1;
-        }
-    }
+    sn_clock_service();
     if(sn_ready&&sn_over){
-        sn_over=0;sa_stop(&sn_app);if(ru_active(&sn_app.ru))sr_stop(&sn_app.recorder);
+        sn_over=0;sa_stop(&sn_app);sn_ram_cancel();if(ru_active(&sn_app.ru))sr_stop(&sn_app.recorder);
         memset(sn_held,0,sizeof sn_held);sn_panic=1;sn_set_error(SS_FULL);
     }
     for(b=0;b<NB;b++){
@@ -302,7 +369,7 @@ static void studio_native_poll(void){
             sn_long|=1u<<b;sn_button(b,1);
         }
     }sn_btn=buttons;
-    for(k=0;k<NE;k++){int32_t d=panel_enc(k);if(d&&sn_ready){sn_set_error(sa_knob(&sn_app,enc[k],d));sn_sync();sn_dirty_draw=1;}}
+    for(k=0;k<NE;k++){int32_t d=panel_enc(k);if(d&&sn_ready){sn_set_error(sa_knob(&sn_app,enc[k],d));sn_sync();sn_ram_update();sn_dirty_draw=1;}}
     if(!sn_ready){mi_r=mi_w;sn_keys=fm1_in.notes;fm1_input_note_edges();return;}
     if(!sn_store.ready){studio_write_unlock=0;sn_ready=0;sn_panic=1;sn_storage_rc=SS_IO;sn_dirty_draw=1;return;}
     if(sn_store.ready&&sn_store.cur.gen!=sn_gen){
@@ -356,13 +423,49 @@ static void sn_draw_status(void){
     }
     sd_text(c,6,208,"HOLD BOTH OCT TO UBOOT",SD_DIM);
 }
+/* Physical navigation LEDs: inherited measured mapping and PWM levels. */
+static void studio_native_leds(void){
+    static uint8_t init;
+    uint8_t on[FM1_NCOL]={0},dim[FM1_NCOL]={0};
+    unsigned active=NB;uint32_t held=fm1_in.buttons;
+    if(fm1_led_anim_on())return;
+    if(!init){led_pos_init();init=1;}
+    if(sn_ready){
+        switch(sn_app.page){
+        case SA_MOTIF:case SA_LIBRARY_M:active=B_EDIT;break;
+        case SA_SONG:case SA_LIBRARY_S:active=B_SEQ;break;
+        case SA_REC:active=B_REC;break;
+        case SA_SAVE:active=B_SAVE;break;
+        case SA_STORAGE:case SA_MIX:active=B_GLO;break;
+        case SA_INST:case SA_OSC:case SA_FILTER:active=B_SCL;break;
+        case SA_ROUTE:active=B_ARP;break;
+        case SA_ENV:active=B_ENV;break;
+        case SA_LFO:active=B_LFO;break;
+        case SA_FX:active=B_FX;break;
+        }
+        if(sn_app.g.modal)active=B_SAVE;
+        if(sn_app.ru.armed||ru_active(&sn_app.ru)||sn_app.recorder.state==SR_REVIEW)led_put(on,panel.btn[B_REC],1);
+        if(sa_running(&sn_app))on[LED_PLAY_GREEN>>3]|=(uint8_t)(1u<<(LED_PLAY_GREEN&7u));
+    }else if(sn_storage_rc==SS_BAD){active=B_OCTUP;}
+    for(unsigned k=0;k<NB;k++){
+        unsigned id=panel.btn[k];
+        if(k==active||(held&(1u<<id)))led_put(on,id,1);
+        else led_put(dim,id,1);
+    }
+    for(unsigned k=0;k<27;k++)if(fm1_in.notes&(1u<<k))led_put(on,14u+k,1);
+    fm1_led_dim_level(0);
+    for(unsigned k=0;k<FM1_NCOL;k++){
+        fm1_led_breath[k]=fm1_led_hi[k]=0;fm1_led_dim[k]=dim[k];
+        fm1_led_mid[k]=(uint8_t)(dim[k]&~on[k]);fm1_led[k]=on[k];
+    }
+}
 static void studio_native_draw(void){
     unsigned s;uint32_t now=fm1_ms;
     if(!sn_dirty_draw&&(!sn_ready||!sa_running(&sn_app)||now-sn_draw_ms<80u)&&!ui.uboot)return;
     sn_draw_ms=now;sn_dirty_draw=0;
     for(s=0;s<240/SN_STRIP;s++){
         uint32_t crc;
-        sn_y=(int)(s*SN_STRIP);lcd_sync();
+        sn_y=(int)(s*SN_STRIP);lcd_sync();sn_clock_service();
         if(sn_ready)sa_draw(&sn_app,&sn_canvas);else sn_draw_status();
         if(sn_error){
             sd_rect(&sn_canvas,0,218,240,22,SD_BG);

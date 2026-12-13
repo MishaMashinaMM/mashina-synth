@@ -11,6 +11,7 @@ on:
       - 'studio/**'
       - 'tests/ldr_test.c'
       - 'tests/studio_panel_probe.c'
+      - 'tests/studio_ram_clock_probe.c'
       - 'tests/studio_core_probe.c'
       - 'firmware/loader/**'
       - 'web/installer/**'
@@ -53,6 +54,8 @@ jobs:
         run: |
           cc -std=c99 -O2 -g -Wall -Wextra -Wno-unused-function -fsanitize=undefined,address -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie tests/studio_panel_probe.c -o /tmp/studio-panels
           /tmp/studio-panels
+          cc -std=c99 -O2 -g -Wall -Wextra -Wno-unused-function -fsanitize=undefined,address -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie tests/studio_ram_clock_probe.c -o /tmp/studio-ram-clock
+          /tmp/studio-ram-clock
       - name: Compile and verify isolated STUDIO candidate
         env:
           STUDIO_DEVICE_TRIAL: ONE-FM1-BACKUP-FIRST
@@ -71,14 +74,14 @@ jobs:
           "$HOME/.jieli/toolchain/common/bin/objdump" -d build/felucca.elf > build/studio-trial-dis.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: studio-trial03-diagnostics
+          name: studio-trial04-diagnostics
           path: |
             build/felucca.symbols.txt
             build/studio-trial-dis.txt
             build/studio-trial/manifest.json
       - uses: actions/upload-artifact@v4
         with:
-          name: mashina-studio-device-trial03
+          name: mashina-studio-device-trial04
           path: build/studio-trial/
           if-no-files-found: error
           retention-days: 14
