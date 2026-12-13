@@ -3,7 +3,7 @@
  * Instruments, Juan Ignacio Antonucci). Included after analog_render
  * by the STUDIO-only disposable host probe. Not a hardware build.
  */
-#include "../../studio/wave_table.inc"
+#include "wave_table.inc"
 static unsigned studio_lean_enabled = 1;
 static void studio_analog_render(track_t *t, voice_t *v, int32_t *out,
                                  uint32_t n, const vmod_t *m)
