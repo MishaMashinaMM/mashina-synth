@@ -5,6 +5,39 @@
 #include <assert.h>
 #include "../studio/output_rate.inc"
 
+#if FS == 22050
+static void oscillator_table_test(void)
+{
+    assert(sizeof studio_saw_table == 3598u);
+    for(unsigned b=0;b<STUDIO_WAVE_BANKS;++b) {
+        uint32_t limit=(UINT32_C(0x80000000)/64u)<<b;
+        assert(studio_wave_bank(limit-1)==b);
+        if(b+1<STUDIO_WAVE_BANKS) assert(studio_wave_bank(limit)==b+1);
+        assert(studio_saw_table[b][0]==studio_saw_table[b][256]);
+        int64_t dc=0; uint64_t energy=0;
+        for(unsigned i=0;i<256;++i){
+            int32_t x=studio_table_read(studio_saw_table[b],i<<24);
+            assert(x==studio_saw_table[b][i]);
+            dc+=x; energy+=(uint64_t)((int64_t)x*x);
+            assert(studio_table_osc(1,studio_saw_table[b],i<<24,0)==
+                   studio_table_osc(4,studio_saw_table[b],i<<24,0x80000000u));
+        }
+        assert(dc==0 && energy>0);
+        /* Quantized table must have negligible energy above its harmonic limit. */
+        unsigned h=64u>>b;
+        for(unsigned k=h+1;k<=128;++k){
+            double re=0,im=0;
+            for(unsigned i=0;i<256;++i){
+                double a=6.283185307179586*(double)(k*i)/256.0;
+                re+=studio_saw_table[b][i]*cos(a);
+                im+=studio_saw_table[b][i]*sin(a);
+            }
+            assert(sqrt(re*re+im*im)/256.0<1.0);
+        }
+    }
+}
+#endif
+
 static void output_rate_test(void)
 {
     studio_output_state st={{0,0}};
@@ -45,8 +78,15 @@ int main(int argc, char **argv)
     unsigned target = (unsigned)atoi(argv[2]);
     assert(target == 24 || target == 32);
     unsigned profile = target == 32;
-    assert(!strcmp(argv[1],"reference") || !strcmp(argv[1],"lean"));
-    studio_lean_enabled = !strcmp(argv[1],"lean");
+    assert(!strcmp(argv[1],"reference") || !strcmp(argv[1],"lean") ||
+           !strcmp(argv[1],"table"));
+    studio_lean_enabled = strcmp(argv[1],"reference")!=0;
+#if FS == 22050
+    studio_table_enabled = !strcmp(argv[1],"table");
+    oscillator_table_test();
+#else
+    assert(strcmp(argv[1],"table")!=0);
+#endif
     assert(FS != 22050 || studio_lean_enabled);
     output_rate_test();
     host_tracks_init();
