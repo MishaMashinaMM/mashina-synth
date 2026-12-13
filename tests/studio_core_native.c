@@ -72,3 +72,6 @@ void studio_native_library_draw(const se_canvas *c,const sl_library *l){sd_libra
 void studio_native_rec_draw(const se_canvas *c,const ru_ui *u){sd_rec(c,u);sd_review(c,u);}
 void studio_native_stats_draw(const se_canvas *c,const sl_stats *v){sd_storage(c,v);}
 void studio_native_modal_draw(const se_canvas *c,const sg_manager *g,unsigned op){sd_menu(c,g,op);sd_modal(c,g);}
+int studio_native_clear(sg_manager *g){return sg_clear_begin(g);}
+int studio_native_modal_knob(sg_manager *g,uint8_t k,int32_t d){return sg_modal_knob(g,k,d);}
+int studio_native_modal_button(sg_manager *g,int plus){return sg_modal_button(g,plus);}
