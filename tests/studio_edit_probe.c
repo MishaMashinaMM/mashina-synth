@@ -83,12 +83,23 @@ static void stest(void){
     assert(se_sclear(&se,0,0)==SS_BUSY);
     assert(se_sclear(&se,0,1)==0&&se.n==2&&se.length==13);
     assert(se.pending==2&&se.start==3);
+    se.patch[0].v[4]=37;se.patch[1].v[12]=-24;se.patch[5].v[14]=53;se.dirty=1;
     assert(se_ssave(&se,2,data,sizeof data)==0);
+    assert(ss_open(&store,io(&flash))==0);
+    assert(sm_sopen(&store,2,&s)==0&&s.patch[0].v[4]==37&&s.patch[1].v[12]==-24&&s.patch[5].v[14]==53);
+    assert(sm_sopen(&store,1,&s)==0&&s.patch[0].v[4]==st_bank[0].v[4]);
+    assert(se_sload(&se,&store,2,ob,512)==0);
+    assert(se.patch[0].v[4]==37&&se.patch[1].v[12]==-24);
     assert(sm_sopen(&store,1,&s)==0&&sm_validate_song(&store,&s,&bars)==0&&bars==0);
     assert(sm_sopen(&store,2,&s)==0&&sm_validate_song(&store,&s,&bars)==0&&bars==13);
     se_smove(&se,0,1);assert(se_sclear(&se,1,1)==0&&se.length==4);
     assert(se_ssave(&se,2,data,sizeof data)==0);
     assert(sm_sopen(&store,2,&s)==0&&sm_validate_song(&store,&s,&bars)==0&&bars==4);
+    assert(sm_sopen(&store,2,&s)==0&&s.patch[0].v[4]==37&&s.patch[1].v[12]==-24&&s.patch[5].v[14]==53);
+    assert(sm_delete_begin(&store,1)==0);while(store.cur.pending)assert(sm_delete_step(&store)==0);
+    assert(sm_compact_song(&store,2,data,sizeof data)==0);
+    assert(sm_sopen(&store,2,&s)==0&&s.patch[0].v[4]==37&&s.patch[5].v[14]==53);
+    puts("Song sound snapshots persist across reboot, SAVE AS NEW and cascade compaction");
     printf("SONG six-track editor, repeat insertion, overlap guard, spillover clear, audition intents, independent start and save passed\n");
 }
 int main(void){
