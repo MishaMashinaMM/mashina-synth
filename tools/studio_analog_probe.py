@@ -40,4 +40,22 @@ replace(p, sig,
 # Only in this disposable host experiment: allow synthetic admission of
 # 32 notes. This is not a change to the physical deadline governor.
 replace(SRC / "voice.c", "#define VOICES_2CORE 16u", "#define VOICES_2CORE 32u")
+# Keep whole-track ownership and the existing core-1 dispatch/join/fault
+# protocol. Replace only partition choice at the fixed internal rate.
+p = SRC / "fx.c"
+sig = "static __attribute__((noinline)) uint32_t mc_split(uint32_t c1)"
+src = p.read_text()
+start = src.index(sig)
+body = src.index("{",start)
+src = src[:start] + '#include "../../studio/track_split.inc"\\n' + src[start:body+1] + """
+#if FS == 22050
+    uint32_t cost22[6]={0};
+    for(unsigned t=0;t<NPART && t<trk_live;++t){
+        uint32_t v=mc_cost(&trk[t]);
+        if(v)cost22[t]=mc_tk[t]+v*MC_VW;
+    }
+    return studio_track_split(cost22,c1,mc_mask_last);
+#endif
+""" + src[body+1:]
+p.write_text(src)
 print("STUDIO host probe prepared: six inherited tracks, ANALOG only, no SYNTH bridge.")
