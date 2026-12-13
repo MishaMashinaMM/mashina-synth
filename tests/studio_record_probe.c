@@ -117,6 +117,11 @@ static void backing(void){
     sr_stop(&rec);balanced();assert(on[2]==0);
     for(i=0;i<6;i++)if(i!=2)assert(on[i]&&on[i]==off[i]);
     original();sr_cancel(&rec);
+    clear_rec();c.mode=SR_SINGLE;c.countin=0;
+    assert(sr_start(&rec,&store,&c,a,b,2048,rsink,0)==0);
+    assert(sr_advance(&rec,1920)==0&&rec.state==SR_REVIEW);balanced();
+    for(i=0;i<rn;i++)assert(!(re[i].tick==1920&&re[i].v));
+    sr_cancel(&rec);
     printf("BACKING independent 2-bar loop vs 1-bar takes, track exclusion, chase, exclusive end and common tempo passed\n");
 }
 static void limits(void){
@@ -134,6 +139,13 @@ static void limits(void){
     assert(sr_start(&rec,&store,&c,a,b,2048,rsink,0)==0);
     for(unsigned i=0;i<1000;i++)assert(sr_elapsed(&rec,1000)==0);
     assert(rec.tick==1096&&rec.frac==0);
+    sr_cancel(&rec);balanced();clear_rec();c.bars=1;
+    assert(sr_start(&rec,&store,&c,a,b,2048,rsink,0)==0);
+    input(10,1,60,100);input(20,2,60,90);
+    assert(sr_release_source(&rec,30,1)==0);
+    input(70,2,60,0);sr_stop(&rec);
+    assert(sr_take(&rec,SR_CURRENT,&notes,&n)==0&&n==2);
+    expect(notes[0],10,20,60,100);expect(notes[1],20,50,60,90);
     sr_cancel(&rec);balanced();
     printf("Explicit capacity failure, quantization at final grid, fractional clock passed\n");
 }
