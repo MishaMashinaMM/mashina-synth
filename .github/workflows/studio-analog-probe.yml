@@ -38,7 +38,23 @@ jobs:
           for n in 24 32; do
             build/studio22_probe lean "$n"
             build/studio22_probe table "$n"
+            build/studio22_probe cache "$n"
+            for mode in lean cache fastfilter; do
+              build/studio22_probe "$mode" "$n" lowres
+            done
           done | tee -a build/studio-probe.txt
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          rows={}
+          for line in Path("build/studio-probe.txt").read_text().splitlines():
+              m=re.match(r"(lean|cache) 22050 Hz (mixed|lowres): (24|32).*digest ([0-9a-f]+)$",line)
+              if m: rows[m[1],m[2],m[3]]=m[4]
+          for profile in ("mixed","lowres"):
+              for n in ("24","32"):
+                  assert rows["lean",profile,n]==rows["cache",profile,n], (profile,n)
+          print("Exact cache PCM digests match all reference workloads")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: studio-host-report
