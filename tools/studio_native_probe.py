@@ -98,3 +98,35 @@ p=ROOT/"studio/filter_lean.inc"
 replace(p,"static unsigned studio_filter_mode;",
         "static unsigned studio_filter_mode = 1;")
 print("Native 22k audio bridge prepared; hardware deadlines remain 44.1k.")
+
+# Linked application mode: still a compile-only audit, with no package.
+# Keep the legacy build untouched outside this disposable checkout.
+import sys
+if "--linked" in sys.argv:
+    p=SRC/"felucca.c"
+    replace(p,"#define FL_RANGE_OK(off,n) 0",
+        "static volatile uint8_t studio_write_unlock;\n"
+        "#define FL_RANGE_OK(off,n) (studio_write_unlock && FL_IN(off,n,0x97000u,0xE0000u))")
+    replace(p,'#include "fm1_clk320.h"\n#endif\n#if FELUCCA_FLASH',
+        '#include "fm1_clk320.h"\n#endif\n#if FELUCCA_FLASH')
+    replace(p,'#include "main.c"',
+        '#if !FELUCCA_FLASH\n'
+        '#undef FL_LED_QUIET\n#define FL_LED_QUIET() fm1__led_lines(0)\n'
+        '#include "storage_hw.c"\n#endif\n'
+        '#include "../../studio/native.inc"\n#include "main.c"')
+    p=SRC/"seq.c"
+    replace(p,"static void events_block(uint32_t n)\n{",
+        "static void studio_audio_events(uint32_t n);\n"
+        "static void events_block(uint32_t n)\n{\n"
+        "    studio_audio_events(n);return;")
+    p=SRC/"main.c"
+    replace(p,"    cpu_clock();","    cpu_cfg |= CPU_320;\n    cpu_clock();")
+    replace(p,"    kb_boot_hold = 0;","    kb_boot_hold = 0;\n    studio_native_boot();")
+    # No old UI draw/input or autosave/project poll can reach the new store.
+    s=p.read_text()
+    s=s.replace("ui_input();","studio_native_poll();").replace("ui_draw();","studio_native_draw();")
+    s=s.replace("        ui_leds();","        /* STUDIO: physical LEDs follow new controller in a later pass. */")
+    for call in ("settings_poll();","autosave_poll();","mutate_poll();","song_poll();"):
+        s=s.replace(call,"/* STUDIO: legacy poll disabled */")
+    p.write_text(s)
+    print("STUDIO linked main-loop controller and bounded native flash adapter prepared; no package.")
