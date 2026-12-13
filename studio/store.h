@@ -35,10 +35,13 @@ typedef struct {
     uint16_t pending;
     uint8_t map[SS_LOG],root;
 } ss_root;
+typedef struct {uint16_t id,word;uint8_t type;} ss_index_entry;
 typedef struct {
     ss_io io;
     ss_root cur;
-    uint8_t ready;
+    ss_index_entry *index;
+    uint16_t index_count;
+    uint8_t index_valid,index_complete,ready;
     uint8_t scratch[SS_PAGE];
 } ss_store;
 typedef struct {uint32_t off,len; const uint8_t *data;} ss_patch;
@@ -71,7 +74,7 @@ static int ss_read_root(ss_store *s,uint8_t idx,ss_root *r){
 }
 static int ss_open(ss_store *s,ss_io io){
     ss_root a,b;int x,y;uint32_t d;
-    s->ready=0;s->io=io;
+    s->ready=0;s->index=0;s->index_count=0;s->index_valid=0;s->index_complete=0;s->io=io;
     if(!io.read||!io.erase||!io.prog)return SS_BAD;
     x=ss_read_root(s,0,&a);y=ss_read_root(s,1,&b);
     /* Do not mistake a transport failure for invalid media. */
@@ -106,7 +109,7 @@ static int ss_commit_root(ss_store *s,const ss_root *r){
  * Never called by open. Existing data sectors are reused on demand. */
 static int ss_format(ss_store *s,ss_io io){
     ss_root r;unsigned i;
-    s->ready=0;s->io=io;
+    s->ready=0;s->index=0;s->index_count=0;s->index_valid=0;s->index_complete=0;s->io=io;
     if(!io.read||!io.erase||!io.prog)return SS_BAD;
     memset(&r,0,sizeof r);for(i=0;i<SS_LOG;i++)r.map[i]=SS_NONE;
     if(io.erase(io.ctx,1)||ss_commit_root(s,&r))return SS_IO;
@@ -170,8 +173,8 @@ static int ss_apply(ss_store *s,const ss_patch *p,unsigned count,uint64_t drop,u
     }
     r.gen++;r.root^=1;r.pending=pending;
     if(ss_commit_root(s,&r))goto fail;
-    s->cur=r;return SS_OK;
+    s->cur=r;s->index_valid=0;return SS_OK;
 fail:
-    s->ready=0;return SS_IO;
+    s->ready=0;s->index_valid=0;return SS_IO;
 }
 #endif
