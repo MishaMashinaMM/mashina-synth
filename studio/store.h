@@ -7,7 +7,14 @@
 #define STUDIO_STORE_H
 #include <stdint.h>
 #include <stddef.h>
+#ifdef STUDIO_FREESTANDING
+/* Same signatures as firmware/src/libc.c. */
+void *memset(void *,int,unsigned);
+void *memcpy(void *,const void *,unsigned);
+int memcmp(const void *,const void *,unsigned);
+#else
 #include <string.h>
+#endif
 #define SS_PAGE 4096u
 #define SS_PHYS 73u
 #define SS_LOG 64u
