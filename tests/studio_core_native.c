@@ -1,6 +1,6 @@
 /* Target compile-only entry points; NOT linked or invoked by firmware. */
 #define STUDIO_FREESTANDING 1
-#include "../studio/record.h"
+#include "../studio/edit_draw.h"
 int studio_native_open(ss_store *s,ss_io io){return ss_open(s,io);}
 int studio_native_format(ss_store *s,ss_io io){return ss_format(s,io);}
 int studio_native_save_motif(ss_store *s,uint16_t id,const char *name,uint8_t bars,const sm_note *n,uint16_t count,uint8_t *b,uint32_t cap){return sm_save_motif(s,id,name,bars,n,count,b,cap);}
@@ -25,3 +25,25 @@ int studio_native_rec_take(sr_rec *r,uint8_t which,const sm_note **notes,uint16_
 int studio_native_rec_save(sr_rec *r,uint8_t which,const char *name,uint8_t *buf,uint32_t cap){return sr_save(r,which,name,buf,cap);}
 unsigned studio_native_rec_bytes(void){return sizeof(sr_rec);}
 int studio_native_rec_release_source(sr_rec *r,uint32_t tick,uint16_t source){return sr_release_source(r,tick,source);}
+int studio_native_mload(se_motif *e,ss_store *s,uint16_t id,sm_note *buf,uint16_t cap){return se_mload(e,s,id,buf,cap);}
+int studio_native_mknob(se_motif *e,uint8_t k,int32_t d){return se_mknob(e,k,d);}
+int studio_native_medit(se_motif *e,int op,int confirm){
+    if(op==0)return se_minsert(e);
+    if(op==1)return se_mdelete(e);
+    if(op==2||op==3)return se_mclear(e,op==3,confirm);
+    if(op==4){se_cycle(e);return SS_OK;}
+    return SS_BAD;
+}
+int studio_native_msave(se_motif *e,uint16_t id,uint8_t *buf,uint32_t cap){return se_msave(e,id,buf,cap);}
+int studio_native_sload(se_song *e,ss_store *s,uint16_t id,se_occ *buf,uint16_t cap){return se_sload(e,s,id,buf,cap);}
+int studio_native_sknob(se_song *e,uint8_t k,int32_t d){return se_sknob(e,k,d);}
+int studio_native_sedit(se_song *e,int op,int confirm){
+    if(op==0||op==1)return se_octplus(e,op==1);
+    if(op==2)return se_sdelete(e);
+    if(op==3||op==4)return se_sclear(e,op==4,confirm);
+    if(op==5||op==6)return se_play(e,op==6);
+    return SS_BAD;
+}
+int studio_native_ssave(se_song *e,uint16_t id,uint8_t *buf,uint32_t cap){return se_ssave(e,id,buf,cap);}
+void studio_native_mdraw(const se_canvas *c,const se_motif *e,uint32_t tick,int drum){sd_motif(c,e,tick,drum);}
+void studio_native_sdraw(const se_canvas *c,const se_song *e,uint32_t bar){sd_song(c,e,bar);}
