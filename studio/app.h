@@ -1,0 +1,306 @@
+/* Unified STUDIO controller, portable UI/transport/storage. All operations
+ * serialized by host. Shared editor/REC workspaces; no HAL or LCD driver.
+ * User data changes only via explicit saves and confirmed deletion.
+ */
+#ifndef STUDIO_APP_H
+#define STUDIO_APP_H
+#include "panel_draw.h"
+#define SA_CAP 1024u
+enum {SA_MOTIF,SA_SONG,SA_REC,SA_LIBRARY_M,SA_LIBRARY_S,SA_STORAGE,SA_SAVE,SA_MIX};
+enum {SA_EDIT=1,SA_SEQ,SA_REC_KEY,SA_SAVE_KEY,SA_GLO,SA_PLAY,SA_PLUS,SA_MINUS,SA_BACK,SA_RETRY,SA_CYCLE};
+typedef union {sm_note notes[SA_CAP];se_occ occ[SA_CAP];} sa_edit_memory;
+typedef union {sm_note take[SA_CAP];uint8_t bytes[SM_SHEAD+6u*SA_CAP];} sa_aux_memory;
+typedef struct {
+    ss_store *s;sg_manager g;sl_library lib;sl_stats stats;
+    sa_edit_memory work;sa_aux_memory aux;
+    sr_rec recorder;ru_ui ru;sp_player player;
+    sm_note preview[SA_CAP]; /* separate only for stored motif audition */
+    uint16_t preview_n,preview_id;uint8_t preview_bars;
+    uint16_t last_motif,last_song;
+    uint16_t ref_base[6];
+    sp_sink sink;void *ctx;
+    uint32_t frac;uint8_t page,menu_from,menu_choice,monitor,loop,rec_after,back_after,review_choice;
+    int error;
+} sa_app;
+static uint8_t sa_edit_page(const sa_app *a){return a->g.type==SO_SONG?SA_SONG:SA_MOTIF;}
+static int sa_running(const sa_app *a){return a->player.running||ru_active(&a->ru);}
+static int sa_locked(const sa_app *a){return sa_running(a)||a->recorder.state==SR_REVIEW;}
+static sm_track sa_track(const sa_app *a,unsigned track){
+    if(a->g.type==SO_SONG)return a->g.song.t[track];
+    return (sm_track){0,(uint8_t)(track==5?10:track+1),0,0,100,64,0};
+}
+static void sa_remember(sa_app *a){
+    if(a->g.type==SO_MOTIF)a->last_motif=a->g.m.id;
+    if(a->g.type==SO_SONG)a->last_song=a->g.song.id;
+}
+static void sa_stop(sa_app *a){
+    sp_stop(&a->player);a->loop=0;a->g.song.playing=a->g.song.audition=0;a->ru.preview=0;
+}
+static int sa_refs(void *v,unsigned t,uint16_t i,sm_ref *r){
+    sa_app *a=v;unsigned k=a->ref_base[t]+i;
+    if(k>=a->g.song.n||a->g.song.occ[k].track!=t)return SS_BAD;
+    r->bar=a->g.song.occ[k].bar;r->id=a->g.song.occ[k].id;return SS_OK;
+}
+static int sa_song_play(sa_app *a,int from_zero){
+    sm_song m={0};unsigned t,i=0;se_song *e=&a->g.song;int rc;
+    sa_stop(a);m.bpm=e->bpm;
+    for(t=0;t<6;t++){m.t[t]=e->t[t];m.t[t].count=0;a->ref_base[t]=(uint16_t)i;
+        while(i<e->n&&e->occ[i].track==t){m.t[t].count++;i++;}}
+    if(i!=e->n)return SS_BAD;
+    rc=sp_start_source(&a->player,a->s,&m,from_zero?0:e->start,e->length,6,a->sink,a->ctx,sa_refs,a);
+    if(!rc)e->playing=1;
+    return rc;
+}
+static int sa_read_preview(sa_app *a,uint16_t id){
+    sm_motif m;sm_iter it;unsigned i;int rc;
+    if((rc=sm_mopen(a->s,id,&m)))return rc;
+    if(m.count>SA_CAP)return SS_FULL;
+    sm_iter_init(&it,&m);
+    for(i=0;i<m.count;i++)if((rc=sm_next(a->s,&it,&a->preview[i])))return rc;
+    a->preview_n=m.count;a->preview_bars=m.bars;a->preview_id=id;return SS_OK;
+}
+static int sa_loop_start(sa_app *a,unsigned kind){
+    const sm_note *n;uint16_t count,bpm=120;uint8_t bars,track=a->monitor;
+    int rc;sm_track cfg;
+    if(kind==1){n=a->g.m.notes;count=a->g.m.n;bars=a->g.m.bars;}
+    else {
+        uint16_t id=kind==2?a->g.song.pending:a->ru.cfg.motif;
+        if((rc=sa_read_preview(a,id)))return rc;
+        n=a->preview;count=a->preview_n;bars=a->preview_bars;
+        if(kind==2){track=a->g.song.track;bpm=a->g.song.bpm;}
+        else{track=a->ru.cfg.track;bpm=a->ru.cfg.bpm;}
+    }
+    cfg=sa_track(a,track);
+    if(kind==3){cfg.channel=a->ru.cfg.channel;cfg.transpose=a->ru.cfg.transpose;cfg.mute=0;}
+    rc=sp_start_ram(&a->player,a->s,n,count,bars,track,cfg,bpm,a->sink,a->ctx);
+    if(!rc){a->loop=(uint8_t)kind;a->g.song.audition=kind==2;a->ru.preview=kind==3;}
+    return rc;
+}
+static int sa_refresh(sa_app *a){
+    if(a->page==SA_LIBRARY_M||a->page==SA_LIBRARY_S){
+        uint8_t type=a->page==SA_LIBRARY_M?SO_MOTIF:SO_SONG;
+        if(a->lib.type==type){uint16_t id=a->lib.selected;int rc=sl_page(&a->lib,id?id:1,0);if(!rc&&!a->lib.n&&id)rc=sl_page(&a->lib,id,1);return rc;}
+        return sl_open(&a->lib,a->s,type);
+    }
+    if(a->page==SA_STORAGE)return sl_measure(a->s,&a->stats);
+    return SS_OK;
+}
+static int sa_open(sa_app *a,uint8_t type,uint16_t id,int create){
+    int rc;sa_remember(a);
+    if(sa_locked(a))return SS_BUSY;
+    rc=sg_request(&a->g,type,id,create);
+    if(!rc){a->page=sa_edit_page(a);sa_remember(a);}
+    return rc;
+}
+static int sa_page_editor(sa_app *a,uint8_t type){
+    uint16_t id=type==SO_MOTIF?a->last_motif:a->last_song;so_rec r;int rc;
+    if(a->g.type==type){a->page=sa_edit_page(a);return SS_OK;}
+    if(id&&so_find(a->s,type,id,&r)==SS_OK)return sa_open(a,type,id,0);
+    rc=se_browse(a->s,type,0,1,&id);
+    if(rc==SS_MISSING)return sa_open(a,type,0,1);
+    return rc?rc:sa_open(a,type,id,0);
+}
+/* REC entrance has explicit dirty gate before shared buffers are reused. */
+static int sa_enter_rec(sa_app *a,int backing){
+    uint16_t id=a->g.type==SO_MOTIF?a->g.m.id:a->last_motif;so_rec r;int rc;
+    if(sa_locked(a))return SS_BUSY;
+    if(sg_dirty(&a->g)){
+        a->g.modal=SG_MODAL_DIRTY;a->g.choice=SG_SWITCH_CANCEL;
+        a->rec_after=1;a->back_after=(uint8_t)backing;return SS_BUSY;
+    }
+    if(!id||so_find(a->s,SO_MOTIF,id,&r)!=SS_OK){
+        rc=se_browse(a->s,SO_MOTIF,0,1,&id);if(rc)return rc;
+    }
+    ru_init(&a->ru,a->s,&a->recorder,a->work.notes,a->aux.take,SA_CAP,a->sink,a->ctx);
+    a->ru.cfg.track=a->monitor;a->ru.cfg.channel=a->monitor==5?10:a->monitor+1;
+    if(backing&&a->g.type==SO_SONG)rc=ru_from_song(&a->ru,&a->g.song,id);
+    else rc=ru_motif(&a->ru,id);
+    if(rc)return rc;
+    sa_remember(a);a->g.type=0;a->g.m.dirty=a->g.song.dirty=0;a->page=SA_REC;
+    return SS_OK;
+}
+static int sa_init(sa_app *a,ss_store *s,sp_sink sink,void *ctx){
+    uint16_t id;int rc;
+    memset(a,0,sizeof *a);a->s=s;a->sink=sink;a->ctx=ctx;
+    sg_init(&a->g,s,a->work.notes,SA_CAP,a->work.occ,SA_CAP,a->aux.bytes,sizeof a->aux.bytes);
+    ru_init(&a->ru,s,&a->recorder,a->work.notes,a->aux.take,SA_CAP,sink,ctx);
+    while(s->cur.pending){if((rc=sm_delete_step(s)))return rc;}
+    rc=se_browse(s,SO_MOTIF,0,1,&id);
+    if(rc==SS_MISSING)return sa_open(a,SO_MOTIF,0,1);
+    return rc?rc:sa_open(a,SO_MOTIF,id,0);
+}
+static int sa_knob(sa_app *a,uint8_t k,int32_t d){
+    int rc;uint16_t id;
+    if(a->g.modal)return sg_modal_knob(&a->g,k,d);
+    if(a->page==SA_SAVE){
+        if(k!=SE_SELECT&&k!=SE_K1)return SS_BAD;
+        a->menu_choice=(uint8_t)se_clamp(a->menu_choice+se_clamp(d,-6,6),0,5);return SS_OK;
+    }
+    if(a->page==SA_LIBRARY_M||a->page==SA_LIBRARY_S)return sl_knob(&a->lib,k,d);
+    if(a->page==SA_REC){
+        if(a->recorder.state==SR_REVIEW){
+            if(k!=SE_SELECT&&k!=SE_K1)return SS_BAD;
+            return ru_select_take(&a->ru,d>0?SR_LAST:SR_CURRENT);
+        }
+        return ru_knob(&a->ru,k,d);
+    }
+    if(a->page==SA_MIX&&a->g.type==SO_SONG){
+        se_song *e=&a->g.song;sm_track *t=&e->t[e->track];
+        if(sa_locked(a))return SS_BUSY;
+        d=se_clamp(d,-300,300);
+        if(k==SE_ALGORITHM){se_smove(e,0,d);return SS_OK;}
+        if(k==SE_K1)e->bpm=(uint16_t)se_clamp(e->bpm+d,20,300);
+        else if(k==SE_K2)t->volume=(uint8_t)se_clamp(t->volume+d,0,127);
+        else if(k==SE_K3)t->pan=(uint8_t)se_clamp(t->pan+d,0,127);
+        else if(k==SE_K4)t->mute=(uint8_t)se_clamp(t->mute+d,0,1);
+        else return SS_BAD;
+        e->dirty=1;return SS_OK;
+    }
+    if(a->page==SA_MOTIF){
+        if(k==SE_PRESET){
+            if(sa_running(a))return SS_BUSY;
+            if((rc=se_browse(a->s,SO_MOTIF,a->g.m.id,d,&id)))return rc;
+            return sa_open(a,SO_MOTIF,id,0);
+        }
+        if(sa_running(a)&&k!=SE_SELECT&&k!=SE_ALGORITHM)return SS_BUSY;
+        return se_mknob(&a->g.m,k,d);
+    }
+    if(a->page==SA_SONG){
+        int audition=a->g.song.audition;
+        rc=se_sknob(&a->g.song,k,d);
+        if(!rc&&audition&&(k==SE_PRESET||k==SE_ALGORITHM)){sa_stop(a);rc=sa_loop_start(a,2);}
+        return rc;
+    }
+    return SS_BAD;
+}
+static int sa_modal(sa_app *a,int plus){
+    int rc;uint8_t modal=a->g.modal;
+    if(a->rec_after&&modal==SG_MODAL_DIRTY){
+        unsigned choice=plus?a->g.choice:SG_SWITCH_CANCEL;int back=a->back_after;
+        if(choice==SG_SWITCH_CANCEL){a->g.modal=0;a->rec_after=0;return SS_OK;}
+        if(choice==SG_SWITCH_SAVE){if((rc=sg_save(&a->g,0)))return rc;}
+        else{
+            uint8_t type=a->g.type;uint16_t id=sg_id(&a->g);so_rec r;
+            if(type==SO_MOTIF)a->g.m.dirty=0;else a->g.song.dirty=0;
+            if(so_find(a->s,type,id,&r)==SS_OK){if((rc=sg_load(&a->g,type,id,0)))return rc;}
+            else {a->g.type=0;back=0;}
+        }
+        a->g.modal=0;a->rec_after=0;return sa_enter_rec(a,back);
+    }
+    rc=sg_modal_button(&a->g,plus);
+    if(rc)return rc;
+    if(modal==SG_MODAL_DELETE&&!a->g.type){
+        while(a->s->cur.pending){if((rc=sg_cleanup(&a->g)))return rc;}
+        a->page=a->menu_from==SA_SONG?SA_LIBRARY_S:SA_LIBRARY_M;return sa_refresh(a);
+    }
+    if(modal==SG_MODAL_DIRTY||modal==SG_MODAL_NAME){a->page=sa_edit_page(a);sa_remember(a);}
+    return SS_OK;
+}
+static int sa_key(sa_app *a,uint8_t key,int hold){
+    int rc;uint8_t type;
+    if(a->g.modal){if(key==SA_PLUS||key==SA_MINUS)return sa_modal(a,key==SA_PLUS);return SS_BUSY;}
+    if(a->page==SA_REC&&a->recorder.state==SR_REVIEW){
+        if(key==SA_PLUS){
+            rc=ru_review(&a->ru,RU_ACCEPT,a->ru.empty_confirm,&a->g.m,a->work.notes,SA_CAP);
+            if(!rc){a->g.type=SO_MOTIF;a->page=SA_MOTIF;sa_remember(a);}return rc;
+        }
+        if(key==SA_MINUS)return ru_review(&a->ru,RU_CANCEL,1,0,0,0);
+        if(key==SA_RETRY)return ru_review(&a->ru,RU_RETRY,1,0,0,0);
+        return SS_BUSY;
+    }
+    if(key==SA_PLAY){
+        if(a->page==SA_REC){
+            rc=ru_play(&a->ru);
+            if(rc==RU_PREVIEW){rc=sa_loop_start(a,3);if(rc)a->ru.preview=0;return rc;}
+            if(rc==RU_STOP_PREVIEW){sa_stop(a);return SS_OK;}return rc;
+        }
+        if(a->page==SA_MOTIF||a->page==SA_SONG){
+            if(a->player.running&&!hold&&!a->g.song.audition){sa_stop(a);return SS_OK;}
+            sa_stop(a);
+            return a->page==SA_MOTIF?sa_loop_start(a,1):sa_song_play(a,hold);
+        }return SS_BAD;
+    }
+    if(key==SA_REC_KEY&&a->page==SA_REC){if(hold)return ru_page(&a->ru,a->ru.page^1);return ru_arm(&a->ru);}
+    if(sa_locked(a)){
+        if(key==SA_PLUS&&a->page==SA_SONG&&a->g.song.audition){sa_stop(a);return SS_OK;}
+        return SS_BUSY;
+    }
+    if(key==SA_EDIT||key==SA_SEQ){
+        type=key==SA_EDIT?SO_MOTIF:SO_SONG;
+        if(hold||a->page==(key==SA_EDIT?SA_MOTIF:SA_SONG)){
+            a->page=key==SA_EDIT?SA_LIBRARY_M:SA_LIBRARY_S;return sa_refresh(a);
+        }
+        return sa_page_editor(a,type);
+    }
+    if(key==SA_REC_KEY)return sa_enter_rec(a,hold&&a->g.type==SO_SONG);
+    if(key==SA_GLO){
+        if(a->page==SA_STORAGE&&a->g.type==SO_SONG){a->page=SA_MIX;return SS_OK;}
+        a->page=SA_STORAGE;return sa_refresh(a);
+    }
+    if(key==SA_BACK){if(a->g.type){a->page=sa_edit_page(a);return SS_OK;}return sa_page_editor(a,SO_MOTIF);}
+    if(key==SA_SAVE_KEY){
+        if(!a->g.type)return SS_MISSING;
+        if(a->page==SA_SAVE){a->page=a->menu_from;return SS_OK;}
+        a->menu_from=sa_edit_page(a);a->menu_choice=SG_SAVE;a->page=SA_SAVE;return SS_OK;
+    }
+    if(a->page==SA_SAVE&&(key==SA_PLUS||key==SA_MINUS)){
+        if(key==SA_MINUS){a->page=a->menu_from;return SS_OK;}
+        rc=sg_action(&a->g,a->menu_choice);
+        if(!rc&&!a->g.modal){a->page=sa_edit_page(a);sa_remember(a);}return rc;
+    }
+    if(a->page==SA_LIBRARY_M||a->page==SA_LIBRARY_S){
+        if(key==SA_PLUS)return sa_open(a,a->lib.type,a->lib.selected,hold||!a->lib.selected);
+        return SS_BAD;
+    }
+    if(a->page==SA_MOTIF){
+        if(key==SA_PLUS)return se_minsert(&a->g.m);
+        if(key==SA_MINUS)return hold?sg_clear_begin(&a->g):se_mdelete(&a->g.m);
+        if(key==SA_CYCLE){se_cycle(&a->g.m);return SS_OK;}
+    }
+    if(a->page==SA_SONG){
+        if(key==SA_PLUS)return hold?sa_loop_start(a,2):se_sinsert(&a->g.song);
+        if(key==SA_MINUS)return hold?sg_clear_begin(&a->g):se_sdelete(&a->g.song);
+    }
+    return SS_BAD;
+}
+static int sa_elapsed(sa_app *a,uint32_t us){
+    int rc;uint32_t ticks=0,rate;
+    if(us>1000000u)return SS_BAD;
+    if(ru_active(&a->ru))return ru_elapsed(&a->ru,us);
+    if(!a->player.running)return SS_OK;
+    rate=(uint32_t)a->player.song.bpm*480u;
+    while(us){uint32_t k=us>10000?10000:us,n=k*rate+a->player.frac;
+        ticks+=n/60000000u;a->player.frac=n%60000000u;us-=k;}
+    while(a->player.running){
+        uint32_t rem=a->player.end-a->player.tick,frac=a->player.frac;
+        uint8_t loop=a->loop;
+        if(ticks<rem)return sp_advance(&a->player,a->player.tick+ticks);
+        rc=sp_advance(&a->player,a->player.end);if(rc){sa_stop(a);return rc;}
+        ticks-=rem;
+        if(!loop){sa_stop(a);return SS_OK;}
+        if((rc=sa_loop_start(a,loop))){sa_stop(a);return rc;}
+        a->player.frac=frac;if(!ticks)break;
+    }return SS_OK;
+}
+static int sa_input(sa_app *a,uint16_t source,uint8_t ch,uint8_t pitch,uint8_t vel){
+    if(!ru_active(&a->ru))return SS_OK;
+    return ru_input(&a->ru,a->recorder.tick,source,ch,pitch,vel);
+}
+static void sa_draw(const sa_app *a,const se_canvas *c){
+    if(a->g.modal){sd_modal(c,&a->g);return;}
+    if(a->page==SA_REC&&a->recorder.state==SR_REVIEW){sd_review(c,&a->ru);return;}
+    switch(a->page){
+    case SA_MOTIF:sd_motif(c,&a->g.m,a->loop==1&&a->player.running?a->player.tick:SP_INF,a->monitor==5);break;
+    case SA_SONG:sd_song(c,&a->g.song,a->g.song.playing?a->player.tick/SM_BAR:SP_INF);break;
+    case SA_REC:sd_rec(c,&a->ru);break;
+    case SA_LIBRARY_M:case SA_LIBRARY_S:sd_library(c,&a->lib);break;
+    case SA_STORAGE:sd_storage(c,&a->stats);break;
+    case SA_SAVE:sd_menu(c,&a->g,a->menu_choice);break;
+    case SA_MIX:{char b[16];const se_song *e=&a->g.song;const sm_track *t=&e->t[e->track];
+        sd_header(c,"MIXER",e->id,e->name,e->dirty);sd_label(c,4,22,"T",e->track+1,SD_ACC);
+        sd_num(b,e->bpm);sd_card(c,0,"BPM",b);sd_num(b,t->volume);sd_card(c,1,"VOLUME",b);
+        sd_num(b,t->pan);sd_card(c,2,"PAN",b);sd_card(c,3,"MUTE",t->mute?"ON":"OFF");
+        sd_text(c,4,224,"ALGORITHM TRACK / BACK",SD_ACC);break;}
+    }
+}
+#endif
