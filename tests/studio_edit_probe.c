@@ -55,6 +55,27 @@ static void mtest(void){
     assert(sm_mopen(&store,2,&m)==0&&m.count==0&&m.bars==4);
     printf("MOTIF cursor, pitch scroll, grid, duration/velocity/offset, chord insert, all-pitch clear, dirty guard and SAVE AS NEW passed\n");
 }
+static void motif_render(void){
+    sm_note n[]={{0,240,60,127},{1919,120,61,75},{2050,1,127,1}};
+    fresh();motif(1,2,n,3);
+    memset(&me,0,sizeof me);assert(se_mload(&me,&store,1,nb,256)==SS_OK);
+    sd_motif_view(&canvas,&me,120,0,1);
+    /* The playhead is visible even over a selected, sustaining note. */
+    assert(pix[(SD_MY+(me.low+15-60)*SD_MRH+3)*240+SD_MX+SD_MCW]==SD_HEAD);
+    assert(pix[(SD_MY+(me.low+15-60)*SD_MRH+3)*240+2]==SD_ACC);
+    /* Quarter/beat lines inside triplet cells, and a partial final cell. */
+    assert(se_mgrid(&me,320)==SS_OK);sd_motif_view(&canvas,&me,480,0,0);
+    assert(pix[(SD_MY+1)*240+SD_MX+480*SD_MCW/320]==SD_HEAD);
+    assert(se_mgrid(&me,80)==SS_OK);se_mmove(&me,1000,127);
+    sd_motif_view(&canvas,&me,SP_INF,5,0);
+    se_mmove(&me,-1000,-127);sd_motif_view(&canvas,&me,SP_INF,5,0);
+    assert(!me.dirty&&me.n==3&&!memcmp(me.notes,n,sizeof n));
+    /* Max motif length and one-tick notes also stay inside the canvas. */
+    memset(&me,0,sizeof me);assert(se_mload(&me,&store,1,nb,256)==SS_OK);
+    me.bars=32;me.grid=40;se_mmove(&me,32767,127);
+    sd_motif_view(&canvas,&me,61439,5,0);
+    puts("MOTIF beat/loop guides, distinct cursor and playhead, drum labels, edge pitches and read-only render passed");
+}
 static void stest(void){
     sm_note n={0,120,60,100};uint32_t len;sm_song s;uint16_t bars;
     fresh();motif(1,4,&n,1);motif(2,8,&n,1);
@@ -103,7 +124,7 @@ static void stest(void){
     printf("SONG six-track editor, repeat insertion, overlap guard, spillover clear, audition intents, independent start and save passed\n");
 }
 int main(void){
-    mtest();stest();
+    mtest();motif_render();stest();
     assert(boxes>500&&labels>30);
     printf("Knob mapping, fine timing across grid boundaries, dirty-switch guard and 240x240 render bounds passed: %u rectangles, %u labels; editor state %zu/%zu B; buffers caller-owned\n",boxes,labels,sizeof me,sizeof se);
     return 0;

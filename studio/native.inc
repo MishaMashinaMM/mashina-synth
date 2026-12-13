@@ -313,6 +313,7 @@ static void sn_clock_service(void){
     }
     if(sn_app.player.running&&sn_app.player.ram_mode){
         sn_app.player.tick=sn_ram_tick;
+        if(sn_app.loop==1)sn_app.motif_pending=sn_ram_pending<2;
         return;
     }
     if(us&&sa_running(&sn_app)){
@@ -591,15 +592,21 @@ static void studio_native_leds(void){
     }
 }
 static void studio_native_draw(void){
-    unsigned s;uint32_t now=fm1_ms;
+    unsigned s;uint32_t now=fm1_ms,motif_tick=SP_INF;uint8_t motif_pending=0;
     if(!sn_dirty_draw&&(!sn_ready||!sa_running(&sn_app)||now-sn_draw_ms<80u)&&!ui.uboot)return;
     sn_draw_ms=now;sn_dirty_draw=0;
+    /* Freeze the piano-roll playhead for the entire LCD frame, even
+     * while clock service advances between successive 16-row strips. */
+    if(sn_ready&&sn_app.page==SA_MOTIF&&sn_app.loop==1&&sn_app.player.running){motif_tick=sn_app.player.tick;motif_pending=sn_app.motif_pending;}
     for(s=0;s<240/SN_STRIP;s++){
         uint32_t crc;
         sn_y=(int)(s*SN_STRIP);lcd_sync();sn_clock_service();
         /* Bound input polling latency even during a full LCD redraw. */
         if(sn_ready&&ru_active(&sn_app.ru)){sn_read_keys();sn_midi();}
-        if(sn_ready)sa_draw(&sn_app,&sn_canvas);else sn_draw_status();
+        if(sn_ready){
+            if(sn_app.page==SA_MOTIF&&!sn_app.g.modal)sd_motif_view(&sn_canvas,&sn_app.g.m,motif_tick,sn_app.monitor,motif_pending);
+            else sa_draw(&sn_app,&sn_canvas);
+        }else sn_draw_status();
         sd_battery(&sn_canvas,sn_battery);
         if(sn_error){
             sd_rect(&sn_canvas,0,218,240,22,SD_BG);

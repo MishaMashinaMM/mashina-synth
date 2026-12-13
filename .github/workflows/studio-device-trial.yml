@@ -11,6 +11,7 @@ on:
       - 'studio/**'
       - 'tests/ldr_test.c'
       - 'tests/studio_panel_probe.c'
+      - 'tests/studio_edit_probe.c'
       - 'tests/studio_ram_clock_probe.c'
       - 'tests/studio_song_clock_probe.c'
       - 'tests/studio_rec_clock_probe.c'
@@ -56,6 +57,8 @@ jobs:
         run: |
           cc -std=c99 -O2 -g -Wall -Wextra -Wno-unused-function -fsanitize=undefined,address -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie tests/studio_panel_probe.c -o /tmp/studio-panels
           /tmp/studio-panels
+          cc -std=c99 -O2 -g -Wall -Wextra -Wno-unused-function -fsanitize=undefined,address -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie tests/studio_edit_probe.c -o /tmp/studio-edit
+          /tmp/studio-edit
           cc -std=c99 -O2 -g -Wall -Wextra -Wno-unused-function -fsanitize=undefined,address -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie tests/studio_ram_clock_probe.c -o /tmp/studio-ram-clock
           /tmp/studio-ram-clock
           cc -std=c99 -O2 -g -Wall -Wextra -Wno-unused-function -fsanitize=undefined,address -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie tests/studio_song_clock_probe.c -o /tmp/studio-song-clock
@@ -80,14 +83,14 @@ jobs:
           "$HOME/.jieli/toolchain/common/bin/objdump" -d build/felucca.elf > build/studio-trial-dis.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: studio-trial08-diagnostics
+          name: studio-trial09-diagnostics
           path: |
             build/felucca.symbols.txt
             build/studio-trial-dis.txt
             build/studio-trial/manifest.json
       - uses: actions/upload-artifact@v4
         with:
-          name: mashina-studio-device-trial08
+          name: mashina-studio-device-trial09
           path: build/studio-trial/
           if-no-files-found: error
           retention-days: 14

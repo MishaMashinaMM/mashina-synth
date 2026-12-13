@@ -37,3 +37,22 @@ as a final hardware-validated UI. Storage schema unchanged.
 - No DSP, song format, factory bank or maximum capacity changes.
 - Instrument edits while transport runs remain locked for now; safe live
   page navigation and live mixing will be handled in a separate pass.
+
+## EDIT / MOTIF refinement (Trial 09)
+- Keep the proven 16 pitches x 16 time divisions; no reduction in
+  scrolling range, note count, PPQN, or motif duration.
+- Exact quarter-beat and bar guides even on triplet grids; darker
+  out-of-range cells, highlighted cursor pitch, velocity-shaded blocks,
+  white selected-note outline and separate corner cursor. Amber playhead
+  above the note blocks, sampled once per LCD frame.
+- Current monitor track, visible bar, motif length, note count when idle
+  and PLAY / NEXT LOOP when running. All four knob values shown at bottom:
+  duration in ticks, velocity, musical grid name, offset in ticks. Exact
+  note start (AT) and pitch; NEW indicates insertion defaults, NOTE an
+  existing note. Selected note offset relative to its own grid anchor;
+  insertion offset relative to cursor (clipped at motif edges).
+- Drum monitoring labels match the actual procedural kit note families.
+- Actual selected-note changes during playback mark NEXT LOOP until the
+  new snapshot becomes active. Empty-cell defaults do not rebuild playback.
+- Existing button/knob assignments retained; insert/delete still stopped
+  transport operations. Storage and DSP unchanged.

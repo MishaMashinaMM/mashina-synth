@@ -163,10 +163,10 @@ static void play_modes(void){
     assert(sa_key(&cold_app,SA_PLAY,0)==SS_OK);
     before=cold_app.motif_revision;
     assert(sa_knob(&cold_app,SE_K2,-10)==SS_OK&&cold_app.g.m.notes[0].vel==90&&cold_app.motif_revision==before+1);
-    assert(cold_app.player.ram_notes[0].vel==100);
+    assert(cold_app.player.ram_notes[0].vel==100&&cold_app.motif_pending);
     assert(sa_knob(&cold_app,SE_K1,1)==SS_OK&&sa_knob(&cold_app,SE_K3,1)==SS_OK&&sa_knob(&cold_app,SE_K4,1)==SS_OK);
     assert(sa_elapsed(&cold_app,1000000)==SS_OK&&sa_elapsed(&cold_app,1000000)==SS_OK);
-    assert(cold_app.player.ram_notes[0].vel==90&&sa_running(&cold_app));
+    assert(cold_app.player.ram_notes[0].vel==90&&sa_running(&cold_app)&&!cold_app.motif_pending);
     assert(sa_key(&cold_app,SA_PLAY,0)==SS_OK);
     assert(sg_save(&cold_app.g,0)==SS_OK);
     assert(sa_open(&cold_app,SO_SONG,1,0)==SS_OK);

@@ -27,7 +27,7 @@ typedef struct {
     uint8_t monitor_voices[6],monitor_from,monitor_cores;
     uint32_t transport_serial,motif_revision;
     uint16_t song_start;
-    uint8_t song_remaining,song_infinite;
+    uint8_t song_remaining,song_infinite,motif_pending;
     uint8_t page,sel_page,menu_from,menu_choice,monitor,loop,rec_after,back_after,review_choice;
     int error;
 } sa_app;
@@ -64,7 +64,7 @@ static void sa_remember(sa_app *a){
 }
 static void sa_stop(sa_app *a){
     if(a->song_cancel)a->song_cancel();
-    a->transport_serial++;sp_stop(&a->player);a->loop=0;a->song_remaining=a->song_infinite=0;a->g.song.playing=a->g.song.audition=0;a->ru.preview=0;
+    a->transport_serial++;sp_stop(&a->player);a->loop=0;a->song_remaining=a->song_infinite=a->motif_pending=0;a->g.song.playing=a->g.song.audition=0;a->ru.preview=0;
 }
 static int sa_refs(void *v,unsigned t,uint16_t i,sm_ref *r){
     sa_app *a=v;unsigned k=a->ref_base[t]+i;
@@ -110,7 +110,7 @@ static int sa_loop_start(sa_app *a,unsigned kind){
     if(kind==3){cfg.channel=a->ru.cfg.channel;cfg.transpose=a->ru.cfg.transpose;cfg.mute=0;}
     a->transport_serial++;
     rc=sp_start_ram(&a->player,a->s,n,count,bars,track,cfg,bpm,a->ram_sink?a->ram_sink:a->sink,a->ctx);
-    if(!rc){a->loop=(uint8_t)kind;a->g.song.audition=kind==2;a->ru.preview=kind==3;}
+    if(!rc){a->motif_pending=0;a->loop=(uint8_t)kind;a->g.song.audition=kind==2;a->ru.preview=kind==3;}
     return rc;
 }
 static int sa_refresh(sa_app *a){
@@ -250,9 +250,18 @@ static int sa_knob(sa_app *a,uint8_t k,int32_t d){
             return sa_open(a,SO_MOTIF,id,0);
         }
         if(sa_running(a)&&k!=SE_SELECT&&k!=SE_ALGORITHM&&!(a->player.running&&a->loop==1))return SS_BUSY;
-        rc=se_mknob(&a->g.m,k,d);
-        if(!rc&&a->player.running&&a->loop==1&&(k==SE_K1||k==SE_K2||k==SE_K4))a->motif_revision++;
-        return rc;
+        {
+            int selected=a->g.m.selected<a->g.m.n;
+            sm_note old=selected?a->g.m.notes[a->g.m.selected]:(sm_note){0};
+            rc=se_mknob(&a->g.m,k,d);
+            if(!rc&&a->player.running&&a->loop==1&&selected&&(k==SE_K1||k==SE_K2||k==SE_K4)){
+                /* Only publish edits that change an existing note. Empty
+                 * cursor defaults and clamped/no-op edits need no rebuild. */
+                int changed=k==SE_K4?d!=0:memcmp(&old,&a->g.m.notes[a->g.m.selected],sizeof old)!=0;
+                if(changed){a->motif_revision++;a->motif_pending=1;}
+            }
+            return rc;
+        }
     }
     if(a->page==SA_SONG){
         int audition=a->g.song.audition;
@@ -412,7 +421,7 @@ static void sa_draw(const sa_app *a,const se_canvas *c){
     if(a->g.modal){sd_modal(c,&a->g);return;}
     if(a->page==SA_REC&&a->recorder.state==SR_REVIEW){sd_review(c,&a->ru);return;}
     switch(a->page){
-    case SA_MOTIF:sd_motif(c,&a->g.m,a->loop==1&&a->player.running?a->player.tick:SP_INF,a->monitor==5);break;
+    case SA_MOTIF:sd_motif_view(c,&a->g.m,a->loop==1&&a->player.running?a->player.tick:SP_INF,a->monitor,a->motif_pending);break;
     case SA_SONG:sd_song(c,&a->g.song,a->g.song.playing?(a->song_begin?a->song_display_tick:a->player.tick)/SM_BAR:SP_INF);break;
     case SA_MONITOR:{
         unsigned i,total=0;uint32_t tick=0,pass=1;unsigned bpm=120;
