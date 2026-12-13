@@ -57,25 +57,16 @@ for a,b in ((old,candidate),(candidate,old)):
 old.unlink()
 (out/"manifest.json").write_text(json.dumps({"file":candidate.name,"size":len(raw),"sha256":hashlib.sha256(raw).hexdigest(),
     "commit":source,"product":"FM-1_921","status":"device-trial"},indent=2)+"\n")
-src=ROOT/"web/installer"
-html=(src/"index.html").read_text()
-html=html.replace("SYNTH","STUDIO").replace("synth","studio").replace("FM-1_918","FM-1_921").replace("Synth","Studio")
-html=html.replace("The installation erases existing projects and sample data.",
-    "The update loader preserves the data area. STUDIO uses an incompatible storage format; its separate on-device FORMAT confirmation makes the previous firmware data inaccessible.")
-html=html.replace("accept the complete clean installation and hardware-trial risk","accept the incompatible data format and hardware-trial risk")
-html=html.replace('<a href="factory.smp">Factory sample bank</a> · <a href="../emu/">Web Emulator</a> · ','')
-html=html.replace("verify STUDIO boot and S01/S02 on the device.","verify STUDIO boot. Do not format unless your backup is verified.")
-(out/"index.html").write_text(html)
-js=(src/"fm1ota.js").read_text().replace("SYNTH","STUDIO").replace("Synth","Studio").replace("FM-1_918","FM-1_921")
-(out/"fm1ota.js").write_text(js)
-shutil.copyfile(src/"fm1pkg.js",out/"fm1pkg.js")
+from studio_installer import make as make_installer
+make_installer(out)
 shutil.copyfile(ROOT/"LICENSE",out/"LICENSE")
 shutil.copyfile(ROOT/"LICENSES/Apache-2.0.txt",out/"Apache-2.0.txt")
 (out/"README.txt").write_text("""MASHINA STUDIO — ONE DEVICE ENGINEERING TRIAL
 Not hardware validated. Use only one FM1, keep another on stable firmware.
 Before installation export/verify a full backup with your current firmware.
-Extract ZIP and run from this directory: python -m http.server 8765
-Open http://localhost:8765/ in Chrome; enable SysEx and detect one FM1.
+Extract ZIP and open index.html in Chrome; enable SysEx and detect one FM1.
+If Web MIDI is unavailable, run python -m http.server 8765 in this folder
+and open http://localhost:8765/ in Chrome.
 Keep USB connected throughout. Do not install while the device is playing or editing.
 On first boot STUDIO displays a separate FORMAT warning. Short OCT+ arms,
 hold OCT+ confirms; OCT- cancels. This makes old data inaccessible.
