@@ -37,8 +37,8 @@ sectors only after commit; orphan writes are safe to reuse after restart.
 At full allocation, at most seven replacement sectors per transaction;
 larger edits must be refused or redesigned into bounded transactions.
 No claim of arbitrary-sized atomic rewrites. Use packed variable-sized
-records, not one sector per motif. The first packed-object C implementation is described below; full
-compaction, indexing and HAL integration remain open.
+records, not one sector per motif. The first packed-object C implementation is described below; bounded compaction and optional indexing now exist; HAL integration
+and final allocator optimization remain open.
 
 Cascade deletion may span every sector. Commit a pending deletion ID
 in root, immediately hide that motif and all its occurrences in every
@@ -99,20 +99,33 @@ motif extension rejection, restart during cascade cleanup and safe ID
 reuse. 21 injected partial erase/program failures in a single-object
 save each recover and permit retry. No actual FM1 writes.
 
-Deletion barrier hides ID immediately; cleanup currently zeroes reference
-IDs one at a time in durable transactions, then frees motif and clears
-barrier. Zero-ID tombstones excluded by song validation and playback;
-song resave with canonical list reclaims them. Optimize batching and
-automatic compaction before production. Free extents reuse and adjacent
-free spans coalesce on allocation; no relocating compactor yet. Large
-or fragmented edits can fail despite sufficient aggregate space. At
+Deletion barrier hides ID immediately; cleanup now zeroes up to 64
+reference IDs per durable transaction within a single logical sector,
+then frees motif and clears barrier. Zero-ID tombstones excluded by
+validation and playback; sm_compact_song reclaims them with canonical
+counts and unchanged positions. Free spans coalesce on allocation.
+so_compact_step moves one adjacent object into preceding free space,
+atomically preserving ID/payload and shifting the hole to its end.
+Caller supplies bounded record scratch. Large moves can still fail
+because of scratch or transaction size. No automatic compaction
+scheduler yet; only compact while stopped. so_measure provides actual
+logical used/free/largest extent and object counts. At
 full pool, seven physical spare sectors bound atomic replacement size.
 C store open checks root and sector CRCs, rejects unknown layout, never
 autoformats. No real flash HAL bindings. Do not connect to FM1 until
 root wear, fault injection, device read latency and write guards audited.
-Current playback reads objects via linear scan; add compact index and
-read-ahead, avoid direct reads/audio ISR. Playback edits stop on generation
-change; target integration must serialize main-loop reads and writes.
+Optional caller-owned sorted index uses 6 B per entry, 16-bit aligned
+offsets, binary lookup; partial index falls back to scan and never caps
+object count. Invalidate after any commit or reopen; rebuild outside
+audio timing path. Each motif iterator now buffers up to 128 bytes.
+Host CI 49108217912: motif 040 lookup 40 -> 1 backend read; 200-note
+fixture decoded in 8 reads; compaction passed 21 injected partial
+erase/program fault positions, 40 moves, largest extent 225632 ->
+228080 B. Store/player 4472/3248 B on 64-bit host (excluding optional
+index, scratch for object moves, stack and recording state). Actual
+device latency not measured. No direct flash reads in audio ISR;
+target integration must serialize reads/writes and handle deadlines.
+Playback stops on generation change.
 No recording engine, UI, external MIDI output or synth sink binding yet.
 
 The native compile workflow additionally builds a separate JieLi
