@@ -1,6 +1,6 @@
 /* Target compile-only entry points; NOT linked or invoked by firmware. */
 #define STUDIO_FREESTANDING 1
-#include "../studio/panel_draw.h"
+#include "../studio/app.h"
 int studio_native_open(ss_store *s,ss_io io){return ss_open(s,io);}
 int studio_native_format(ss_store *s,ss_io io){return ss_format(s,io);}
 int studio_native_save_motif(ss_store *s,uint16_t id,const char *name,uint8_t bars,const sm_note *n,uint16_t count,uint8_t *b,uint32_t cap){return sm_save_motif(s,id,name,bars,n,count,b,cap);}
@@ -75,3 +75,10 @@ void studio_native_modal_draw(const se_canvas *c,const sg_manager *g,unsigned op
 int studio_native_clear(sg_manager *g){return sg_clear_begin(g);}
 int studio_native_modal_knob(sg_manager *g,uint8_t k,int32_t d){return sg_modal_knob(g,k,d);}
 int studio_native_modal_button(sg_manager *g,int plus){return sg_modal_button(g,plus);}
+int studio_native_app_init(sa_app *a,ss_store *s,sp_sink sink,void *ctx){return sa_init(a,s,sink,ctx);}
+int studio_native_app_key(sa_app *a,uint8_t k,int hold){return sa_key(a,k,hold);}
+int studio_native_app_knob(sa_app *a,uint8_t k,int32_t d){return sa_knob(a,k,d);}
+int studio_native_app_elapsed(sa_app *a,uint32_t us){return sa_elapsed(a,us);}
+int studio_native_app_input(sa_app *a,uint16_t src,uint8_t ch,uint8_t p,uint8_t v){return sa_input(a,src,ch,p,v);}
+void studio_native_app_draw(const sa_app *a,const se_canvas *c){sa_draw(a,c);}
+unsigned studio_native_app_bytes(void){return sizeof(sa_app);}
