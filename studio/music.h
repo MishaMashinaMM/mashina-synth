@@ -5,6 +5,7 @@
 #ifndef STUDIO_MUSIC_H
 #define STUDIO_MUSIC_H
 #include "objects.h"
+#include "patch.h"
 #define SM_BAR 1920u
 #define SM_MHEAD 20u
 #define SM_SHEAD 68u
@@ -17,7 +18,9 @@ typedef struct {sm_motif m;uint32_t pos;uint16_t prev,index;
 } sm_iter;
 typedef struct {uint16_t bar,id;} sm_ref;
 typedef struct {uint16_t count;uint8_t channel,mute,preset,volume,pan;int8_t transpose;} sm_track;
-typedef struct {so_rec rec;uint16_t bpm;sm_track t[SM_TRACKS];uint32_t off[SM_TRACKS];} sm_song;
+typedef struct {so_rec rec;uint16_t bpm;sm_track t[SM_TRACKS];uint32_t off[SM_TRACKS];st_patch patch[SM_TRACKS];} sm_song;
+#define SM_PATCH_TAG 1u
+#define SM_PATCH_BYTES (SM_TRACKS*ST_PATCH_N)
 static unsigned sm_var(uint8_t *p,uint16_t v){
     unsigned n=0;while(v>=128){p[n++]=(uint8_t)(v|128);v>>=7;}p[n++]=(uint8_t)v;return n;
 }
@@ -108,7 +111,15 @@ static int sm_sopen(ss_store *s,uint16_t id,sm_song *song){
         if(!t->channel||t->channel>16||t->transpose< -36||t->transpose>36||
            (i==5&&t->transpose)||t->mute>1||t->preset>127||t->volume>127||t->pan>127)return SS_BAD;
         off+=4u*t->count;
-    }return off==song->rec.len?SS_OK:SS_BAD;
+        st_default(&song->patch[i],i,t->preset);
+    }
+    if(b[18]==SM_PATCH_TAG){
+        if(off>song->rec.len||song->rec.len-off!=SM_PATCH_BYTES)return SS_BAD;
+        if((rc=ss_read(s,song->rec.off+SO_HEAD+off,song->patch,SM_PATCH_BYTES)))return rc;
+        for(i=0;i<SM_TRACKS;i++)if(!st_valid(&song->patch[i],i))return SS_BAD;
+        off+=SM_PATCH_BYTES;
+    }else if(b[18])return SS_BAD;
+    return off==song->rec.len?SS_OK:SS_BAD;
 }
 static int sm_ref_at(ss_store *s,const sm_song *song,unsigned track,uint16_t idx,sm_ref *r){
     uint8_t b[4];int rc;
@@ -150,6 +161,11 @@ static int sm_save_song(ss_store *s,uint16_t id,const uint8_t *b,uint32_t len){
             prev=(uint32_t)bar+m.bars;
         }
     }
+    if(b[18]==SM_PATCH_TAG){
+        if(off>len||len-off!=SM_PATCH_BYTES)return SS_BAD;
+        for(t=0;t<SM_TRACKS;t++){st_patch p;memcpy(&p,b+off+t*ST_PATCH_N,ST_PATCH_N);if(!st_valid(&p,t))return SS_BAD;}
+        off+=SM_PATCH_BYTES;
+    }else if(b[18])return SS_BAD;
     return off==len?so_put(s,SO_SONG,id,b,len):SS_BAD;
 }
 /* Guard motif length changes against every saved occurrence. */
@@ -233,6 +249,10 @@ static int sm_compact_song(ss_store *s,uint16_t id,uint8_t *buf,uint32_t cap){
             ss_p16(buf+pos,ref.bar);ss_p16(buf+pos+2,ref.id);pos+=4;count++;
         }
         ss_p16(buf+20+8*t,count);
+    }
+    if(buf[18]==SM_PATCH_TAG){
+        if(cap-pos<SM_PATCH_BYTES)return SS_FULL;
+        memcpy(buf+pos,song.patch,SM_PATCH_BYTES);pos+=SM_PATCH_BYTES;
     }
     return pos==song.rec.len?SS_MISSING:so_put_internal(s,SO_SONG,id,buf,pos,1);
 }
