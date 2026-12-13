@@ -26,11 +26,11 @@ jobs:
         run: |
           retry() { for d in 0 5 15 30; do sleep "$d"; "$@" && return 0; done; return 1; }
           [ -x "$HOME/.jieli/toolchain/pi32v2/bin/clang" ] || retry sh tools/get_toolchain.sh "$HOME/.jieli"
-      - name: Prepare native 22k audio path and compile only
+      - name: Prepare linked native 22k application and compile only
         run: |
           set -euo pipefail
           export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain"
-          python3 tools/studio_native_probe.py
+          python3 tools/studio_native_probe.py --linked
           python3 tools/build_studio_native.py 2>&1 | tee studio-native.log
           if find build -name '*.fwsc' -print | grep -q .; then
             echo "Unexpected installable package"; exit 1
