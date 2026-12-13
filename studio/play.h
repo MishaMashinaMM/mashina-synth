@@ -112,11 +112,15 @@ static int sp_start(sp_player *p,ss_store *s,uint16_t songid,uint16_t bar,sp_sin
 /* Rational clock: no rounding drift over small updates. Limit individual
  * calls to 1 second; caller splits larger elapsed intervals. */
 static int sp_elapsed(sp_player *p,uint32_t us){
-    uint64_t n;uint32_t ticks;
+    uint32_t ticks=0,rate;
     if(us>1000000u)return SS_BAD;
     if(!p->running)return SS_OK;
-    n=(uint64_t)us*p->song.bpm*480u+p->frac;
-    ticks=(uint32_t)(n/60000000u);p->frac=(uint32_t)(n%60000000u);
+    rate=(uint32_t)p->song.bpm*480u;
+    /* Bounded products avoid a 64-bit divide helper on the FM1. */
+    while(us){
+        uint32_t k=us>10000u?10000u:us,n=k*rate+p->frac;
+        ticks+=n/60000000u;p->frac=n%60000000u;us-=k;
+    }
     return sp_advance(p,p->tick+ticks);
 }
 #endif
