@@ -105,15 +105,16 @@ import sys
 if "--linked" in sys.argv:
     p=SRC/"felucca.c"
     replace(p,"#define FL_RANGE_OK(off,n) 0",
-        "static volatile uint8_t studio_write_unlock;\n"
-        "#define FL_RANGE_OK(off,n) (studio_write_unlock && FL_IN(off,n,0x97000u,0xE0000u))")
-    replace(p,'#include "fm1_clk320.h"\n#endif\n#if FELUCCA_FLASH',
-        '#include "fm1_clk320.h"\n#endif\n#if FELUCCA_FLASH')
-    replace(p,'#include "main.c"',
-        '#if !FELUCCA_FLASH\n'
-        '#undef FL_LED_QUIET\n#define FL_LED_QUIET() fm1__led_lines(0)\n'
-        '#include "storage_hw.c"\n#endif\n'
-        '#include "../../studio/native.inc"\n#include "main.c"')
+        "static volatile uint8_t studio_write_unlock,studio_ota_unlock;\n"
+        "#define FL_RANGE_OK(off,n) ((studio_write_unlock && FL_IN(off,n,0x97000u,0xE0000u)) || (studio_ota_unlock && FL_IN(off,n,0xE0000u,0xE5000u)))")
+    # OTA-only service: no legacy editor or storage implementation.
+    replace(p,'#if FELUCCA_OTA && !FELUCCA_FLASH\n#error "FELUCCA_OTA needs FELUCCA_FLASH"\n#endif',
+        '/* STUDIO: OTA has its own bounded HAL, legacy storage disabled. */')
+    replace(p,'#include "project.c"',
+        '#if !FELUCCA_FLASH\n#undef FL_LED_QUIET\n#define FL_LED_QUIET() fm1__led_lines(0)\n#include "storage_hw.c"\n#endif\n#include "project.c"')
+    replace(p,'#include "editor.c"              /* web editor SysEx (needs the OTA SysEx plumbing) */',
+        '/* STUDIO: legacy editor intentionally absent. */')
+    replace(p,'#include "main.c"','#include "../../studio/native.inc"\n#include "main.c"')
     p=SRC/"seq.c"
     replace(p,"static void events_block(uint32_t n)\n{",
         "static void studio_audio_events(uint32_t n);\n"
@@ -121,10 +122,24 @@ if "--linked" in sys.argv:
         "    studio_audio_events(n);return;")
     p=SRC/"main.c"
     replace(p,"    cpu_clock();","    cpu_cfg |= CPU_320;\n    cpu_clock();")
+    replace(p,"    if (flash_ok)\n        ota_boot_cleanup();",
+        "    studio_ota_boot();\n    /* bounded OTA staging cleanup */")
+    replace(p,"            if (flash_ok)\n                ota_session();",
+        "            studio_native_upgrade();")
+    # Replace old splash and product identity while preserving UBOOT recovery.
+    replace(p,"    draw_splash();",
+        '    lcd_fill(0,0,240,240,0);\n    draw_text_line(0,98,240,&AF_M,"MASHINA STUDIO",0xFFFF,0,1);\n'
+        '    draw_text_line(0,124,240,&AF_S,FELUCCA_VERSION,0x3652,0,1);')
+    p=SRC/"usb.c"
+    replace(p,"#define USB_STR_PRODUCT 5u", "#define USB_STR_PRODUCT 9u")
+    replace(p,"static const uint8_t STR_PROD[] = {16, 3, 'M', 0, 'A', 0, 'S', 0, 'H', 0, 'I', 0, 'N', 0, 'A', 0};",
+        "static const uint8_t STR_PROD[] = {30, 3, 'M', 0, 'A', 0, 'S', 0, 'H', 0, 'I', 0, 'N', 0, 'A', 0, ' ', 0, 'S', 0, 'T', 0, 'U', 0, 'D', 0, 'I', 0, 'O', 0};")
+    p=SRC/"main.c"
     replace(p,"    kb_boot_hold = 0;","    kb_boot_hold = 0;\n    studio_native_boot();")
     # No old UI draw/input or autosave/project poll can reach the new store.
     s=p.read_text()
     s=s.replace("ui_input();","studio_native_poll();").replace("ui_draw();","studio_native_draw();")
+    s=s.replace("ed_service();","/* STUDIO: legacy editor disabled */")
     s=s.replace("        ui_leds();","        /* STUDIO: physical LEDs follow new controller in a later pass. */")
     for call in ("settings_poll();","autosave_poll();","mutate_poll();","song_poll();"):
         s=s.replace(call,"/* STUDIO: legacy poll disabled */")
