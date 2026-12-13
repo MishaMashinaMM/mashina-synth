@@ -31,7 +31,7 @@ jobs:
           set -euo pipefail
           export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain"
           python3 tools/studio_native_probe.py --linked
-          python3 tools/build_studio_native.py 2>&1 | tee studio-native.log
+          python3 tools/build_studio_native.py --linked 2>&1 | tee studio-native.log
           if find build -name '*.fwsc' -print | grep -q .; then
             echo "Unexpected installable package"; exit 1
           fi
