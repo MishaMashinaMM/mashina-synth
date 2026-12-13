@@ -14,6 +14,22 @@ def replace(path,old,new):
     assert s.count(old)==1,(path,old)
     path.write_text(s.replace(old,new,1))
 
+# The inherited clock switch depends on RAM/flash-controller helpers
+# even with persistent storage compiled out. Keep those HAL definitions,
+# but reject all NOR erase/program ranges and omit storage/OTA code.
+p=SRC/"felucca.c"
+replace(p,"/* --------------------------------------------- storage, update, editor --- */\n#if FELUCCA_FLASH",
+        "/* --------------------------------------------- storage, update, editor --- */\n"
+        "#if !FELUCCA_FLASH\n"
+        "#define FL_RANGE_OK(off,n) 0\n"
+        "#if FELUCCA_DUAL_CORE\n"
+        "#define FL_PARK() fm1_mc_park()\n"
+        "#endif\n"
+        '#include "fm1_flash.h"\n'
+        '#include "fm1_clk320.h"\n'
+        "#endif\n"
+        "#if FELUCCA_FLASH")
+
 p=SRC/"audio.c"
 replace(p,"#define HALF_WORDS (HALF_FRAMES * 2u)",
         '#include "../../studio/output_rate.inc"\n'
