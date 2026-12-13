@@ -106,6 +106,17 @@ static void sd_modal(const se_canvas *c,const sg_manager *g){
         sd_rect(c,4,141,232,24,g->choice==0?SD_ACC:SD_GRID);sd_text(c,8,149,"DELETE",SD_WHITE);
         sd_rect(c,4,169,232,24,g->choice==1?SD_ACC:SD_GRID);sd_text(c,8,177,"CANCEL",SD_WHITE);
         sd_text(c,8,210,"OCT+ OK  OCT- CANCEL",SD_TEXT);
+    }else if(g->modal==SG_MODAL_CLEAR){
+        sd_text(c,8,20,"CLEAR ITEMS?",SD_ACC);
+        if(g->type==SO_MOTIF)sd_label(c,8,40,"SAVED SONG USES ",g->affected.refs,SD_DIM);
+        sd_text(c,8,56,"INCLUDES PAGE SPILLOVER",SD_DIM);
+        for(unsigned i=0;i<3;i++){
+            int y=82+(int)i*36;
+            sd_rect(c,4,y,232,28,g->choice==i?SD_ACC:SD_GRID);
+            sd_text(c,8,y+10,i==0?"CLEAR PAGE":i==2?"CANCEL":g->type==SO_MOTIF?"CLEAR MOTIF":"CLEAR TRACK",SD_WHITE);
+            if(i<2)sd_label(c,180,y+10,"",i?g->clear_all:g->clear_page,SD_WHITE);
+        }
+        sd_text(c,8,210,"OCT+ OK  OCT- CANCEL",SD_TEXT);
     }else if(g->modal==SG_MODAL_NAME){
         unsigned i;
         sd_text(c,8,22,g->name_op==SG_SAVE_NEW?"SAVE AS NEW":"RENAME",SD_ACC);
