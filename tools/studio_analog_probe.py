@@ -17,18 +17,20 @@ def replace(path, old, new):
 # Preserve engine IDs and legacy declarations needed by the inherited
 # host translation unit, but make only ANALOG reachable through the table.
 p = SRC / "engines.c"
+replace(p, '#include "eng_analog.c"', '#include "eng_analog.c"\n#include "../../studio/drum_engine.inc"')
 s = p.read_text()
 s, n = re.subn(
     r"(static const engine_t \*const ENGINES\[NENGINES\] = \{).*?\n\};",
     lambda m: m[1] + "\n    &ENG_ANALOG,\n" +
-        ",\n".join(["    &ENG_GONE"] * 20) + "\n};",
+        ",\n".join(["    &ENG_STUDIO_DRUM" if i == 14 else "    &ENG_GONE" for i in range(1,21)]) + "\n};",
     s, count=1, flags=re.S)
 if n != 1:
     raise RuntimeError("engine table not found")
 p.write_text(s)
 replace(p,
     "static int eng_ok(uint32_t e) { return e < NENGINES && (FELUCCA_FM4 || e != ENGI_DIGITAL) && !eng_gone(e); }",
-    "static int eng_ok(uint32_t e) { return e == 0u; }")
+    "static int eng_ok(uint32_t e) { return e == 0u || (FS == 22050 && e == STUDIO_DRUM_ID); }")
+replace(SRC / "core.h", "|| e == ENGI_ANIMAL;", "|| (FS != 22050 && e == ENGI_ANIMAL);")
 p = SRC / "eng_analog.c"
 replace(p, "    v->s[0] = v->s[1] = 0;                            /* filter */",
         "    v->s[0] = v->s[1] = 0;                            /* filter */\n"
