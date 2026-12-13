@@ -12,7 +12,7 @@ typedef struct {
     sm_note *a,*b;uint16_t cap,back_bars;uint32_t gen;
     sp_sink sink;void *ctx;
     char name[17],back_name[17];
-    uint8_t armed,page,back_on,preview,choice,empty_confirm;
+    uint8_t armed,page,back_on,preview,choice,empty_confirm,external_backing;
     uint16_t voices,cpu;uint32_t steals;
 } ru_ui;
 /* Native storage initialization precedes ru_init(). A zero-initialized
@@ -81,6 +81,7 @@ static int ru_start(ru_ui *u){
     sr_config cfg=u->cfg;int rc;
     if(!se_fresh(u->s,u->gen))return SS_BUSY;
     if(!u->back_on)cfg.back_song=0;
+    cfg.external_backing=u->external_backing;
     rc=sr_start(u->r,u->s,&cfg,u->a,u->b,u->cap,u->sink,u->ctx);
     if(!rc){u->armed=0;u->voices=u->cpu=0;u->steals=0;u->empty_confirm=0;}
     return rc;

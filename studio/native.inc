@@ -6,9 +6,12 @@
  */
 #define STUDIO_FREESTANDING 1
 #include "../../studio/app.h"
+#define SC_EXTERNAL_EVENTS 1
 #include "../../studio/ram_clock.h"
+#define SQ_EXTERNAL_EVENTS 1
 #define SQ_PUBLISH() RING_PUBLISH()
 #include "../../studio/song_clock.h"
+#include "../../studio/rec_clock.h"
 #define SN_TIMING_ERROR (-99)
 #define SN_BASE 0x97000u
 #define SN_END 0xE0000u
@@ -20,8 +23,17 @@ _Static_assert(CV_MAX>=240u*SN_STRIP,"LCD strip scratch");
 static ss_store sn_store __attribute__((section(".pool")));
 static sa_app sn_app __attribute__((section(".pool")));
 static ss_index_entry sn_index[768] __attribute__((section(".pool")));
-static sc_clock sn_ram[2] __attribute__((section(".pool")));
-static sq_clock sn_song __attribute__((section(".pool")));
+/* The second motif event image and song/backing event queue cannot run
+ * concurrently. Share just their payload, not live scheduler metadata. */
+static sc_event sn_ram_events[SC_CAP*2u] __attribute__((section(".pool")));
+static union {sc_event motif[SC_CAP*2u];sq_event song[SQ_CAP];} sn_transport_events __attribute__((section(".pool")));
+static sc_clock sn_ram[2];
+static sq_clock sn_song;
+_Static_assert(sizeof sn_transport_events==8192u,"shared transport payload");
+static rc_clock sn_rec_clock;
+static volatile uint8_t sn_rec_on;
+static uint8_t sn_rec_back;
+static void sn_record_cancel(void);
 static uint8_t sn_song_gate[6][128];
 static volatile uint8_t sn_song_release;
 static uint32_t sn_song_faults,sn_diag_serial,sn_diag_kills,sn_diag_late;
@@ -139,7 +151,7 @@ static void sn_song_cancel(void){
     sn_song.accept=0;irq_restore(f);
 }
 static int sn_song_begin(sp_player *p,ss_store *s,const sm_song *m,uint16_t first,uint16_t last,sp_ref_source refs,void *ctx){
-    sn_song_cancel();sn_ram_cancel();
+    sn_song_cancel();sn_ram_cancel();sn_song.q=sn_transport_events.song;
     return sq_start(&sn_song,p,s,m,first,last,refs,ctx);
 }
 /* Audio ISR, one consumer; no main-loop storage or LCD calls. */
@@ -155,6 +167,7 @@ static void studio_audio_events(uint32_t n){
         sn_ram_on=sn_ram_release=0;sn_ram_pending=2;
         memset(sn_song_gate,0,sizeof sn_song_gate);sn_song_release=0;
         if(sn_song.state==SQ_RUN)sn_song.state=SQ_ERROR;
+        sn_rec_on=0;
     }
     for(t=0;t<6;t++)engine_block(&trk[t]);
     if(sn_ram_release){sn_ram_release=0;sn_ram_drop();}
@@ -166,6 +179,14 @@ static void studio_audio_events(uint32_t n){
         sn_ram_tick=c->tick;
     }
     if(sn_song_release){sn_song_release=0;sn_song_drop();}
+    if(sn_rec_on){
+        unsigned click=rc_step(&sn_rec_clock,n);
+        if(click)click_req=(uint8_t)click;
+        if(sn_rec_clock.done){
+            if(sn_song.state==SQ_RUN){sn_song.state=SQ_IDLE;sn_song_drop();}
+            sn_rec_on=0;
+        }
+    }
     if(sn_song.state==SQ_RUN&&sq_step(&sn_song,n,sn_song_emit,0))sn_song_drop();
     /* Bound work per block even after dense timestamp bursts. */
     for(unsigned k=0;k<48&&sn_r!=sn_w;k++){
@@ -237,14 +258,50 @@ static void sn_ram_update(void){
     if(serial==sn_ram_serial&&!sn_ram_on){sa_stop(&sn_app);return;}
     sn_ram_cancel();sn_ram_serial=serial;
     sn_ram_active=0;sn_ram_revision=sn_app.motif_revision;
+    sn_ram[0].ev=sn_ram_events;sn_ram[1].ev=sn_transport_events.motif;
     {int rc=sc_prepare(&sn_ram[0],p->ram_notes,p->ram_count,p->end/SM_BAR,p->ram_track,p->song.t[p->ram_track],p->song.bpm);
      if(rc){sa_stop(&sn_app);sn_set_error(rc);return;}}
     sn_ram_tick=0;sn_clock_reset();RING_PUBLISH();sn_ram_on=1;
+}
+static void sn_record_cancel(void){
+    uint32_t f=irq_save();sn_rec_on=0;click_req=0;irq_restore(f);
+    if(sn_rec_back)sn_song_cancel();
+    sn_rec_back=0;
+}
+static int sn_record_begin(void){
+    sr_rec *r=&sn_app.recorder;int rc=SS_OK;
+    sn_record_cancel();sn_ram_cancel();sn_song_cancel();
+    rc_init(&sn_rec_clock,r->cfg.bpm,r->cfg.countin,r->cfg.bars,r->cfg.mode==SR_SINGLE);
+    if(r->cfg.back_song){
+        sm_song m=r->back_song;m.play_count=SM_PLAY_LOOP;m.t[r->cfg.track].mute=1;
+        sn_song.q=sn_transport_events.song;
+        rc=sq_start_delayed(&sn_song,&r->backing,r->s,&m,r->cfg.back_first,r->cfg.back_last,0,0,
+                            (uint32_t)r->cfg.countin*SM_BAR,1);
+        if(rc){sr_stop(r);ru_review_default(&sn_app.ru);return rc;}
+        sn_rec_back=1;
+    }
+    /* Start both clocks at the same audio block, after all flash reads. */
+    {uint32_t f=irq_save();if(sn_rec_back)sn_song.state=SQ_RUN;
+     RING_PUBLISH();sn_rec_on=1;irq_restore(f);}
+    return SS_OK;
 }
 static void sn_clock_service(void){
     uint32_t now=fm1_ticks(),delta=now-sn_ticks,us=delta/24u;
     sn_ticks=now;sn_tick_rem+=delta%24u;us+=sn_tick_rem/24u;sn_tick_rem%=24u;
     if(!sn_ready)return;
+    if(ru_active(&sn_app.ru)){
+        int rc=SS_OK;
+        if(sn_rec_back&&sn_song.state==SQ_RUN)rc=sq_fill(&sn_song);
+        if(rc||sn_song.state==SQ_ERROR){sn_song_faults++;sr_stop(&sn_app.recorder);
+            if(sn_app.recorder.state==SR_REVIEW)ru_review_default(&sn_app.ru);
+            sn_record_cancel();sn_set_error(SN_TIMING_ERROR);return;}
+        rc=sr_advance(&sn_app.recorder,sn_rec_clock.tick);
+        if(rc||!ru_active(&sn_app.ru)){
+            sn_record_cancel();if(sn_app.recorder.state==SR_REVIEW)ru_review_default(&sn_app.ru);
+            sn_set_error(rc);sn_dirty_draw=1;
+        }
+        return;
+    }
     if(sn_app.g.type==SO_SONG&&sn_app.g.song.playing){
         int rc=SS_OK;
         if(sn_song.state==SQ_RUN)rc=sq_fill(&sn_song);
@@ -340,6 +397,7 @@ static int sn_open(void){
     studio_write_unlock=1;
     rc=sa_init(&sn_app,&sn_store,sn_sink,0);sn_app.ram_sink=sn_ram_ignore;
     sn_app.song_begin=sn_song_begin;sn_app.song_cancel=sn_song_cancel;
+    sn_app.ru.external_backing=1;
     if(rc){studio_write_unlock=0;return rc;}
     if((rc=so_index_build(&sn_store,sn_index,768))){studio_write_unlock=0;return rc;}
     sn_ready=1;sn_gen=sn_store.cur.gen;sn_synced=0;
@@ -393,7 +451,7 @@ static void sn_button(unsigned b,int hold){
     }
     if(b==B_HOME&&hold){
         sa_stop(&sn_app);if(ru_active(&sn_app.ru))sr_stop(&sn_app.recorder);
-        sn_ram_cancel();memset(sn_held,0,sizeof sn_held);sn_panic=1;sn_dirty_draw=1;return;
+        sn_record_cancel();sn_ram_cancel();memset(sn_held,0,sizeof sn_held);sn_panic=1;sn_dirty_draw=1;return;
     }
     if(b==B_OCTDN||b==B_OCTUP){
         if(!sn_app.g.modal&&(sn_app.page==SA_REC&&sn_app.recorder.state!=SR_REVIEW||
@@ -411,7 +469,10 @@ static void sn_button(unsigned b,int hold){
     case B_LFO:key=SA_LFO_KEY;break;case B_FX:key=SA_FX_KEY;break;
     default:break;}
     if(key){int rec_was=ru_active(&sn_app.ru);sn_sync();rc=sa_key(&sn_app,key,hold);sn_sync();sn_ram_update();
-        if(rec_was!=ru_active(&sn_app.ru))sn_clock_reset();sn_set_error(rc);}
+        sn_app.ru.external_backing=1;
+        if(!rec_was&&ru_active(&sn_app.ru)){sn_clock_reset();rc=sn_record_begin();}
+        else if(rec_was&&!ru_active(&sn_app.ru))sn_record_cancel();
+        sn_set_error(rc);}
     sn_dirty_draw=1;
 }
 static void studio_native_poll(void){
@@ -420,7 +481,7 @@ static void studio_native_poll(void){
     unsigned b,k;static const uint8_t enc[NE]={SE_SELECT,SE_ALGORITHM,SE_PRESET,SE_K1,SE_K2,SE_K3,SE_K4};
     sn_clock_service();
     if(sn_ready&&sn_over){
-        sn_over=0;sa_stop(&sn_app);sn_ram_cancel();if(ru_active(&sn_app.ru))sr_stop(&sn_app.recorder);
+        sn_over=0;sa_stop(&sn_app);sn_ram_cancel();if(ru_active(&sn_app.ru))sr_stop(&sn_app.recorder);sn_record_cancel();
         memset(sn_held,0,sizeof sn_held);sn_panic=1;sn_set_error(SS_FULL);
     }
     for(b=0;b<NB;b++){
@@ -442,11 +503,6 @@ static void studio_native_poll(void){
         if(!sa_running(&sn_app))sn_set_error(so_index_build(&sn_store,sn_index,768));
     }
     sn_read_keys();sn_midi();
-    if(ru_active(&sn_app.ru)){
-        int beat=sn_app.recorder.state==SR_COUNTIN?(int)(sn_app.recorder.tick/480u):
-            (int)((sn_app.recorder.tick-sn_app.recorder.origin)/480u+4u*sn_app.recorder.cfg.countin);
-        if(beat!=sn_last_beat){click_req=(uint8_t)(beat%4?1:2);sn_last_beat=beat;}
-    }else sn_last_beat=-1;
     {unsigned t,i,n=0;
      if(sn_diag_serial!=sn_app.transport_serial){sn_diag_serial=sn_app.transport_serial;sn_diag_kills=voice_kills;sn_diag_late=felucca_dbg.late;}
      for(t=0;t<6;t++){unsigned v=0;for(i=0;i<NVOICE;i++)v+=trk[t].v[i].active&&trk[t].v[i].stage!=4u;
@@ -538,6 +594,8 @@ static void studio_native_draw(void){
     for(s=0;s<240/SN_STRIP;s++){
         uint32_t crc;
         sn_y=(int)(s*SN_STRIP);lcd_sync();sn_clock_service();
+        /* Bound input polling latency even during a full LCD redraw. */
+        if(sn_ready&&ru_active(&sn_app.ru)){sn_read_keys();sn_midi();}
         if(sn_ready)sa_draw(&sn_app,&sn_canvas);else sn_draw_status();
         if(sn_error){
             sd_rect(&sn_canvas,0,218,240,22,SD_BG);

@@ -13,7 +13,7 @@ enum { SR_IDLE, SR_COUNTIN, SR_RECORD, SR_REVIEW };
 enum { SR_CURRENT, SR_LAST };
 typedef struct {
     uint16_t motif,bpm,grid,back_song,back_first,back_last; /* last exclusive */
-    uint8_t bars,countin,mode,track,channel;
+    uint8_t bars,countin,mode,track,channel,external_backing;
     int8_t transpose;
 } sr_config;
 typedef struct {
@@ -78,7 +78,7 @@ static void sr_back_sink(void *v,uint32_t tick,uint8_t t,uint8_t ch,uint8_t p,ui
 }
 static int sr_back_start(sr_rec *r){
     uint16_t last=r->cfg.back_last;
-    if(!r->cfg.back_song)return SS_OK;
+    if(!r->cfg.back_song||r->cfg.external_backing)return SS_OK;
     /* SINGLE must not trigger new backing notes exactly at the take end. */
     if(r->cfg.mode==SR_SINGLE){
         uint32_t remain=r->origin+r->length-r->back_origin;
@@ -189,13 +189,13 @@ static int sr_advance(sr_rec *r,uint32_t target){
         uint32_t back_end=r->back_origin+r->back_span;
         if(pass_end<next)next=pass_end;
         if(pr<next)next=pr;
-        if(r->back_span){
+        if(r->back_span&&!r->cfg.external_backing){
             uint32_t bt=sp_next_tick(&r->backing);
             if(bt!=SP_INF){bt=r->back_origin+bt-(uint32_t)r->cfg.back_first*SM_BAR;if(bt<next)next=bt;}
             if(back_end<next)next=back_end;
         }
         r->tick=next;
-        if(r->back_span&&(rc=sp_advance(&r->backing,(uint32_t)r->cfg.back_first*SM_BAR+next-r->back_origin)))return sr_fail(r,rc);
+        if(r->back_span&&!r->cfg.external_backing&&(rc=sp_advance(&r->backing,(uint32_t)r->cfg.back_first*SM_BAR+next-r->back_origin)))return sr_fail(r,rc);
         if(next==pass_end){
             sr_close(r,r->length);sr_sort(r->work,r->n);sr_preview_stop(r);r->passes++;
             if(r->cfg.mode==SR_SINGLE){r->state=SR_REVIEW;sp_stop(&r->backing);return SS_OK;}
@@ -207,7 +207,7 @@ static int sr_advance(sr_rec *r,uint32_t target){
             }
             r->origin=next;r->preview_i=0;
         }
-        if(r->back_span&&next==back_end){
+        if(r->back_span&&!r->cfg.external_backing&&next==back_end){
             r->back_origin=next;if((rc=sr_back_start(r)))return sr_fail(r,rc);
         }
         if((rc=sr_preview_at(r)))return sr_fail(r,rc);

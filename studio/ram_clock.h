@@ -8,7 +8,11 @@
 #define SC_BURST 48u
 typedef struct {uint16_t tick;uint8_t pitch,vel;} sc_event;
 typedef struct {
+    #ifdef SC_EXTERNAL_EVENTS
+    sc_event *ev;
+    #else
     sc_event ev[SC_CAP*2u];
+    #endif
     uint16_t n,pos,length,tick;
     uint32_t rate,frac;
     uint8_t track,started;

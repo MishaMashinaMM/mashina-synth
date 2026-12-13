@@ -140,6 +140,7 @@ static int sa_enter_rec(sa_app *a,int backing){
         rc=se_browse(a->s,SO_MOTIF,0,1,&id);if(rc)return rc;
     }
     ru_init(&a->ru,a->s,&a->recorder,a->work.notes,a->aux.take,SA_CAP,a->sink,a->ctx);
+    a->ru.external_backing=a->song_begin!=0;
     a->ru.cfg.track=a->monitor;a->ru.cfg.channel=a->standalone[a->monitor].channel;a->ru.cfg.transpose=a->standalone[a->monitor].transpose;
     if(backing&&a->g.type==SO_SONG)rc=ru_from_song(&a->ru,&a->g.song,id);
     else rc=ru_motif(&a->ru,id);
