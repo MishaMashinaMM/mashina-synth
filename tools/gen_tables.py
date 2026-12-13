@@ -7,10 +7,12 @@ FS = 44100 Hz, control rate = every CTL (32) samples. All curves map a
 0..127 parameter value to the unit the DSP needs, plus a display table.
 """
 import math
+import os
 import sys
 from pathlib import Path
 
-FS = 44100
+FS = int(os.environ.get("STUDIO_INTERNAL_RATE", "44100"))
+assert FS in (22050, 44100)
 CTL = 32
 
 
@@ -31,7 +33,8 @@ def main(path):
     inc = []
     for p in range(128 * 16):
         f = 440.0 * 2 ** ((p / 16 - 69) / 12)
-        inc.append(min(int(f / FS * 2 ** 32), 0x7FFFFFFF))
+        inc.append(int(f / FS * 2 ** 32))
+    assert max(inc) <= 0xFFFFFFFF
     # stored as its top octave (1856..2047) shifted down: floor(floor(x) / 2^k) = floor(x / 2^k), so
     # pitch_inc(p) equals the 2048-entry table bit for bit (checked here); 7.4 KB less flash
     oct_ = inc[1856:2048]
@@ -59,6 +62,8 @@ def main(path):
     L += arr("LFO_INC", "uint32_t", [int(h * CTL / FS * 2 ** 32) for h in hz], 8)
     # filter cutoff 30 Hz .. 16 kHz
     fc = [30.0 * ((16000 / 30) ** (v / 127)) for v in range(128)]
+    if FS == 22050:
+        fc = [min(f, 0.45 * FS) for f in fc]
     L += arr("CUTOFF_HZ", "uint16_t", [int(round(f)) for f in fc])
     # trapezoidal (Simper) SVF: g = tan(pi fc / FS), Q12; stable at any cutoff/resonance
     L += arr("SVF_G", "uint16_t", [int(4096 * math.tan(math.pi * min(f, 0.45 * FS) / FS)) for f in fc])
