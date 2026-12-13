@@ -7,7 +7,7 @@ static ru_ui ru;static sr_rec recorder;
 static sm_note notes[512],takea[512],takeb[512];
 static se_occ occurrences[512];
 static uint8_t scratch[8192];
-static unsigned rects,texts,events;
+static unsigned rects,texts,panel_events;
 static void rect(void *ctx,int x,int y,int w,int h,uint16_t c){
     (void)ctx;(void)c;assert(x>=0&&y>=0&&w>0&&h>0&&x+w<=240&&y+h<=240);rects++;
 }
@@ -15,7 +15,7 @@ static void label(void *ctx,int x,int y,const char *s,uint16_t c){
     (void)ctx;(void)c;assert(x>=0&&y>=0&&y+7<=240&&x+6*(int)strlen(s)<=240);texts++;
 }
 static void outs(void *ctx,uint32_t tick,uint8_t t,uint8_t ch,uint8_t p,uint8_t v,uint16_t tok){
-    (void)ctx;(void)tick;(void)t;(void)ch;(void)p;(void)v;(void)tok;events++;
+    (void)ctx;(void)tick;(void)t;(void)ch;(void)p;(void)v;(void)tok;panel_events++;
 }
 static se_canvas cv={0,rect,label};
 static void fixture(void){
