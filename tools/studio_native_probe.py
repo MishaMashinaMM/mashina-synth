@@ -68,6 +68,11 @@ replace(p,"static uint32_t eng_vis(uint32_t n) { return ENGINE_ORDER[n % NENG_SH
         "static uint32_t eng_vis(uint32_t n) { (void)n; return 0u; }")
 p=SRC/"main.c"
 replace(p,"autosave_boot(boot_clean);","/* STUDIO compile-only: never restore a legacy session. */")
+# The SYNTH preferences callback belongs to its separate storage bridge.
+# STUDIO's probe has no persistent settings.
+replace(SRC/"ui_menu.c",
+        "ms_device_pref_changed(); /* SYNTH device preferences; never write legacy layout */",
+        "/* STUDIO probe: settings are volatile. */")
 # Native baseline picks the existing BLEP oscillators and exact filter
 # cache. Test alternatives separately once actual timing is available.
 p=ROOT/"studio/wave_table.inc"
