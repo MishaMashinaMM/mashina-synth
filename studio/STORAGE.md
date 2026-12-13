@@ -16,7 +16,64 @@ unused application flash is persistent storage. Native probe compiled
 features. RAM regions have separate purposes and are not additive
 guaranteed free heap.
 
-## Conservative candidate geometry (NOT approved flash write map)
+## Preferred candidate: rolling sector copy-on-write reserve
+
+User decision: maximize musical data capacity, reduce or eliminate the full
+second bank. Retain the dual-bank model below as a comparison, not the
+selected direction.
+
+73 sectors total: two alternating root/metadata sectors (8 KiB), 71
+interchangeable data sectors (284 KiB). Up to 64 mapped logical sectors
+(256 KiB), leaving seven physical sectors (28 KiB) for new versions.
+The seven spare sectors rotate; they are not a fixed second bank.
+Reserve 8 KiB of logical capacity for evolving allocator/directory/settings
+overhead, yielding 248 KiB planning content budget (253952 bytes).
+
+Root stores generation, logical-to-physical mapping with per-sector CRCs,
+and a pending motif-deletion ID. Root CRC and last-written commit marker.
+Write and verify replacement sectors first, then commit alternate root.
+No active mapped sector erased before root commits. Reclaim unreferenced
+sectors only after commit; orphan writes are safe to reuse after restart.
+At full allocation, at most seven replacement sectors per transaction;
+larger edits must be refused or redesigned into bounded transactions.
+No claim of arbitrary-sized atomic rewrites. Use packed variable-sized
+records, not one sector per motif. Need actual packed-object allocator,
+fragmentation/compaction policy, directory and C implementation.
+
+Cascade deletion may span every sector. Commit a pending deletion ID
+in root, immediately hide that motif and all its occurrences in every
+reader (library, length/usage calculations, playback, export, backups).
+Clean physical references and motif record incrementally in <=7-sector
+transactions; after verifying no stale references remain, clear pending
+ID. Prohibit ID reuse, additional deletes or incompatible writes until
+cleanup completes. Recovery resumes cleanup; the motif is logically gone
+from the first committed barrier. This avoids requiring the entire
+database to fit a transaction. Probe exercises reference filtering and
+cleanup only, not full object directory integration.
+
+Root sectors may become wear hotspots; investigate append-only root
+slots or rotating roots before production. Old root is not a full
+historical backup once unreferenced data sectors are reused. Model
+protects interrupted saves, not arbitrary media failures. Real flash
+geometry, write safety, partial erase behavior, full-pool operation,
+read scheduling and timing still require device verification.
+
+### Revised planning capacities
+
+Same metadata estimates as below (32 B/motif, 512 B/song, 4 B/ref):
+| motifs | songs | references | notes @ 4 B | @ 5 B | @ 6 B |
+|---:|---:|---:|---:|---:|---:|
+|512|12|4608|53248|42598|35498|
+|1000|16|6144|47296|37836|31530|
+|1000|24|9216|43200|34560|28800|
+
+Host test: python3 studio/storage_cow_probe.py. Exercises full logical
+pool, generation wrap, changes to up to seven logical sectors, oversize
+rejection, interruption checkpoints, retry, root corruption immediately
+after commit, and cascade across all 64 logical sectors. Does not write
+device flash. 248 KiB is an estimate, not a measured packed-object capacity.
+
+## Earlier dual-bank comparison (NOT approved flash write map)
 - A: [0x97000,0xBB000), 144 KiB.
 - B: [0xBB000,0xDF000), 144 KiB.
 - Spare: [0xDF000,0xE0000), 4 KiB (reserved, no use yet).
@@ -56,7 +113,7 @@ No fixed slot reservation; directory overhead grows with object count.
 Stable IDs for live objects; recycle only after all references deleted
 and transaction committed, never renumber other objects.
 
-## Capacity examples
+## Earlier dual-bank capacity examples
 136 KiB planning budget = 139264 bytes. Model 32 bytes metadata per motif,
 512 bytes per song including compact instrument/mixer data, and 4 bytes
 per occurrence. These metadata sizes require confirmation against final
