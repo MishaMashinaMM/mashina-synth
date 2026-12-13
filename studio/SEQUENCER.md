@@ -1,0 +1,110 @@
+# MASHINA STUDIO — sequencer design (agreed interaction model)
+
+Status: design and storage-format experiment; not a playable firmware.
+Reference: Kawai Q-80 owner's manual, printed pp. 109–116, 122–124:
+https://kawaius.com/wp-content/uploads/2019/04/Kawai-Q-80-MIDI-Sequencer-Manual.pdf
+Keep channel-independent musical phrases and references, and no overlapping
+motifs on one track. Unlike Q-80, use a global motif library, no direct
+song-track note recording, and place occurrences at absolute bar positions
+without shifting subsequent material. No third object called PATTERN.
+
+## Objects and playback
+- MOTIF: stable ID, name, 1–32 bars (initial proposed range), notes only:
+  pitch, velocity, start tick, duration. No CC recording/automation/macros.
+  Proposed initial timing: 4/4, 480 PPQN (1920 ticks/bar), other meters not
+  yet specified. Empty motifs are valid and retain duration.
+- SONG: six tracks (T1–T5 ANALOG, T6 percussion), independent ordered
+  nonoverlapping motif references (ID + start bar only), BPM and instrument,
+  volume, pan, MIDI channel, mute, track transpose (melodic only), FX settings.
+  No per-occurrence repeat/transpose/velocity. Song length is max occurrence
+  end, automatic; empty song has no playable bars.
+- One reference per occurrence; no copies of note events. MIDI file export
+  expands references into notes using song track routing and transpose.
+  Out-of-range transposed notes require defined handling, not wrap.
+- Short PLAY on SONG plays from independently selected K1 starting bar or
+  stops. Long PLAY starts/restarts from bar 1. Editing cursor, playback
+  start and playhead are independent. Seek into motifs with note chase
+  (reconstruct sustained notes and remaining duration). GLO monitor.
+- PLAY in MOTIF loops the selected phrase using the selected track.
+  Shared voice governor for all live, preview, backing and sequence sound;
+  voice admission never determines captured note events.
+
+## SEQ: SONG arrangement
+Six rows, eight one-bar columns per viewport initially. Motifs span
+adjacent columns by length, including across viewport boundaries;
+continuations select the complete occurrence. No same-track overlap.
+ALGORITHM selects track; SELECT moves one bar and scrolls pages; PRESET
+chooses existing motif, remembers last insertion independently of cursor
+and track. Short OCT+ inserts and advances by length; repeated presses
+create visible individual references. No overwrite or ripple insert.
+OCT- deletes entire selected occurrence, leaves gap. Long OCT- opens
+CLEAR PAGE / CLEAR TRACK / CANCEL: page clears all occurrences intersecting
+visible time range on selected track, including spill-over (warn);
+track clears all occurrences on that track. No original motif deletion.
+Long OCT+ toggles audition on; short OCT+ stops it without inserting.
+PRESET changes looping audition from beginning; ALGORITHM changes its
+monitor instrument. SELECT still moves editing cursor. PLAY exits audition
+and starts song. Arrangement changes disabled during audition; audition
+disabled during active song playback initially.
+
+## EDIT: MOTIF
+Piano roll: at least 16 visible pitches if legible, one-semitone scrolling,
+16 time divisions. ALGORITHM pitch, SELECT time, PRESET motif selection.
+OCT+ inserts, no automatic horizontal advance (chord entry); OCT- deletes.
+Note block width = duration, brightness = velocity, selected note outlined,
+footer exact values. K1 duration, K2 velocity, K3 visible grid
+(quarter/eighth/sixteenth/thirty-second/triplets), K4 fine timing offset.
+Empty cursor edits next insertion defaults, existing note edits that note.
+Remember insertion duration and velocity. Time viewport independent of
+stored resolution. Continuation markers for notes crossing viewport.
+Percussion labels for drum monitoring, note length does not control
+one-shot internal sound. Long OCT- CLEAR PAGE (all pitches across visible
+time, delete entire intersecting notes) / CLEAR MOTIF (all notes, keep
+ID/name/length/references) / CANCEL. Warn about referencing songs.
+
+## REC
+Record built-in keyboard and external USB/TRS/Bluetooth MIDI concurrently;
+live input only, never sequenced or backing notes. Capture raw pitch and
+velocity and note duration independently of sound engine admission.
+Track transpose affects monitored/exported notes, not raw motif data.
+OCT+/- change keyboard octave. PRESET selects motif, ALGORITHM monitor
+track, REC arms, PLAY starts/stops. Unarmed PLAY previews. K1 length,
+K2 quantize (off or grid including triplets; note starts only), K3 count-in
+off/1–4 bars, K4 mode. SINGLE additive one pass; OVERDUB additive looping
+(default); REPLACE looping fresh take per pass, previous takes not heard.
+Count-in first pass only. Preserve original on replace; stop offers current
+or last complete take, retry/cancel; scratch budget must be audited.
+Undo last overdub pass via proposed long REC, conditional on memory.
+Track overlapping input note ownership/source, close held notes safely at
+stop/loop boundaries, retain valid timing, reject overflow visibly.
+REC diagnostics voices, CPU, steals (reset per session).
+BACKING page: K1 song, K2 first bar, K3 last bar inclusive, K4 on/off.
+Use backing song's BPM and sound settings; silence its recording-track
+arrangement; selected track monitors recorded motif and live performance.
+Independent backing and recording loop lengths on common clock. Long REC
+from SONG sets backing song, selected track/bar and current motif length.
+Never modify backing arrangement automatically.
+
+## Libraries and SAVE
+EDIT library: ID/name/bars/notes/uses (occurrences across songs).
+K1 jump groups, K2 first-letter filter, K3 length, K4 all/used/unused;
+PRESET browses existing filtered IDs. SEQ library: ID/name/bars/BPM.
+Context SAVE: SAVE, SAVE AS NEW, RENAME, CREATE NEW, DELETE, CANCEL;
+dirty switch SAVE/DISCARD/CANCEL. New objects next free ID, no renumbering
+live objects; copy song references, copy motif notes when duplicating.
+Deleting song retains motifs. Deleting motif even when used is allowed:
+default CANCEL modal shows songs and references affected; confirmed
+delete atomically removes motif and all references, leaves gaps,
+recalculates song lengths and counters and updates remembered selection.
+Clear and resize leave identity intact; shorten leaves gaps (trim notes
+beyond end), extend only after checking all saved and dirty references
+for collision. Edits affect all occurrences. TRANSPOSE edit + SAVE AS NEW
+for independent variants. No fixed reservation per motif/song.
+
+## Unresolved implementation details
+Screen readability, exact meter options, maximum object counts and per-motif
+scratch capacity, note-chase/retrigger rules at loop boundaries, storage
+wear/compaction and power-loss recovery, rate-dependent audio/timing audit,
+hardware testing, and exact MIDI export/backup transport. Do not represent
+host tests as FM1 performance. No compatibility with other MASHINA
+storage formats is intended; first-install and backup policy required.
