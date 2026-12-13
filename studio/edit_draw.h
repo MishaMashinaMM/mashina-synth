@@ -5,7 +5,7 @@
 #ifndef STUDIO_EDIT_DRAW_H
 #define STUDIO_EDIT_DRAW_H
 #include "edit.h"
-#define SD_BG 0x1018u
+#define SD_BG 0x0863u
 #define SD_GRID 0x2947u
 #define SD_TEXT 0xe73cu
 #define SD_DIM 0x8c91u
@@ -29,7 +29,8 @@ static void sd_text(const se_canvas *c,int x,int y,const char *s,uint16_t col){
 static void sd_num(char *b,uint32_t n){
     char t[11];unsigned k=0,i=0;
     do{t[k++]=(char)('0'+n%10u);n/=10u;}while(n);
-    while(k)b[i++]=t[--k];b[i]=0;
+    while(k)b[i++]=t[--k];
+    b[i]=0;
 }
 static void sd_label(const se_canvas *c,int x,int y,const char *prefix,uint32_t n,uint16_t col){
     char b[32];unsigned i=0;
@@ -106,7 +107,10 @@ static void sd_song(const se_canvas *c,const se_song *e,uint32_t play_bar){
     for(j=0;j<8;j++){
         uint32_t bar=e->view+j;
         if(bar<65535)sd_label(c,x0+(int)j*cw,27,"",bar+1,SD_DIM);
-        if(bar==e->start&&e->length)sd_rect(c,x0+(int)j*cw+2,24,5,2,SD_WHITE);
+        if(bar==e->start&&e->length){
+            int x=x0+(int)j*cw+16;
+            sd_rect(c,x,24,5,1,SD_WHITE);sd_rect(c,x+1,25,3,1,SD_WHITE);sd_rect(c,x+2,26,1,1,SD_WHITE);
+        }
     }
     for(i=0;i<6;i++){
         int y=y0+(int)i*rh;sd_label(c,2,y+8,"T",i+1,i==e->track?SD_ACC:SD_TEXT);
@@ -124,11 +128,14 @@ static void sd_song(const se_canvas *c,const se_song *e,uint32_t play_bar){
         if((uint32_t)o.bar+o.bars>e->view+8u)sd_rect(c,x+w-3,y+2,2,rh-4,SD_WHITE);
         if(i==selected)sd_frame(c,x,y,w,rh-1,SD_WHITE);
     }
+    if(play_bar>=e->view&&play_bar<e->view+8u)
+        sd_rect(c,x0+(int)(play_bar-e->view)*cw,y0,1,150,SD_PLAY);
     sd_frame(c,x0+(int)(e->bar-e->view)*cw,y0+e->track*rh,cw,rh,SD_WHITE);
     sd_rect(c,0,190,240,1,SD_GRID);
     sd_label(c,4,195,"M ",e->pending,SD_ACC);sd_label(c,74,195,"BARS ",e->pending_bars,SD_TEXT);
     sd_label(c,146,195,"AT ",(uint32_t)e->bar+1,SD_TEXT);
-    sd_text(c,4,208,e->audition?"AUDITION - OCT+ STOP":"K1 START  OCT+ ADD  OCT- DEL",SD_DIM);
+    sd_text(c,4,207,e->pending_name,SD_ACC);
+    sd_text(c,108,207,e->audition?"AUDITION":"K1 START",SD_DIM);
     sd_text(c,4,224,"PLAY START  HOLD PLAY BAR 1",SD_ACC);
 }
 #endif
