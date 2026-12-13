@@ -1,0 +1,44 @@
+name: STUDIO native 22k compile audit
+on:
+  push:
+    branches: [studio-analog-probe]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git curl xz-utils
+          python3 -m pip install --break-system-packages Pillow fonttools
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.jieli
+            ~/fw-AC79_AIoT_SDK
+          key: jieli-ac79-v1.2.1
+      - name: Compiler
+        run: |
+          retry() { for d in 0 5 15 30; do sleep "$d"; "$@" && return 0; done; return 1; }
+          [ -x "$HOME/.jieli/toolchain/pi32v2/bin/clang" ] || retry sh tools/get_toolchain.sh "$HOME/.jieli"
+      - name: Prepare native 22k audio path and compile only
+        run: |
+          set -euo pipefail
+          export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain"
+          python3 tools/studio_native_probe.py
+          python3 tools/build_studio_native.py 2>&1 | tee studio-native.log
+          if find build -name '*.fwsc' -print | grep -q .; then
+            echo "Unexpected installable package"; exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studio-native-audit
+          path: |
+            studio-native.log
+            build/felucca.symbols.txt
