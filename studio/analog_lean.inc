@@ -3,6 +3,7 @@
  * Instruments, Juan Ignacio Antonucci). Included after analog_render
  * by the STUDIO-only disposable host probe. Not a hardware build.
  */
+#include "../../studio/wave_table.inc"
 static unsigned studio_lean_enabled = 1;
 static void studio_analog_render(track_t *t, voice_t *v, int32_t *out,
                                  uint32_t n, const vmod_t *m)
@@ -21,6 +22,11 @@ static void studio_analog_render(track_t *t, voice_t *v, int32_t *out,
     const unsigned audible1 = FS != 22050 || inc1 < 0x80000000u;
     const unsigned audible2 = FS != 22050 || inc2 < 0x80000000u;
     const uint32_t pw = wave == 4u ? an_pw(t, m) : 0;
+#if FS == 22050
+    const unsigned table_on = studio_table_enabled && (wave < 2u || wave == 4u);
+    const int16_t *tab1 = table_on ? studio_saw_table[studio_wave_bank(inc1)] : 0;
+    const int16_t *tab2 = table_on && m2 ? studio_saw_table[studio_wave_bank(inc2)] : 0;
+#endif
     uint32_t ph0 = v->ph[0], ph1 = v->ph[1];
     int32_t ic1 = v->s[0], ic2 = v->s[1], nst = v->s[2];
     /* Experimental open-filter fast path: not bit-identical to a
@@ -37,12 +43,18 @@ static void studio_analog_render(track_t *t, voice_t *v, int32_t *out,
     /* No waveform morph, extended oscillator family, or per-voice drive.
      * The inherited track mixer still owns the track distortion send. */
     for (uint32_t i = 0; i < n; ++i) {
-        int32_t a = !audible1 ? 0 : wave == 4u ? osc_pulse(ph0, inc1, pw)
-                               : an_osc(wave, ph0, inc1);
+        int32_t a = !audible1 ? 0 :
+#if FS == 22050
+                    tab1 ? studio_table_osc(wave,tab1,ph0,pw) :
+#endif
+                    wave == 4u ? osc_pulse(ph0, inc1, pw) : an_osc(wave, ph0, inc1);
         int32_t s = a;
         if (m2) {
-            int32_t b = !audible2 ? 0 : wave == 4u ? osc_pulse(ph1, inc2, pw)
-                                   : an_osc(wave, ph1, inc2);
+            int32_t b = !audible2 ? 0 :
+#if FS == 22050
+                        tab2 ? studio_table_osc(wave,tab2,ph1,pw) :
+#endif
+                        wave == 4u ? osc_pulse(ph1, inc2, pw) : an_osc(wave, ph1, inc2);
             s = mulq15(a, m1) + mulq15(b, m2);
             ph1 += inc2;
         }
