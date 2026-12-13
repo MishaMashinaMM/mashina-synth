@@ -21,7 +21,7 @@ skips the per-voice filter, with a deliberate timbral difference. The test
 patches are static. Track distortion remains inherited; lo-fi, simplified
 modulation and percussion are subsequent work.
 The old renderer remains the comparison baseline. Both use the original
-44.1 kHz clock and mixer in the baseline build. STUDIO's new standard is a fixed 22,050 Hz internal clock for all voices, tracks and mixer buses, with 44,100 Hz stereo output after a single stateful linear interpolation stage. There is no per-voice rate switch or full-rate fallback. The generated pitch, envelope, LFO and filter tables follow the internal clock. Filter cutoff is capped at 9,922.5 Hz, and above-Nyquist oscillators are silenced rather than folded into false fundamentals. CTL stays 32 internal frames, so the control tick is now about 1.45 ms; inherited fixed-tick and FX constants require audit before device integration. All six tracks in this first test are melodic.
+44.1 kHz clock and mixer in the baseline build. STUDIO's new standard is a fixed 22,050 Hz internal clock for all voices, tracks and mixer buses, with 44,100 Hz stereo output after a single stateful linear interpolation stage. There is no per-voice rate switch or full-rate fallback. The generated pitch, envelope, LFO and filter tables follow the internal clock. Filter cutoff is capped at 9,922.5 Hz, and above-Nyquist oscillators are silenced rather than folded into false fundamentals. CTL stays 32 internal frames, so the control tick is now about 1.45 ms; inherited fixed-tick and FX constants require audit before device integration. All six tracks in the original ANALOG regression remain melodic; the separate combined test uses five melodic tracks plus the percussion track.
 
 ## Compact oscillator experiment
 
@@ -132,11 +132,21 @@ closed/open hats, crash, ride and miscellaneous percussion. Incoming
 notes use a small GM-compatible drum map; hats choke with a short decay,
 and overload replaces the quietest envelope. The standalone host test
 checks each voice's tail, audible energy, choke behavior, eight concurrent
-hits and repeated-hit stress under undefined-behavior sanitizer. This is
-not yet connected to track 6, the shared admission governor or FM1 mixer.
-Sounds are initial approximations, not 808/909 replicas. A later native
-test must account for both melodic and percussion voices, effects and
-sequencer work in the same measured deadline.
+hits and repeated-hit stress under undefined-behavior sanitizer. Standalone test passed: 332 bytes kit state, 40 bytes per standalone voice.
+The integrated adapter now uses track 6 and the existing voice_t state
+words instead of a second kit allocator. Reserved ID 14 is used only in
+these disposable STUDIO checkouts; no legacy preset compatibility.
+The new drum descriptor uses the common weighted governor, one-shot
+note behavior, fade/panic and mix path. Drum voice weight stays at the
+conservative ANALOG reference cost until target timing is available.
+Native startup is five ANALOG tracks plus DRUM; the engine selection
+handler enforces the track roles. This remains a compile-only inherited
+UI, not the final sequencer interface. The combined test refreshes
+20+4 and 24+8 simultaneous voices and verifies shared budget reduction,
+panic, tail cleanup and hat choke. Sounds are initial approximations,
+not 808/909 replicas; timbre, relative levels and target performance
+require hardware tests. Effects are off in the combined benchmark.
+The 32-slot count is a ceiling, not a real-time guarantee.
 
 ## Sequencer design requirement (user request)
 
