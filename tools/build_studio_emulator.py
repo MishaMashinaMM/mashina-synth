@@ -16,10 +16,12 @@ compile_wasm(ROOT/"studio/emulator.c",wasm)
 dsp=OUT/"studio-dsp.wasm"
 with tempfile.TemporaryDirectory(prefix="studio-dsp-") as d:
     tmp=Path(d)
-    for name in ("firmware","tools","studio","tests"):
-        shutil.copytree(ROOT/name,tmp/name)
-    # Generate normal firmware assets in the disposable checkout.
-    run("python3","-c","from tools.build import generate; generate()",cwd=tmp)
+    shutil.copytree(ROOT,tmp,dirs_exist_ok=True,ignore=shutil.ignore_patterns(".git","build","node_modules","__pycache__"))
+    # Only DSP headers, no font fetch or packaging.
+    normal=tmp/"build/gen";normal.mkdir(parents=True)
+    run("python3","tools/gen_lyrics.py",normal/"felucca_lyrics.h",cwd=tmp)
+    run("python3","tools/gen_fm6_patches.py",normal/"felucca_fm6.h",cwd=tmp)
+    run("python3","tools/gen_drum_maps.py","firmware/src/gen_tables.c","firmware/src/song_dice.c",normal/"gen_drum_maps.h",normal/"dice_bars.h",normal/"gen_bass.h",cwd=tmp)
     run("python3","tools/studio_analog_probe.py",cwd=tmp)
     gen=tmp/"build/studio22";gen.mkdir(parents=True)
     run("python3","tools/gen_tables.py",gen/"felucca_tables.h",cwd=tmp,env={**os.environ,"STUDIO_INTERNAL_RATE":"22050"})
