@@ -47,7 +47,7 @@ sig = "static __attribute__((noinline)) uint32_t mc_split(uint32_t c1)"
 src = p.read_text()
 start = src.index(sig)
 body = src.index("{",start)
-src = src[:start] + '#include "../../studio/track_split.inc"\\n' + src[start:body+1] + """
+src = src[:start] + '#include "../../studio/track_split.inc"\n' + src[start:body+1] + """
 #if FS == 22050
     uint32_t cost22[6]={0};
     for(unsigned t=0;t<NPART && t<trk_live;++t){
