@@ -14,12 +14,11 @@ typedef struct {
     ss_store *s;sg_manager g;sl_library lib;sl_stats stats;
     sa_edit_memory work;sa_aux_memory aux;
     sr_rec recorder;ru_ui ru;sp_player player;
-    sm_note preview[SA_CAP]; /* separate only for stored motif audition */
     uint16_t preview_n,preview_id;uint8_t preview_bars;
     uint16_t last_motif,last_song;
     uint16_t ref_base[6];
     sp_sink sink;void *ctx;
-    uint32_t frac;uint8_t page,menu_from,menu_choice,monitor,loop,rec_after,back_after,review_choice;
+    uint8_t page,menu_from,menu_choice,monitor,loop,rec_after,back_after,review_choice;
     int error;
 } sa_app;
 static uint8_t sa_edit_page(const sa_app *a){return a->g.type==SO_SONG?SA_SONG:SA_MOTIF;}
@@ -56,7 +55,7 @@ static int sa_read_preview(sa_app *a,uint16_t id){
     if((rc=sm_mopen(a->s,id,&m)))return rc;
     if(m.count>SA_CAP)return SS_FULL;
     sm_iter_init(&it,&m);
-    for(i=0;i<m.count;i++)if((rc=sm_next(a->s,&it,&a->preview[i])))return rc;
+    for(i=0;i<m.count;i++)if((rc=sm_next(a->s,&it,&a->aux.take[i])))return rc;
     a->preview_n=m.count;a->preview_bars=m.bars;a->preview_id=id;return SS_OK;
 }
 static int sa_loop_start(sa_app *a,unsigned kind){
@@ -66,7 +65,7 @@ static int sa_loop_start(sa_app *a,unsigned kind){
     else {
         uint16_t id=kind==2?a->g.song.pending:a->ru.cfg.motif;
         if((rc=sa_read_preview(a,id)))return rc;
-        n=a->preview;count=a->preview_n;bars=a->preview_bars;
+        n=a->aux.take;count=a->preview_n;bars=a->preview_bars;
         if(kind==2){track=a->g.song.track;bpm=a->g.song.bpm;}
         else{track=a->ru.cfg.track;bpm=a->ru.cfg.bpm;}
     }
