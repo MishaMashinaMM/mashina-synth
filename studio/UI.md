@@ -21,3 +21,19 @@ Still to discuss page by page: REC/BACKING/REVIEW layout, editor pitch/time
 density and footer values, library paging, HOME navigation, GLO subpages,
 monitor readability and live page navigation. Do not treat the first pass
 as a final hardware-validated UI. Storage schema unchanged.
+
+## SEL refinement (Trial 08)
+- Three pages: SEL 1/3 (preset, volume, pan, mute), OSC 2/3
+  (wave, detune, oscillator mix, noise), FLT 3/3
+  (cutoff, resonance, interval, unavailable K4).
+- SELECT moves directly between the three subpages. Short SEL cycles
+  them when already inside SEL; from another screen it recalls the last
+  subpage for this session. Hold SEL to return to 1/3.
+- ALGORITHM selects T1–T6. All six tracks appear in the instrument header;
+  selected track has accent fill; muted tracks have an underline.
+- Preset name remains visible. An asterisk next to it identifies a patch
+  differing from the preset defaults. Song dirty state remains separate.
+- T6 remains a fixed kit; only its supported controls are editable.
+- No DSP, song format, factory bank or maximum capacity changes.
+- Instrument edits while transport runs remain locked for now; safe live
+  page navigation and live mixing will be handled in a separate pass.

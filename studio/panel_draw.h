@@ -56,11 +56,11 @@ static void sd_col_text(const se_canvas *c,unsigned k,int y,const char *text,uin
 }
 static void sd_vbar(const se_canvas *c,unsigned k,const char *title,int value,int lo,int hi,const char *label){
     int x=4+(int)k*60,y=55,h=128,fill,zero;
-    sd_rect(c,x,y,52,h,SD_GRID);
-    sd_col_text(c,k,38,title,SD_TEXT);
-    sd_col_text(c,k,193,label,SD_WHITE);
+    sd_rect(c,x,y,52,h,hi>lo?SD_GRID:SD_BG);
+    sd_col_text(c,k,38,title,hi>lo?SD_TEXT:SD_DIM);
+    sd_col_text(c,k,193,label,hi>lo?SD_WHITE:SD_DIM);
     {char b[3]={'K',(char)('1'+k),0};sd_col_text(c,k,207,b,SD_DIM);}
-    if(hi<=lo)return;
+    if(hi<=lo){sd_frame(c,x,y,52,h,SD_GRID);return;}
     value=se_clamp(value,lo,hi);
     fill=(int)((int32_t)(value-lo)*(h-2)/(hi-lo));
     if(lo<0&&hi>0){

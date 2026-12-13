@@ -53,7 +53,9 @@ static uint16_t sd_vel(unsigned v){return (uint16_t)(((2u+v*8u/127u)<<11)|((15u+
 static void sd_header(const se_canvas *c,const char *kind,uint16_t id,const char *name,int dirty){
     sd_rect(c,0,0,240,240,SD_BG);
     sd_text(c,4,4,kind,SD_ACC);sd_label(c,58,4,"#",id,SD_TEXT);
-    sd_text(c,110,4,name,SD_TEXT);if(dirty)sd_text(c,232,4,"*",SD_WHITE);
+    /* Reserve battery and dirty marker columns even without native overlay. */
+    {char b[17];unsigned n=0;while(n<16&&name[n]){b[n]=name[n];n++;}b[n]=0;sd_text(c,110,4,b,SD_TEXT);}
+    if(dirty)sd_text(c,232,4,"*",SD_WHITE);
     sd_rect(c,0,15,240,1,SD_GRID);
 }
 /* Standard 4-column header reserve: battery 210..229, dirty at 232.

@@ -208,4 +208,34 @@ static void parameter_pages(void){
     for(i=0;i<5;i++)sd_battery(&cv,i);
     puts("Vertical parameter columns: all six tracks, endpoints, battery and canvas bounds passed");
 }
-int main(void){cold_format();parameter_pages();play_modes();libraries();management();rec_ui();assert(rects>50&&texts>50);printf("Panel bounds passed: %u rectangles, %u labels; catalog %zu B, manager %zu B, REC UI %zu B\n",rects,texts,sizeof lib,sizeof g,sizeof ru);return 0;}
+static void instrument_navigation(void){
+    sm_song saved;sm_track t;st_patch patch;
+    fixture();assert(sa_init(&cold_app,&store,outs,0)==SS_OK);
+    assert(sa_open(&cold_app,SO_SONG,1,0)==SS_OK);
+    assert(sa_key(&cold_app,SA_SEL,0)==SS_OK&&cold_app.page==SA_INST);
+    assert(sa_key(&cold_app,SA_SEL,0)==SS_OK&&cold_app.page==SA_OSC);
+    assert(sa_knob(&cold_app,SE_SELECT,1)==SS_OK&&cold_app.page==SA_FILTER);
+    assert(sa_key(&cold_app,SA_ENV_KEY,0)==SS_OK&&cold_app.page==SA_ENV);
+    assert(sa_key(&cold_app,SA_SEL,0)==SS_OK&&cold_app.page==SA_FILTER);
+    assert(sa_key(&cold_app,SA_SEL,1)==SS_OK&&cold_app.page==SA_INST);
+    assert(sa_knob(&cold_app,SE_ALGORITHM,3)==SS_OK&&cold_app.g.song.track==3);
+    assert(!cold_app.g.song.dirty);
+    assert(sa_knob(&cold_app,SE_K1,1)==SS_OK&&!sa_patch_modified(&cold_app,3));
+    t=cold_app.g.song.t[3];
+    assert(sa_knob(&cold_app,SE_K2,-12)==SS_OK&&cold_app.g.song.t[3].volume==t.volume-12);
+    assert(sa_knob(&cold_app,SE_SELECT,1)==SS_OK&&cold_app.page==SA_OSC);
+    assert(sa_knob(&cold_app,SE_K3,1)==SS_OK&&sa_patch_modified(&cold_app,3));
+    patch=cold_app.g.song.patch[3];sa_draw(&cold_app,&cv);
+    assert(sa_knob(&cold_app,SE_ALGORITHM,2)==SS_OK&&cold_app.g.song.track==5);
+    assert(sa_knob(&cold_app,SE_K1,1)==SS_BAD);
+    assert(sa_key(&cold_app,SA_SEL,1)==SS_OK&&cold_app.page==SA_INST);
+    assert(sa_knob(&cold_app,SE_K4,1)==SS_OK&&cold_app.g.song.t[5].mute);
+    sa_draw(&cold_app,&cv);
+    assert(sg_save(&cold_app.g,0)==SS_OK&&sm_sopen(&store,1,&saved)==SS_OK);
+    assert(!memcmp(&patch,&saved.patch[3],sizeof patch)&&saved.t[5].mute);
+    assert(sa_key(&cold_app,SA_SEL,0)==SS_OK&&cold_app.page==SA_OSC);
+    assert(sa_knob(&cold_app,SE_ALGORITHM,-2)==SS_OK&&sa_patch_modified(&cold_app,3));
+    assert(!cold_app.g.song.dirty);
+    puts("SEL page recall, direct page selection, track isolation, edited-preset mark, drum guard and song patch save passed");
+}
+int main(void){cold_format();parameter_pages();instrument_navigation();play_modes();libraries();management();rec_ui();assert(rects>50&&texts>50);printf("Panel bounds passed: %u rectangles, %u labels; catalog %zu B, manager %zu B, REC UI %zu B\n",rects,texts,sizeof lib,sizeof g,sizeof ru);return 0;}

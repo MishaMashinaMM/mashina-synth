@@ -28,7 +28,7 @@ typedef struct {
     uint32_t transport_serial,motif_revision;
     uint16_t song_start;
     uint8_t song_remaining,song_infinite;
-    uint8_t page,menu_from,menu_choice,monitor,loop,rec_after,back_after,review_choice;
+    uint8_t page,sel_page,menu_from,menu_choice,monitor,loop,rec_after,back_after,review_choice;
     int error;
 } sa_app;
 static uint8_t sa_edit_page(const sa_app *a){return a->g.type==SO_SONG?SA_SONG:SA_MOTIF;}
@@ -46,6 +46,15 @@ static const st_patch *sa_patch(const sa_app *a,unsigned track){
 }
 static unsigned sa_selected_track(const sa_app *a){
     return a->page==SA_REC?a->ru.cfg.track:a->g.type==SO_SONG?a->g.song.track:a->monitor;
+}
+static const uint8_t sa_sel_pages[3]={SA_INST,SA_OSC,SA_FILTER};
+static int sa_on_sel(const sa_app *a){return a->page==SA_INST||a->page==SA_OSC||a->page==SA_FILTER;}
+static unsigned sa_sel_index(const sa_app *a){return a->page==SA_OSC?1u:a->page==SA_FILTER?2u:0u;}
+static void sa_sel_set(sa_app *a,unsigned page){a->sel_page=(uint8_t)page;a->page=sa_sel_pages[page];}
+static int sa_patch_modified(const sa_app *a,unsigned track){
+    sm_track t=sa_track(a,track);st_patch ref;
+    st_default(&ref,track,t.preset);
+    return memcmp(&ref,sa_patch(a,track),sizeof ref)!=0;
 }
 static const uint8_t sa_param_page[5][4]={{0,1,2,3},{4,5,6,255},{7,8,9,10},{11,12,13,255},{14,15,16,17}};
 static const char *const sa_param_names[ST_PATCH_N]={"WAVE","DETUNE","OSC MIX","NOISE","CUTOFF","RES","INTERVAL","ATK","DEC","SUS","REL","RATE","PITCH","FILTER","DIST","CHORUS","DELAY","REVERB"};
@@ -178,6 +187,10 @@ static int sa_knob(sa_app *a,uint8_t k,int32_t d){
         }
         return ru_knob(&a->ru,k,d);
     }
+    if(sa_on_sel(a)&&k==SE_SELECT){
+        if(sa_locked(a))return SS_BUSY;
+        sa_sel_set(a,(unsigned)se_clamp((int32_t)sa_sel_index(a)+se_clamp(d,-2,2),0,2));return SS_OK;
+    }
     if(a->page>=SA_OSC&&a->page<=SA_FX){
         unsigned t=sa_selected_track(a),p;st_patch *patch=a->g.type==SO_SONG?&a->g.song.patch[t]:&a->standalone_patch[t];
         if(sa_locked(a))return SS_BUSY;
@@ -185,13 +198,14 @@ static int sa_knob(sa_app *a,uint8_t k,int32_t d){
         if(k<SE_K1||k>SE_K4)return SS_BAD;
         p=sa_param_page[a->page-SA_OSC][k-SE_K1];
         if(p>=ST_PATCH_N||(t==5&&p<14))return SS_BAD;
-        patch->v[p]=(int8_t)se_clamp(patch->v[p]+se_clamp(d,-127,127),st_lo[p],st_hi[p]);
-        if(a->g.type==SO_SONG)a->g.song.dirty=1;
+        {int8_t old=patch->v[p];patch->v[p]=(int8_t)se_clamp(old+se_clamp(d,-127,127),st_lo[p],st_hi[p]);
+         if(old!=patch->v[p]&&a->g.type==SO_SONG)a->g.song.dirty=1;}
         return SS_OK;
     }
     if(a->page==SA_INST||a->page==SA_ROUTE){
         uint8_t track=a->g.type==SO_SONG?a->g.song.track:a->monitor;
         sm_track *t=a->g.type==SO_SONG?&a->g.song.t[track]:&a->standalone[track];
+        sm_track old_track=*t;
         if(sa_locked(a))return SS_BUSY;
         d=se_clamp(d,-127,127);
         if(k==SE_ALGORITHM){
@@ -214,7 +228,7 @@ static int sa_knob(sa_app *a,uint8_t k,int32_t d){
             else if(k==SE_K2)t->transpose=(int8_t)se_clamp(t->transpose+d,track==5?0:-36,track==5?0:36);
             else return SS_BAD;
         }
-        if(a->g.type==SO_SONG)a->g.song.dirty=1;
+        if(a->g.type==SO_SONG&&memcmp(&old_track,t,sizeof *t))a->g.song.dirty=1;
         return SS_OK;
     }
     if(a->page==SA_MIX&&a->g.type==SO_SONG){
@@ -317,7 +331,7 @@ static int sa_key(sa_app *a,uint8_t key,int hold){
         return sa_page_editor(a,type);
     }
     if(key==SA_REC_KEY)return sa_enter_rec(a,hold&&a->g.type==SO_SONG);
-    if(key==SA_SEL){a->page=hold?SA_OSC:a->page==SA_INST?SA_OSC:a->page==SA_OSC?SA_FILTER:SA_INST;return SS_OK;}
+    if(key==SA_SEL){sa_sel_set(a,hold?0u:sa_on_sel(a)?(sa_sel_index(a)+1u)%3u:a->sel_page);return SS_OK;}
     if(key==SA_ENV_KEY){a->page=SA_ENV;return SS_OK;}
     if(key==SA_LFO_KEY){a->page=SA_LFO;return SS_OK;}
     if(key==SA_FX_KEY){a->page=SA_FX;return SS_OK;}
@@ -381,6 +395,19 @@ static int sa_input(sa_app *a,uint16_t source,uint8_t ch,uint8_t pitch,uint8_t v
     if(!ru_active(&a->ru))return SS_OK;
     return ru_input(&a->ru,a->recorder.tick,source,ch,pitch,vel);
 }
+static void sa_instrument_header(const sa_app *a,const se_canvas *c,const char *title,unsigned track){
+    sm_track t=sa_track(a,track);
+    const char *context=a->g.type==SO_SONG?(track==5?"SONG DRUM":"SONG ANALOG"):(track==5?"MOTIF DRUM":"MOTIF ANALOG");
+    sd_header(c,title,sg_id(&a->g),context,sg_dirty(&a->g));
+    sd_text(c,4,22,track==5?"STUDIO KIT":st_names[t.preset<ST_PATCH_BANK?t.preset:0],SD_TEXT);
+    if(sa_patch_modified(a,track))sd_text(c,108,22,"*",SD_ACC);
+    for(unsigned i=0;i<6;i++){
+        int x=124+(int)i*19;char n[3]={'T',(char)('1'+i),0};sm_track m=sa_track(a,i);
+        sd_rect(c,x,19,18,13,i==track?SD_ACC:SD_GRID);
+        sd_text(c,x+3,22,n,i==track?SD_BG:m.mute?SD_DIM:SD_TEXT);
+        if(m.mute)sd_rect(c,x+2,30,14,1,i==track?SD_BG:SD_DIM);
+    }
+}
 static void sa_draw(const sa_app *a,const se_canvas *c){
     if(a->g.modal){sd_modal(c,&a->g);return;}
     if(a->page==SA_REC&&a->recorder.state==SR_REVIEW){sd_review(c,&a->ru);return;}
@@ -412,12 +439,10 @@ static void sa_draw(const sa_app *a,const se_canvas *c){
     case SA_STORAGE:sd_storage(c,&a->stats);break;
     case SA_SAVE:sd_menu(c,&a->g,a->menu_choice);break;
     case SA_OSC:case SA_FILTER:case SA_ENV:case SA_LFO:case SA_FX:{
-        static const char *const titles[]={"OSC","FILTER","ENV","LFO","FX"};
+        static const char *const titles[]={"OSC 2/3","FLT 3/3","ENV","LFO","FX"};
         static const char *const waves[]={"SAW","SQR","TRI","SIN","PWM"};
         unsigned t=sa_selected_track(a),page=a->page-SA_OSC,i;const st_patch *p=sa_patch(a,t);char b[16];
-        sd_header(c,titles[page],sg_id(&a->g),t==5?"DRUM":"ANALOG",sg_dirty(&a->g));
-        sd_label(c,4,22,"T",t+1,SD_ACC);
-        sd_text(c,40,22,t==5?"STUDIO KIT":st_names[sa_track(a,t).preset<ST_PATCH_BANK?sa_track(a,t).preset:0],SD_TEXT);
+        sa_instrument_header(a,c,titles[page],t);
         for(i=0;i<4;i++){
             unsigned n=sa_param_page[page][i];int v;
             if(n>=ST_PATCH_N||(t==5&&n<14)){sd_vbar(c,i,"- ",0,0,0,"-");continue;}
@@ -426,13 +451,11 @@ static void sa_draw(const sa_app *a,const se_canvas *c){
             if(st_lo[n]<0)sd_signed(b,v);else sd_num(b,(unsigned)v);
             sd_vbar(c,i,sa_param_names[n],v,st_lo[n],st_hi[n],b);
         }
-        sd_footer(c,"ALGORITHM TRACK / HOME BACK");break;}
+        sd_footer(c,sa_on_sel(a)?"SELECT PAGE / ALGORITHM TRACK":"ALGORITHM TRACK / HOME BACK");break;}
     case SA_INST:case SA_ROUTE:{
         uint8_t track=a->g.type==SO_SONG?a->g.song.track:a->monitor;
         sm_track t=sa_track(a,track);char b[16];unsigned preset=t.preset<ST_PATCH_BANK?t.preset:0;
-        sd_header(c,a->page==SA_INST?"SEL":"ROUTING",sg_id(&a->g),track==5?"DRUM":"ANALOG",sg_dirty(&a->g));
-        sd_label(c,4,22,"T",track+1,SD_ACC);
-        sd_text(c,40,22,track==5?"STUDIO KIT":st_names[preset],SD_TEXT);
+        sa_instrument_header(a,c,a->page==SA_INST?"SEL 1/3":"ROUTING",track);
         if(a->page==SA_INST){
             sd_num(b,preset+1);sd_vbar(c,0,"PRESET",preset,0,track==5?0:ST_PATCH_BANK-1,track==5?"KIT":b);
             sd_num(b,t.volume);sd_vbar(c,1,"VOLUME",t.volume,0,127,b);
@@ -443,7 +466,7 @@ static void sa_draw(const sa_app *a,const se_canvas *c){
             sd_signed(b,t.transpose);sd_vbar(c,1,"TRANSPOSE",t.transpose,track==5?0:-36,track==5?0:36,b);
             sd_vbar(c,2,"ENGINE",0,0,0,track==5?"DRUM":"ANALOG");sd_vbar(c,3,"-",0,0,0,"-");
         }
-        sd_footer(c,"ALGORITHM TRACK / BACK");break;}
+        sd_footer(c,a->page==SA_INST?"SELECT PAGE / ALGORITHM TRACK":"ALGORITHM TRACK / HOME BACK");break;}
     case SA_MIX:{char b[16];const se_song *e=&a->g.song;const sm_track *t=&e->t[e->track];
         sd_header(c,"MIXER",e->id,e->name,e->dirty);sd_label(c,4,22,"T",e->track+1,SD_ACC);
         sd_num(b,e->bpm);sd_vbar(c,0,"BPM",e->bpm,20,300,b);
