@@ -124,6 +124,31 @@ The build calls only the inherited application generator/compiler/linker
 and checks, including MMIO, RAM and pool headroom, call reach and XIP slot.
 No installable image is distributed; CI uploads logs and symbol inventory.
 
+## Procedural percussion prototype
+
+Independent 22,050 Hz fixed-point kit with eight one-shot voice slots,
+no sample ROM and no heap. Nine sound families: kick, snare, clap, tom,
+closed/open hats, crash, ride and miscellaneous percussion. Incoming
+notes use a small GM-compatible drum map; hats choke with a short decay,
+and overload replaces the quietest envelope. The standalone host test
+checks each voice's tail, audible energy, choke behavior, eight concurrent
+hits and repeated-hit stress under undefined-behavior sanitizer. This is
+not yet connected to track 6, the shared admission governor or FM1 mixer.
+Sounds are initial approximations, not 808/909 replicas. A later native
+test must account for both melodic and percussion voices, effects and
+sequencer work in the same measured deadline.
+
+## Sequencer design requirement (user request)
+
+Study the Kawai Q-80 motif-based sequencer when we reach event storage.
+Reuse independently stored, variable-length polyphonic motifs through
+song arrangement references, rather than duplicating MIDI events.
+Investigate per-reference repeat/transpose and per-track motif chains;
+shared tempo and MIDI file export expand those references to linear
+events. Verify the Q-80's actual workflow/manual before finalizing the
+STUDIO data format. Design editing, copy-on-write variations, reference
+integrity and memory budgets together. No sequencer implementation yet.
+
 ## Reproduce (fresh disposable checkout only)
 
 ```sh
