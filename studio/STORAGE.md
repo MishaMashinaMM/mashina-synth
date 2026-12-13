@@ -37,8 +37,8 @@ sectors only after commit; orphan writes are safe to reuse after restart.
 At full allocation, at most seven replacement sectors per transaction;
 larger edits must be refused or redesigned into bounded transactions.
 No claim of arbitrary-sized atomic rewrites. Use packed variable-sized
-records, not one sector per motif. Need actual packed-object allocator,
-fragmentation/compaction policy, directory and C implementation.
+records, not one sector per motif. The first packed-object C implementation is described below; full
+compaction, indexing and HAL integration remain open.
 
 Cascade deletion may span every sector. Commit a pending deletion ID
 in root, immediately hide that motif and all its occurrences in every
@@ -72,6 +72,54 @@ pool, generation wrap, changes to up to seven logical sectors, oversize
 rejection, interruption checkpoints, retry, root corruption immediately
 after commit, and cascade across all 64 logical sectors. Does not write
 device flash. 248 KiB is an estimate, not a measured packed-object capacity.
+
+## Portable C core: first implementation
+
+Files: store.h (transactional logical sectors, explicit read/erase/program
+callbacks), objects.h (variable-sized packed records and free extents),
+music.h (adaptive note encoding, song metadata, validation and deletion),
+play.h (six independent streaming tracks and rational transport clock).
+
+Host C test: tests/studio_core_probe.c, compiled with ASan and UBSan.
+First successful run (49107360281) measured 1000 two-bar motifs of 32
+short grid-aligned notes each, 16 songs with 64 refs per track (6144
+references), in 46 mapped sectors (184 KiB). 12-byte extent headers,
+20-byte motif headers and provisional 68-byte song headers (name, BPM,
+six tracks' counts, MIDI channels, transpose, mute, preset, volume, pan).
+This is not the final patch/FX representation. 4-byte notes in fixture;
+arbitrary performance may use 5 or 6 bytes. 4464 bytes store state and
+2456 bytes player state on 64-bit host, excluding stack, caller encode
+buffer, editor/REC state and I/O queues. 256 independent note-off slots;
+not a synth polyphony promise. Overflow stops playback explicitly.
+
+Tests verify six-track playback, starts within a motif (note chase
+with fresh attack), MIDI channel and transpose, note-off before note-on,
+exact clock over 1000 1-ms advances, automatic length, overlap rejection,
+motif extension rejection, restart during cascade cleanup and safe ID
+reuse. 21 injected partial erase/program failures in a single-object
+save each recover and permit retry. No actual FM1 writes.
+
+Deletion barrier hides ID immediately; cleanup currently zeroes reference
+IDs one at a time in durable transactions, then frees motif and clears
+barrier. Zero-ID tombstones excluded by song validation and playback;
+song resave with canonical list reclaims them. Optimize batching and
+automatic compaction before production. Free extents reuse and adjacent
+free spans coalesce on allocation; no relocating compactor yet. Large
+or fragmented edits can fail despite sufficient aggregate space. At
+full pool, seven physical spare sectors bound atomic replacement size.
+C store open checks root and sector CRCs, rejects unknown layout, never
+autoformats. No real flash HAL bindings. Do not connect to FM1 until
+root wear, fault injection, device read latency and write guards audited.
+Current playback reads objects via linear scan; add compact index and
+read-ahead, avoid direct reads/audio ISR. Playback edits stop on generation
+change; target integration must serialize main-loop reads and writes.
+No recording engine, UI, external MIDI output or synth sink binding yet.
+
+The native compile workflow additionally builds a separate JieLi
+sequencer-core object, intentionally not linked into the playable image.
+Final flash audit should maximize usable persistent storage, including
+possible application-slot reclamation only after packaging/OTA audit.
+GLO STORAGE page to show used/free bytes, motifs, songs and note count.
 
 ## Earlier dual-bank comparison (NOT approved flash write map)
 - A: [0x97000,0xBB000), 144 KiB.
