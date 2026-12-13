@@ -15,6 +15,9 @@ build.VERSION="STUDIO-PROBE"
 build.generate()
 subprocess.run([sys.executable,str(ROOT/"tools/gen_studio_waves.py"),
                 str(build.GEN/"studio_waves.h")],check=True)
+build.tc("cc", *build.CFLAGS, "-std=c99", "-c", ROOT/"tests/studio_core_native.c",
+         "-o", build.OUT/"studio_core_native.o")
+print("STUDIO sequencer core target object compiled (not linked, no HAL binding)")
 image,syms,dis,rt=build.build_app()
 errors,notes=build.check(image,syms,dis,rt)
 errors+=build.mmio_check()
