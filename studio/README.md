@@ -69,6 +69,61 @@ resets states; live edit smoothing remains to be developed. The test
 checks bounded step response at every integer cutoff and compares
 sustained low-resonance performance. No hardware timing claim.
 
+## Native 22 kHz compile audit and dual-core partition
+
+Filter CI f1550b5 passed: exact cache audio digests matched all four
+reference workloads. Low-resonance 32-voice original/cache/fastfilter
+timings were 130.38/129.47/125.11 ns per output frame on the host.
+Select the calculated oscillator and exact cached T-SVF as the conservative
+native baseline; no quality-changing filter or table oscillator is mandatory.
+
+The native probe preserves the I2S DMA geometry: 128 stereo frames per
+half at nominal 44.1 kHz (actual codec clock approximately 44.118 kHz).
+Two internal blocks of 32 frames at 22.05 kHz produce 128 output frames.
+The hardware interrupt still owns output scaling, metronome, mono and
+scope. The CPU load/peak meters and all deadline thresholds use the
+44.1 kHz output domain, not the new synthesis FS. Existing two-core
+dispatch, join, timeout/fault handling, adaptive weighted governor and
+emergency shedding remain in place. Dual-core ceiling is 32, admission
+still starts at the inherited 12 reference voices; no host test budget
+override in native code. Native build intentionally disables USB audio,
+flash persistence, OTA and BLE to establish a compile-only baseline;
+wired MIDI and CDC remain selected. These are probe exclusions, not final
+STUDIO feature decisions. No loader, package, installer or deploy job.
+
+The scheduler chooses the minimum predicted peak workload over all
+whole-track assignments, accounting for shared FX on core 1 and using
+existing smoothed track timing and voice estimates. Ties retain the
+previous assignment. This does not split voices within one track.
+The host checks 20,000 cost distributions against exhaustive reference,
+plus a split-versus-serial PCM digest with the same admission cap.
+Real parallel execution, scheduler overhead, and CPU timing still
+require device validation.
+
+Remaining rate audit before a playable build: inherited delay/reverb
+line lengths and modulation constants (fx.c), duck hold (1103 samples),
+global EQ tail (192 blocks), envelope and glide fixed-tick constants,
+MIDI clock measurement and timing queues, USB audio resampler and
+metronome integration, UI display/console timing, old startup/engine
+menus and boot storage. Some are already expressed in FS, others assume
+44.1 kHz or 32-frame hardware blocks. Do not treat this compile audit as
+a complete hardware or sound-quality validation. Existing source for
+unreachable legacy engines remains and linked symbols will reveal what
+must be removed for a later dedicated UI. No sequencing or drum engine
+yet.
+
+Native compile-only reproduction (fresh disposable checkout with
+JieLi toolchain installed and JIELI_TOOLCHAIN set):
+
+```sh
+python3 tools/studio_native_probe.py
+python3 tools/build_studio_native.py
+```
+
+The build calls only the inherited application generator/compiler/linker
+and checks, including MMIO, RAM and pool headroom, call reach and XIP slot.
+No installable image is distributed; CI uploads logs and symbol inventory.
+
 ## Reproduce (fresh disposable checkout only)
 
 ```sh
@@ -90,6 +145,7 @@ for n in 24 32; do
   build/studio22_probe lean "$n"
   build/studio22_probe table "$n"
   build/studio22_probe cache "$n"
+  build/studio22_probe cache "$n" serial
   for mode in lean cache fastfilter; do
     build/studio22_probe "$mode" "$n" lowres
   done
