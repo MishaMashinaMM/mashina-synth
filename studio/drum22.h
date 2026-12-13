@@ -5,7 +5,9 @@
 #ifndef STUDIO_DRUM22_H
 #define STUDIO_DRUM22_H
 #include <stdint.h>
+#ifndef STUDIO_DRUM_EMBEDDED
 #include <string.h>
+#endif
 #define SD_RATE 22050u
 #define SD_VOICES 8u
 #define SD_PHASE(hz) ((uint32_t)((UINT64_C(4294967296)*(hz))/SD_RATE))
@@ -47,6 +49,28 @@ static inline unsigned sd_kind(unsigned note)
     }
 }
 static inline void sd_init(sd_kit *kit){memset(kit,0,sizeof *kit);}
+static inline void sd_start(sd_voice *v,unsigned note,unsigned velocity,uint32_t age)
+{
+    unsigned kind=sd_kind(note);
+    memset(v,0,sizeof *v);
+    v->active=1;v->kind=(uint8_t)kind;
+    v->velocity=(uint8_t)(velocity>127u?127u:velocity);
+    v->age=age;v->noise=UINT32_C(0x9e3779b9)^v->age;
+    if(!v->noise)v->noise=1;
+    v->env=UINT32_C(1)<<24;
+    v->pitchenv=UINT32_C(1)<<24;
+    switch(kind){
+    case SD_KICK:v->target=SD_PHASE(49);v->inc=SD_PHASE(155);v->decay=9;break;
+    case SD_SNARE:v->target=SD_PHASE(170);v->inc=SD_PHASE(205);v->decay=8;break;
+    case SD_CLAP:v->decay=8;break;
+    case SD_TOM:v->target=SD_PHASE(75+(note-41)*8);v->inc=v->target+SD_PHASE(60);v->decay=9;break;
+    case SD_CLOSED:v->decay=7;break;
+    case SD_OPEN:v->decay=9;break;
+    case SD_CRASH:v->decay=11;break;
+    case SD_RIDE:v->decay=10;break;
+    default:v->target=SD_PHASE(230+(note%12)*17);v->inc=v->target;v->decay=8;break;
+    }
+}
 static inline void sd_hit(sd_kit *kit,unsigned note,unsigned velocity)
 {
     if(!velocity || note>127u)return;
@@ -67,25 +91,9 @@ static inline void sd_hit(sd_kit *kit,unsigned note,unsigned velocity)
         ++kit->steals;
     }
     sd_voice *v=&kit->v[slot];
-    memset(v,0,sizeof *v);
-    v->active=1;v->kind=(uint8_t)kind;
-    v->velocity=(uint8_t)(velocity>127u?127u:velocity);
-    v->age=++kit->age;v->noise=UINT32_C(0x9e3779b9)^v->age;
-    if(!v->noise)v->noise=1;
-    v->env=UINT32_C(1)<<24;
-    v->pitchenv=UINT32_C(1)<<24;
-    switch(kind){
-    case SD_KICK:v->target=SD_PHASE(49);v->inc=SD_PHASE(155);v->decay=9;break;
-    case SD_SNARE:v->target=SD_PHASE(170);v->inc=SD_PHASE(205);v->decay=8;break;
-    case SD_CLAP:v->decay=8;break;
-    case SD_TOM:v->target=SD_PHASE(75+(note-41)*8);v->inc=v->target+SD_PHASE(60);v->decay=9;break;
-    case SD_CLOSED:v->decay=7;break;
-    case SD_OPEN:v->decay=9;break;
-    case SD_CRASH:v->decay=11;break;
-    case SD_RIDE:v->decay=10;break;
-    default:v->target=SD_PHASE(230+(note%12)*17);v->inc=v->target;v->decay=8;break;
-    }
+    sd_start(v,note,velocity,++kit->age);
 }
+
 static inline int32_t sd_sample(sd_voice *v)
 {
     int32_t env=(int32_t)(v->env>>9);
