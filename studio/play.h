@@ -1,0 +1,122 @@
+/* Six-track event scheduler, independent of audio voice allocation.
+ * Main-loop/read-ahead domain only; never call from audio ISR.
+ * Sink must consume events synchronously, using token for note identity.
+ * Bounded active-note table independent of synth voices. On overflow
+ * fail visibly and release all outstanding sequencer-owned notes.
+ */
+#ifndef STUDIO_PLAY_H
+#define STUDIO_PLAY_H
+#include "music.h"
+#define SP_ACTIVE 256u
+#define SP_INF 0xffffffffu
+typedef void (*sp_sink)(void *,uint32_t,uint8_t,uint8_t,uint8_t,uint8_t,uint16_t);
+typedef struct {
+    sm_iter iter;sm_ref ref;sm_note next;
+    uint16_t index;uint8_t have,loaded;
+} sp_track;
+typedef struct {uint32_t end;uint8_t track,pitch,channel,used;} sp_active;
+typedef struct {
+    ss_store *s;sm_song song;sp_track t[SM_TRACKS];sp_active a[SP_ACTIVE];
+    sp_sink sink;void *ctx;uint32_t tick,end,gen,frac;
+    uint8_t running;
+} sp_player;
+static void sp_release(sp_player *p,unsigned i){
+    sp_active *a=&p->a[i];
+    p->sink(p->ctx,p->tick,a->track,a->channel,a->pitch,0,(uint16_t)(i+1));
+    a->used=0;
+}
+static void sp_stop(sp_player *p){
+    unsigned i;
+    if(p->sink)for(i=0;i<SP_ACTIVE;i++)if(p->a[i].used)sp_release(p,i);
+    p->running=0;
+}
+static int sp_on(sp_player *p,unsigned t,sm_note n,uint32_t end){
+    int pitch=(int)n.pitch+p->song.t[t].transpose;unsigned i;
+    if(p->song.t[t].mute||pitch<0||pitch>127)return SS_OK;
+    for(i=0;i<SP_ACTIVE;i++)if(!p->a[i].used){
+        p->a[i]=(sp_active){end,(uint8_t)t,(uint8_t)pitch,p->song.t[t].channel,1};
+        p->sink(p->ctx,p->tick,(uint8_t)t,p->song.t[t].channel,(uint8_t)pitch,n.vel,(uint16_t)(i+1));
+        return SS_OK;
+    }return SS_FULL;
+}
+/* Advance note iterator or open next occurrence; no repeated scan of
+ * note history in steady playback. Skip refs hidden by deletion barrier. */
+static int sp_load(sp_player *p,unsigned t,uint32_t seek,int chase){
+    sp_track *q=&p->t[t];int rc;sm_motif m;
+    q->have=0;
+    if(p->song.t[t].mute)return SS_OK;
+    for(;;){
+        if(!q->loaded){
+            if(q->index==p->song.t[t].count)return SS_OK;
+            if((rc=sm_ref_at(p->s,&p->song,t,q->index++,&q->ref)))return rc;
+            if(sm_hidden(p->s,q->ref))continue;
+            if((rc=sm_mopen(p->s,q->ref.id,&m)))return rc;
+            if(((uint32_t)q->ref.bar+m.bars)*SM_BAR<=seek)continue;
+            sm_iter_init(&q->iter,&m);q->loaded=1;
+        }
+        rc=sm_next(p->s,&q->iter,&q->next);
+        if(rc==SS_MISSING){q->loaded=0;continue;}
+        if(rc)return rc;
+        {
+            uint32_t start=(uint32_t)q->ref.bar*SM_BAR+q->next.start,end=start+q->next.dur;
+            if(start<seek){
+                if(chase&&end>seek&&(rc=sp_on(p,t,q->next,end)))return rc;
+                continue;
+            }
+        }
+        q->have=1;return SS_OK;
+    }
+}
+/* Inclusive target; all note-offs before note-ons at same tick. */
+static int sp_advance(sp_player *p,uint32_t target){
+    unsigned i,t;int rc;
+    if(!p->running)return SS_OK;
+    if(!p->s->ready||p->gen!=p->s->cur.gen){sp_stop(p);return SS_BUSY;}
+    if(target<p->tick)return SS_BAD;
+    if(target>p->end)target=p->end;
+    for(;;){
+        uint32_t next=SP_INF;
+        for(i=0;i<SP_ACTIVE;i++)if(p->a[i].used&&p->a[i].end<next)next=p->a[i].end;
+        for(t=0;t<SM_TRACKS;t++)if(p->t[t].have){
+            uint32_t at=(uint32_t)p->t[t].ref.bar*SM_BAR+p->t[t].next.start;
+            if(at<next)next=at;
+        }
+        if(next>target)break;
+        p->tick=next;
+        for(i=0;i<SP_ACTIVE;i++)if(p->a[i].used&&p->a[i].end==next)sp_release(p,i);
+        for(t=0;t<SM_TRACKS;t++){
+            sp_track *q=&p->t[t];
+            while(q->have&&(uint32_t)q->ref.bar*SM_BAR+q->next.start==next){
+                if((rc=sp_on(p,t,q->next,next+q->next.dur))||
+                   (rc=sp_load(p,t,next,0))){sp_stop(p);return rc;}
+            }
+        }
+    }
+    p->tick=target;if(target==p->end)sp_stop(p);
+    return SS_OK;
+}
+/* Caller initializes player to zero once, owns one player per transport.
+ * Bar is zero-based. A seek chases sustained notes, with fresh attacks
+ * and remaining duration, not reconstruction of envelope phase. */
+static int sp_start(sp_player *p,ss_store *s,uint16_t songid,uint16_t bar,sp_sink sink,void *ctx){
+    unsigned t;uint16_t bars;int rc;
+    sp_stop(p);memset(p,0,sizeof *p);
+    if(!sink)return SS_BAD;
+    p->s=s;p->sink=sink;p->ctx=ctx;
+    if((rc=sm_sopen(s,songid,&p->song))||(rc=sm_validate_song(s,&p->song,&bars)))return rc;
+    if(bar>=bars)return SS_BAD;
+    p->gen=s->cur.gen;p->tick=(uint32_t)bar*SM_BAR;p->end=(uint32_t)bars*SM_BAR;p->running=1;
+    for(t=0;t<SM_TRACKS;t++)if((rc=sp_load(p,t,p->tick,1))){sp_stop(p);return rc;}
+    return sp_advance(p,p->tick);
+}
+/* Rational clock: no rounding drift over small updates. Limit individual
+ * calls to 1 second; caller splits larger elapsed intervals. */
+static int sp_elapsed(sp_player *p,uint32_t us){
+    uint64_t n;uint32_t ticks;
+    if(us>1000000u)return SS_BAD;
+    if(!p->running)return SS_OK;
+    n=(uint64_t)us*p->song.bpm*480u+p->frac;
+    ticks=(uint32_t)(n/60000000u);p->frac=(uint32_t)(n%60000000u);
+    return sp_advance(p,p->tick+ticks);
+}
+#endif
