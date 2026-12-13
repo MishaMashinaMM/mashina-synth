@@ -66,6 +66,11 @@ jobs:
               assert rows["cache","mixed",n]==rows["cache","serial",n], n
           print("Exact cache and split/serial PCM digests match")
           PY
+      - name: Combined ANALOG and drum workload
+        run: |
+          set -o pipefail
+          cc -O2 -w -std=gnu99 -DFELUCCA_NO_SEQUENCER=1 -DMASHINA_WEIGHTED_POLY=1 -Ibuild/studio22 -Ibuild/gen -Ifirmware/src tests/studio_combined_probe.c -lm -o build/studio_combined
+          for n in 24 32; do build/studio_combined "$n"; done | tee -a build/studio-probe.txt
       - uses: actions/upload-artifact@v4
         with:
           name: studio-host-report
