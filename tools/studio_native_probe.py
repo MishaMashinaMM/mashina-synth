@@ -56,16 +56,32 @@ replace(p,"    fm1_audio_init(abuf, HALF_WORDS, isr_alnk0, 3);",
 # project restore is permitted in this compile-only image.
 p=SRC/"engines.c"
 replace(p,"return e >= NENGINES ? 0u : eng_gone(e) ? ENGI_PHYS_TO : !eng_ok(e) ? ENGI_FM6 : e;",
-        "(void)e; return 0u;")
+        "return e == STUDIO_DRUM_ID ? STUDIO_DRUM_ID : 0u;")
 s=p.read_text()
 import re
 s,n=re.subn(r"static const uint8_t TRK_DEF\[NPART\]\[3\] = \{.*?\};",
-           "static const uint8_t TRK_DEF[NPART][3] = {{0,1,0},{0,9,0},{0,10,0},{0,2,0},{0,18,0},{0,19,0}};",
+           "static const uint8_t TRK_DEF[NPART][3] = {{0,1,0},{0,9,0},{0,10,0},{0,2,0},{0,18,0},{14,0,0}};",
            s,count=1,flags=re.S)
 assert n==1
 p.write_text(s)
 replace(p,"static uint32_t eng_vis(uint32_t n) { return ENGINE_ORDER[n % NENG_SHOWN]; }",
-        "static uint32_t eng_vis(uint32_t n) { (void)n; return 0u; }")
+        "static uint32_t eng_vis(uint32_t n) { return n % 2u ? STUDIO_DRUM_ID : 0u; }")
+# Native UI probe offers just the two engines, with fixed track roles.
+p=SRC/"core.h"
+s=p.read_text()
+s,n=re.subn(r"#define NENG_SHOWN .*?\*/", "#define NENG_SHOWN 2u", s,count=1,flags=re.S)
+assert n==1
+p.write_text(s)
+p=SRC/"engines.c"
+s=p.read_text()
+s,n=re.subn(r"static const uint8_t ENGINE_ORDER\[NENG_SHOWN\] = \{.*?\};",
+           "static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {0,STUDIO_DRUM_ID};",
+           s,count=1,flags=re.S)
+assert n==1
+p.write_text(s)
+replace(SRC/"ui.c", "static void set_engine_of(track_t *t, uint32_t ei)\n{",
+        "static void set_engine_of(track_t *t, uint32_t ei)\n{\n"
+        "    ei = t == &trk[5] ? STUDIO_DRUM_ID : 0u;")
 p=SRC/"main.c"
 replace(p,"autosave_boot(boot_clean);","/* STUDIO compile-only: never restore a legacy session. */")
 # The SYNTH preferences callback belongs to its separate storage bridge.
