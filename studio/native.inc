@@ -41,13 +41,17 @@ static int sn_rd(void *ctx,uint32_t off,void *dst,uint32_t n){
     (void)ctx;if(!sn_flash_known||!sn_range(off,n))return -1;
     fm1_wdt_feed();return st_read(SN_BASE+off,dst,n);
 }
+/* First FORMAT and boot-time delete recovery run before sn_ready.
+ * At that point no transport can be started by the panel or MIDI. The
+ * independent studio_write_unlock gate remains mandatory. */
+static int sn_transport_busy(void){return sn_ready&&sa_running(&sn_app);}
 static int sn_er(void *ctx,uint8_t p){
-    (void)ctx;if(!sn_flash_known||!studio_write_unlock||p>=SS_PHYS||sa_running(&sn_app))return -1;
+    (void)ctx;if(!sn_flash_known||!studio_write_unlock||p>=SS_PHYS||sn_transport_busy())return -1;
     fm1_wdt_feed();return st_erase(SN_BASE+(uint32_t)p*SS_PAGE);
 }
 static int sn_pr(void *ctx,uint32_t off,const void *src,uint32_t n){
     (void)ctx;if(!sn_flash_known||!studio_write_unlock||!n||n>256||
-        (off&255u)+n>256||!sn_range(off,n)||sa_running(&sn_app))return -1;
+        (off&255u)+n>256||!sn_range(off,n)||sn_transport_busy())return -1;
     fm1_wdt_feed();return st_prog(SN_BASE+off,src,n);
 }
 static ss_io sn_io={0,sn_rd,sn_er,sn_pr};
