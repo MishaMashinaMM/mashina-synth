@@ -44,6 +44,31 @@ The previous fixed-rate CI passed: 135.43/166.48 ns per output frame at
 24/32 voices, versus 280.86/344.66 ns for original 44.1 kHz ANALOG.
 These are host-only measurements, not device performance.
 
+The oscillator comparison CI at fc77c85 passed. Same-run 22 kHz
+BLEP/table timings were 103.88/104.71 ns per output frame at 24 voices
+and 128.67/129.37 at 32. The difference is below 1%; no clear host
+advantage. Keep both candidates for target tests; table data are not
+a mandatory production dependency yet.
+
+## Filter cost experiment
+
+Cache the exact inherited T-SVF coefficients by effective cutoff and
+resonance, using four unused per-voice state words. No extra voice RAM,
+no shared mutable cache between cores. Invalidate at note-on; changing
+cutoff or resonance recomputes coefficients. The host checks coefficient
+equality and full rendered PCM digests against uncached reference on
+24/32-voice mixed and low-resonance workloads.
+
+An optional second candidate replaces only nonresonant, non-bypassed
+filters with two cascaded fixed-point one-poles. 128 Q15 cutoff entries
+(256 bytes), calibrated approximately to combined -3 dB cutoff.
+Resonant patches keep the original T-SVF and exact cache, including acid
+and resonant plucks. This changes response and phase for nonresonant
+patches; it is not yet a production choice. Filter topology transition
+resets states; live edit smoothing remains to be developed. The test
+checks bounded step response at every integer cutoff and compares
+sustained low-resonance performance. No hardware timing claim.
+
 ## Reproduce (fresh disposable checkout only)
 
 ```sh
@@ -64,6 +89,10 @@ cc -O2 -w -std=gnu99 -DFELUCCA_NO_SEQUENCER=1 -DMASHINA_WEIGHTED_POLY=1 \
 for n in 24 32; do
   build/studio22_probe lean "$n"
   build/studio22_probe table "$n"
+  build/studio22_probe cache "$n"
+  for mode in lean cache fastfilter; do
+    build/studio22_probe "$mode" "$n" lowres
+  done
 done
 ```
 
@@ -72,6 +101,6 @@ the inherited simulated second core (serial execution). It checks sustained
 note counts, audible output, no steals during the sustained test, and note-off
 cleanup; prints host timing per 44.1 kHz output frame for comparison, not FM1 timing. The output-rate test checks pitch-table calibration and interpolation continuity across block boundaries. Neither the host
 test nor allocated voice slots demonstrate real-time capacity. Next stages:
-validate the fixed-rate mixer on FM1 and optimize oscillators; independent drum renderer;
+audit rate-dependent timing and establish a native build; dual-core scheduling and independent drum renderer;
 target compile/link report and read-only hardware timing build with normal
 governor protections and real deadline measurements; then sequencing.
