@@ -263,4 +263,64 @@ static int se_ssave(se_song *e,uint16_t id,uint8_t *buf,uint32_t cap){
     rc=sm_save_song(e->s,id,buf,pos);
     if(!rc){e->id=id;e->gen=e->s->cur.gen;e->dirty=0;}return rc;
 }
+/* Physical control mapping, independent of event scanner. Existing
+ * numeric IDs only; no hidden empty slots. Bounds clamp (no wrap).
+ * Controller consumes SS_BUSY as dirty-switch/transport conflict. */
+enum {SE_K1=1,SE_K2,SE_K3,SE_K4,SE_SELECT,SE_ALGORITHM,SE_PRESET};
+static int se_browse(ss_store *s,uint8_t type,uint16_t current,int32_t delta,uint16_t *id){
+    int32_t steps=se_clamp(delta,-32,32);int rc;so_rec r;
+    if(!id||!s||!s->ready)return SS_BAD;
+    while(steps){
+        uint32_t off=0;uint16_t best=0;
+        while(off<SS_BYTES){
+            if((rc=so_next(s,off,&r)))return rc;
+            if(r.type==type&&!(type==SO_MOTIF&&r.id==s->cur.pending)){
+                if(steps>0&&r.id>current&&(!best||r.id<best))best=r.id;
+                if(steps<0&&r.id<current&&r.id>best)best=r.id;
+            }
+            off+=r.span;
+        }
+        if(!best)break;
+        current=best;steps+=steps>0?-1:1;
+    }
+    if(!current)return SS_MISSING;
+    *id=current;return SS_OK;
+}
+static int se_mknob(se_motif *e,uint8_t knob,int32_t steps){
+    static const uint16_t grids[]={480,320,240,160,120,80,60,40};
+    uint16_t id;unsigned i;int rc;sm_note *n=e->selected<e->n?&e->notes[e->selected]:0;
+    if(!se_fresh(e->s,e->gen))return SS_BUSY;
+    steps=se_clamp(steps,-32768,32767);
+    if(!steps)return SS_OK;
+    switch(knob){
+    case SE_SELECT:se_mmove(e,steps,0);return SS_OK;
+    case SE_ALGORITHM:se_mmove(e,0,steps);return SS_OK;
+    case SE_PRESET:
+        if((rc=se_browse(e->s,SO_MOTIF,e->id,steps,&id)))return rc;
+        return id==e->id?SS_OK:se_mload(e,e->s,id,e->notes,e->cap);
+    case SE_K1:return se_mparam(e,1,(n?n->dur:e->dur)+steps*(int32_t)(e->grid/4u));
+    case SE_K2:return se_mparam(e,2,(n?n->vel:e->vel)+steps);
+    case SE_K3:
+        for(i=0;i<sizeof grids/sizeof *grids&&grids[i]!=e->grid;i++);
+        return se_mgrid(e,grids[se_clamp((int32_t)i+steps,0,(int32_t)(sizeof grids/sizeof *grids)-1)]);
+    case SE_K4:return se_mfine(e,steps);
+    default:return SS_BAD;
+    }
+}
+static int se_sknob(se_song *e,uint8_t knob,int32_t steps){
+    uint16_t id;int rc;
+    if(!se_fresh(e->s,e->gen))return SS_BUSY;
+    if(!steps)return SS_OK;
+    switch(knob){
+    case SE_SELECT:se_smove(e,steps,0);return SS_OK;
+    case SE_ALGORITHM:se_smove(e,0,steps);return SS_OK;
+    case SE_PRESET:
+        if((rc=se_browse(e->s,SO_MOTIF,e->pending,steps,&id)))return rc;
+        return se_pending(e,id);
+    case SE_K1:
+        if(!e->length)return SS_MISSING;
+        return se_seek(e,se_clamp((int32_t)e->start+se_clamp(steps,-65535,65535),0,e->length-1));
+    default:return SS_BAD;
+    }
+}
 #endif
