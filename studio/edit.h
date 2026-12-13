@@ -23,7 +23,7 @@ typedef struct {
     uint16_t id,n,cap,bar,view,start,pending,length;
     uint32_t gen;
     uint8_t track,pending_bars,dirty,audition,playing;
-    sm_track t[6];uint16_t bpm;char name[17];
+    sm_track t[6];uint16_t bpm;char name[17],pending_name[17];
 } se_song;
 static int32_t se_clamp(int32_t n,int32_t lo,int32_t hi){return n<lo?lo:n>hi?hi:n;}
 static int se_fresh(ss_store *s,uint32_t gen){return s&&s->ready&&s->cur.gen==gen;}
@@ -103,6 +103,22 @@ static int se_mparam(se_motif *e,uint8_t knob,int32_t value){
     }else return SS_BAD;
     return SS_OK;
 }
+/* Move selected note by a relative number of ticks (K4 detents),
+ * preserving duration unless it reaches the motif end. Keep exact note
+ * selection after sorting, even when crossing grid cells. */
+static int se_mfine(se_motif *e,int32_t delta){
+    sm_note n;unsigned i;uint16_t end=e->bars*SM_BAR;
+    if(!se_fresh(e->s,e->gen))return SS_BUSY;
+    delta=se_clamp(delta,-61440,61440);
+    if(e->selected>=e->n)return se_mparam(e,4,(int32_t)e->offset+delta);
+    n=e->notes[e->selected];
+    n.start=(uint16_t)se_clamp((int32_t)n.start+delta,0,end-1);
+    if(n.dur>end-n.start)n.dur=end-n.start;
+    e->notes[e->selected]=n;e->dirty=1;sr_sort(e->notes,e->n);
+    e->tick=n.start/e->grid*e->grid;se_mview(e);
+    for(i=0;i<e->n;i++)if(!sr_less(e->notes[i],n)&&!sr_less(n,e->notes[i])){e->selected=(uint16_t)i;break;}
+    e->offset=(int16_t)(n.start-e->tick);return SS_OK;
+}
 static int se_minsert(se_motif *e){
     sm_note n;uint16_t end=e->bars*SM_BAR;
     if(!se_fresh(e->s,e->gen))return SS_BUSY;
@@ -158,7 +174,10 @@ static int se_sload(se_song *e,ss_store *s,uint16_t id,se_occ *buf,uint16_t cap)
         if((rc=sm_mopen(s,ref.id,&m)))return rc;
         buf[e->n++]=(se_occ){ref.bar,ref.id,m.bars,(uint8_t)t};
     }}
-    if(pending&&sm_mopen(s,pending,&m)==SS_OK){e->pending=pending;e->pending_bars=m.bars;}
+    if(pending&&sm_mopen(s,pending,&m)==SS_OK){
+        if((rc=ss_read(s,m.rec.off+SO_HEAD,e->pending_name,16)))return rc;
+        e->pending=pending;e->pending_bars=m.bars;
+    }
     se_length(e);return SS_OK;
 }
 static void se_smove(se_song *e,int32_t bars,int32_t tracks){
@@ -170,7 +189,8 @@ static int se_pending(se_song *e,uint16_t id){
     sm_motif m;int rc;
     if(!se_fresh(e->s,e->gen))return SS_BUSY;
     if((rc=sm_mopen(e->s,id,&m)))return rc;
-    e->pending=id;e->pending_bars=m.bars;return SS_OK;
+    if((rc=ss_read(e->s,m.rec.off+SO_HEAD,e->pending_name,16)))return rc;
+    e->pending_name[16]=0;e->pending=id;e->pending_bars=m.bars;return SS_OK;
 }
 static int se_seek(se_song *e,int32_t bar){
     if(bar<0||bar>=e->length)return SS_BAD;
@@ -211,7 +231,9 @@ static int se_sclear(se_song *e,int all,int confirmed){
 }
 /* Playback intents consumed by external transport adapter; no fake audio. */
 enum {SE_ACT_NONE,SE_ACT_AUDITION,SE_ACT_STOP_AUDITION,SE_ACT_PLAY,SE_ACT_STOP,SE_ACT_RESTART};
+/* Adapter reconfigures active audition when pending ID or track changes. */
 static int se_octplus(se_song *e,int longpress){
+    if(!se_fresh(e->s,e->gen))return SS_BUSY;
     if(e->audition){e->audition=0;return SE_ACT_STOP_AUDITION;}
     if(longpress){
         if(e->playing||!e->pending)return SS_BUSY;
@@ -220,6 +242,7 @@ static int se_octplus(se_song *e,int longpress){
     return se_sinsert(e);
 }
 static int se_play(se_song *e,int longpress){
+    if(!se_fresh(e->s,e->gen))return SS_BUSY;
     if(!e->length)return SS_MISSING;
     e->audition=0;
     if(e->playing&&!longpress){e->playing=0;return SE_ACT_STOP;}
