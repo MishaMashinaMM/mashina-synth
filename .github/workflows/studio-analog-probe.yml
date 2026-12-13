@@ -32,10 +32,12 @@ jobs:
         run: |
           mkdir -p build/studio22
           STUDIO_INTERNAL_RATE=22050 python3 tools/gen_tables.py build/studio22/felucca_tables.h
+          python3 tools/gen_studio_waves.py build/studio22/studio_waves.h
           cc -O2 -w -std=gnu99 -DFELUCCA_NO_SEQUENCER=1 -DMASHINA_WEIGHTED_POLY=1 -Ibuild/studio22 -Ibuild/gen -Ifirmware/src tests/studio_analog_probe.c -lm -o build/studio22_probe
           set -o pipefail
           for n in 24 32; do
             build/studio22_probe lean "$n"
+            build/studio22_probe table "$n"
           done | tee -a build/studio-probe.txt
       - uses: actions/upload-artifact@v4
         with:
