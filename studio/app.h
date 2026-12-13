@@ -257,7 +257,7 @@ static int sa_knob(sa_app *a,uint8_t k,int32_t d){
             if(!rc&&a->player.running&&a->loop==1&&selected&&(k==SE_K1||k==SE_K2||k==SE_K4)){
                 /* Only publish edits that change an existing note. Empty
                  * cursor defaults and clamped/no-op edits need no rebuild. */
-                int changed=k==SE_K4?d!=0:memcmp(&old,&a->g.m.notes[a->g.m.selected],sizeof old)!=0;
+                int changed=a->g.m.selected<a->g.m.n&&memcmp(&old,&a->g.m.notes[a->g.m.selected],sizeof old)!=0;
                 if(changed){a->motif_revision++;a->motif_pending=1;}
             }
             return rc;
