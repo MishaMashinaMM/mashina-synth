@@ -28,6 +28,15 @@ jobs:
             build/studio_probe reference "$n"
             build/studio_probe lean "$n"
           done | tee build/studio-probe.txt
+      - name: Fixed 22 kHz synthesis and mix, 44.1 kHz output
+        run: |
+          mkdir -p build/studio22
+          STUDIO_INTERNAL_RATE=22050 python3 tools/gen_tables.py build/studio22/felucca_tables.h
+          cc -O2 -w -std=gnu99 -DFELUCCA_NO_SEQUENCER=1 -DMASHINA_WEIGHTED_POLY=1 -Ibuild/studio22 -Ibuild/gen -Ifirmware/src tests/studio_analog_probe.c -lm -o build/studio22_probe
+          set -o pipefail
+          for n in 24 32; do
+            build/studio22_probe lean "$n"
+          done | tee -a build/studio-probe.txt
       - uses: actions/upload-artifact@v4
         with:
           name: studio-host-report
