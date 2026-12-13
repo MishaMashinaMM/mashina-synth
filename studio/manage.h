@@ -6,7 +6,7 @@
 #define STUDIO_MANAGE_H
 #include "library.h"
 enum {SG_SAVE,SG_SAVE_NEW,SG_RENAME,SG_CREATE,SG_DELETE,SG_CANCEL};
-enum {SG_MODAL_NONE,SG_MODAL_DIRTY,SG_MODAL_DELETE,SG_MODAL_NAME};
+enum {SG_MODAL_NONE,SG_MODAL_DIRTY,SG_MODAL_DELETE,SG_MODAL_NAME,SG_MODAL_CLEAR};
 enum {SG_SWITCH_SAVE,SG_SWITCH_DISCARD,SG_SWITCH_CANCEL};
 typedef struct {
     ss_store *s;sm_note *notes;se_occ *occ;uint8_t *scratch;
@@ -14,7 +14,7 @@ typedef struct {
     se_motif m;se_song song;
     uint8_t type,modal,target_type,target_new,name_op,choice;
     uint16_t target_id,delete_id;uint32_t delete_gen;
-    sl_usage affected;char name[17];uint8_t cursor;
+    sl_usage affected;uint32_t clear_page,clear_all;char name[17];uint8_t cursor;
 } sg_manager;
 static void sg_init(sg_manager *g,ss_store *s,sm_note *notes,uint16_t nc,
                     se_occ *occ,uint16_t oc,uint8_t *scratch,uint32_t sc){
@@ -165,6 +165,35 @@ static int sg_action(sg_manager *g,uint8_t action){
     default:return SS_BAD;
     }
 }
+/* Long OCT-: count intersecting items first, including continuation
+ * spillover. No mutation until selection and confirmation. */
+static int sg_clear_begin(sg_manager *g){
+    unsigned i;
+    if(!g->type||g->modal||sg_busy(g)||!se_fresh(g->s,sg_gen(g)))return SS_BUSY;
+    g->clear_page=g->clear_all=0;memset(&g->affected,0,sizeof g->affected);
+    if(g->type==SO_MOTIF){
+        se_motif *e=&g->m;uint32_t hi=(uint32_t)e->view+e->grid*SE_COLS;int rc;
+        for(i=0;i<e->n;i++){
+            sm_note n=e->notes[i];g->clear_all++;
+            if(n.start<hi&&(uint32_t)n.start+n.dur>e->view)g->clear_page++;
+        }
+        if((rc=sl_uses(g->s,e->id,&g->affected)))return rc;
+    }else{
+        se_song *e=&g->song;
+        for(i=0;i<e->n;i++){se_occ o=e->occ[i];if(o.track==e->track){
+            g->clear_all++;if(o.bar<(uint32_t)e->view+SE_BARS&&(uint32_t)o.bar+o.bars>e->view)g->clear_page++;
+        }}
+    }
+    g->choice=2;g->modal=SG_MODAL_CLEAR;return SS_OK;
+}
+static int sg_clear_finish(sg_manager *g,int plus){
+    int rc;
+    if(g->modal!=SG_MODAL_CLEAR)return SS_BAD;
+    if(!plus||g->choice==2){g->modal=SG_MODAL_NONE;return SS_OK;}
+    rc=g->type==SO_MOTIF?se_mclear(&g->m,g->choice==1,1):se_sclear(&g->song,g->choice==1,1);
+    if(!rc)g->modal=SG_MODAL_NONE;
+    return rc;
+}
 /* Physical modal adapter: OCT+ confirms selected option, OCT- always
  * cancels. Delete default is CANCEL, never destructive by default. */
 static int sg_modal_knob(sg_manager *g,uint8_t k,int32_t steps){
@@ -174,7 +203,7 @@ static int sg_modal_knob(sg_manager *g,uint8_t k,int32_t steps){
         return SS_OK;
     }
     if(k!=SE_SELECT&&k!=SE_K1)return SS_BAD;
-    if(g->modal==SG_MODAL_DIRTY)g->choice=(uint8_t)se_clamp(g->choice+se_clamp(steps,-3,3),0,2);
+    if(g->modal==SG_MODAL_DIRTY||g->modal==SG_MODAL_CLEAR)g->choice=(uint8_t)se_clamp(g->choice+se_clamp(steps,-3,3),0,2);
     else if(g->modal==SG_MODAL_DELETE)g->choice=(uint8_t)se_clamp(g->choice+se_clamp(steps,-1,1),0,1);
     else return SS_BAD;
     return SS_OK;
@@ -183,6 +212,7 @@ static int sg_modal_button(sg_manager *g,int plus){
     if(g->modal==SG_MODAL_DIRTY)return sg_resolve(g,plus?g->choice:SG_SWITCH_CANCEL);
     if(g->modal==SG_MODAL_DELETE)return sg_delete_confirm(g,plus&&g->choice==0);
     if(g->modal==SG_MODAL_NAME)return sg_name_finish(g,plus);
+    if(g->modal==SG_MODAL_CLEAR)return sg_clear_finish(g,plus);
     return SS_BAD;
 }
 #endif
