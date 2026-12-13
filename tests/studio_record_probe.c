@@ -123,7 +123,7 @@ static void limits(void){
     sm_note initial={0,100,48,90};sr_config c=config(SR_REPLACE);const sm_note *notes;uint16_t n;
     fresh();motif(1,1,&initial,1);clear_rec();
     assert(sr_start(&rec,&store,&c,a,b,1,rsink,0)==0);
-    input(10,1,60,100);assert(sr_input(&rec,20,2,61,100)==SS_FULL);
+    input(10,1,60,100);assert(sr_input(&rec,20,2,1,61,100)==SS_FULL);
     assert(rec.state==SR_REVIEW&&rec.error==3);
     assert(sr_take(&rec,SR_CURRENT,&notes,&n)==0&&n==1);expect(notes[0],10,10,60,100);
     original();sr_cancel(&rec);clear_rec();
