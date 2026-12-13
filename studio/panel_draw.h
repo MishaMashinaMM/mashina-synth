@@ -13,8 +13,9 @@ static void sd_short(const se_canvas *c,int x,int y,const char *s,unsigned max,u
 static void sd_library(const se_canvas *c,const sl_library *l){
     unsigned i;char filter[2]={(char)('A'+l->letter-1),0};
     sd_header(c,l->type==SO_MOTIF?"MOTIFS":"SONGS",l->selected,"LIBRARY",0);
-    sd_text(c,4,20,"ID    NAME            BAR",SD_DIM);
-    sd_text(c,157,20,l->type==SO_MOTIF?"N    USE":"BPM",SD_DIM);
+    sd_text(c,4,20,"ID",SD_DIM);sd_text(c,42,20,"NAME",SD_DIM);sd_text(c,122,20,"BAR",SD_DIM);
+    sd_text(c,158,20,l->type==SO_MOTIF?"NOTES":"BPM",SD_DIM);
+    if(l->type==SO_MOTIF)sd_text(c,198,20,"USES",SD_DIM);
     for(i=0;i<l->n;i++){
         const sl_row *r=&l->row[i];int y=33+(int)i*19;uint16_t ink=SD_TEXT;
         if(r->id==l->selected){sd_rect(c,2,y-2,236,17,SD_ACC);ink=SD_WHITE;}
@@ -92,15 +93,19 @@ static void sd_modal(const se_canvas *c,const sg_manager *g){
     sd_rect(c,0,0,240,240,SD_BG);
     if(g->modal==SG_MODAL_DIRTY){
         sd_text(c,8,22,"UNSAVED CHANGES",SD_ACC);sd_text(c,8,52,"SAVE BEFORE SWITCHING?",SD_TEXT);
-        sd_text(c,8,95,"SAVE",SD_TEXT);sd_text(c,8,123,"DISCARD",SD_TEXT);
-        sd_rect(c,4,146,232,24,SD_ACC);sd_text(c,8,154,"CANCEL (DEFAULT)",SD_WHITE);
+        {static const char *const options[]={"SAVE","DISCARD","CANCEL"};
+         unsigned i;for(i=0;i<3;i++){int y=87+(int)i*28;
+            sd_rect(c,4,y,232,24,g->choice==i?SD_ACC:SD_GRID);
+            sd_text(c,8,y+8,options[i],SD_WHITE);}}
+        sd_text(c,8,202,"OCT+ OK  OCT- CANCEL",SD_DIM);
     }else if(g->modal==SG_MODAL_DELETE){
         sd_text(c,8,22,g->type==SO_MOTIF?"DELETE MOTIF?":"DELETE SONG?",SD_ACC);
         sd_label(c,8,48,"ID ",g->delete_id,SD_TEXT);
         if(g->type==SO_MOTIF){sd_label(c,8,74,"SONGS AFFECTED ",g->affected.songs,SD_TEXT);sd_label(c,8,98,"REFERENCES REMOVED ",g->affected.refs,SD_TEXT);sd_text(c,8,124,"GAPS REMAIN. NO SHIFT.",SD_DIM);}
         else sd_text(c,8,74,"MOTIFS WILL BE RETAINED",SD_DIM);
-        sd_rect(c,4,151,232,24,SD_ACC);sd_text(c,8,159,"CANCEL (DEFAULT)",SD_WHITE);
-        sd_text(c,8,188,"OCT+ CONFIRM  OCT- CANCEL",SD_TEXT);
+        sd_rect(c,4,141,232,24,g->choice==0?SD_ACC:SD_GRID);sd_text(c,8,149,"DELETE",SD_WHITE);
+        sd_rect(c,4,169,232,24,g->choice==1?SD_ACC:SD_GRID);sd_text(c,8,177,"CANCEL",SD_WHITE);
+        sd_text(c,8,210,"OCT+ OK  OCT- CANCEL",SD_TEXT);
     }else if(g->modal==SG_MODAL_NAME){
         unsigned i;
         sd_text(c,8,22,g->name_op==SG_SAVE_NEW?"SAVE AS NEW":"RENAME",SD_ACC);
