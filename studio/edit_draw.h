@@ -192,47 +192,116 @@ static void sd_motif_view(const se_canvas *c,const se_motif *e,uint32_t play_tic
 static void sd_motif(const se_canvas *c,const se_motif *e,uint32_t play_tick,int drum){
     sd_motif_view(c,e,play_tick,drum?5u:0u,0);
 }
-/* SONG: six tracks x eight one-bar columns, marker layers independent. */
-static void sd_song(const se_canvas *c,const se_song *e,uint32_t play_bar){
-    const int x0=24,y0=36,cw=27,rh=25;unsigned i,j;uint16_t selected=se_occ_at(e);
+/* SONG: six tracks, eight one-bar columns. Keep selected occurrence,
+ * edit cursor, planned insertion, start marker and audible playhead
+ * visually independent. No flash access from this renderer. */
+#define SD_SX 24
+#define SD_SY 46
+#define SD_SCW 27
+#define SD_SRH 22
+#define SD_BLOCKED 0xf9c7u
+/* Center short IDs; split a five-digit ID into 3+2 on narrow cells.
+ * The entire numeric ID remains readable even for one-bar occurrences. */
+static void sd_song_id(const se_canvas *c,int x,int y,int w,uint32_t id,uint16_t ink){
+    char b[12];unsigned n=0;
+    sd_num(b,id);while(b[n])n++;
+    if((int)n*6<=w-2)sd_text(c,x+(w-(int)n*6)/2,y+4,b,ink);
+    else{char tail[3]={b[3],b[4],0};b[3]=0;
+        sd_text(c,x+(w-18)/2,y,b,ink);sd_text(c,x+(w-12)/2,y+8,tail,ink);}
+}
+static void sd_song_view(const se_canvas *c,const se_song *e,uint32_t play_tick,uint32_t pass){
+    const int x0=SD_SX,y0=SD_SY,cw=SD_SCW,rh=SD_SRH,bottom=y0+6*rh;
+    uint32_t play_bar=play_tick==SP_INF?SP_INF:play_tick/SM_BAR;
+    uint16_t selected=se_occ_at(e);
+    int playing=play_tick!=SP_INF;
+    int place=se_splace(e);
+    unsigned i,j;
     sd_header(c,"SONG",e->id,e->name,e->dirty);
-    sd_label(c,4,18,"BPM ",e->bpm,SD_DIM);sd_label(c,76,18,"LEN ",e->length,SD_DIM);
-    sd_label(c,152,18,"START ",(uint32_t)e->start+1,SD_ACC);
-    for(j=0;j<8;j++){
-        uint32_t bar=e->view+j;
-        if(bar<65535)sd_label(c,x0+(int)j*cw,27,"",bar+1,SD_DIM);
+    sd_label(c,4,18,"BPM ",e->bpm,SD_TEXT);
+    sd_label(c,70,18,"LEN ",e->length,SD_DIM);
+    if(playing){
+        sd_label(c,142,18,"B ",play_bar+1u,SD_HEAD);
+        sd_label(c,206,18,".",(play_tick%SM_BAR)/480u+1u,SD_HEAD);
+    }else sd_text(c,154,18,e->audition?"AUDITION":"STOPPED",e->audition?SD_ACC:SD_DIM);
+    for(j=0;j<SE_BARS;j++){
+        uint32_t bar=(uint32_t)e->view+j;int x=x0+(int)j*cw;
+        if(bar>=65535u)continue;
+        if(bar==play_bar)sd_rect(c,x,27,cw-1,17,SD_HEAD);
+        sd_song_id(c,x,27,cw-1,bar+1u,bar==play_bar?SD_BG:SD_DIM);
         if(bar==e->start&&e->length){
-            int x=x0+(int)j*cw+16;
-            sd_rect(c,x,24,5,1,SD_WHITE);sd_rect(c,x+1,25,3,1,SD_WHITE);sd_rect(c,x+2,26,1,1,SD_WHITE);
+            sd_rect(c,x+10,42,7,1,SD_WHITE);sd_rect(c,x+11,43,5,1,SD_WHITE);sd_rect(c,x+13,44,1,1,SD_WHITE);
         }
     }
     for(i=0;i<6;i++){
-        int y=y0+(int)i*rh;sd_label(c,2,y+8,"T",i+1,i==e->track?SD_ACC:SD_TEXT);
-        for(j=0;j<8;j++)sd_rect(c,x0+(int)j*cw,y,cw-1,rh-1,e->view+j==play_bar?SD_PLAY:SD_GRID);
+        int y=y0+(int)i*rh;
+        uint16_t ink=i==e->track?SD_BG:e->t[i].mute?SD_DIM:SD_TEXT;
+        sd_rect(c,0,y,22,rh-1,i==e->track?SD_ACC:SD_GRID);
+        sd_label(c,4,y+6,"T",i+1,ink);
+        if(e->t[i].mute)sd_rect(c,4,y+16,14,1,ink);
+        for(j=0;j<SE_BARS;j++){
+            uint32_t bar=(uint32_t)e->view+j;
+            sd_rect(c,x0+(int)j*cw,y,cw-1,rh-1,bar>=65535u?SD_BG:bar==play_bar?SD_PLAY:bar>=e->length?0x18e3u:SD_GRID);
+        }
     }
     for(i=0;i<e->n;i++){
-        se_occ o=e->occ[i];uint32_t a=o.bar,z=a+o.bars;int x,w,y;char b[12];
-        if(a>=e->view+8u||z<=e->view)continue;
+        se_occ o=e->occ[i];uint32_t a=o.bar,z=a+o.bars;int x,w,y;
+        uint16_t fill=e->t[o.track].mute?0x4270u:SD_ACC;
+        if(a>=(uint32_t)e->view+SE_BARS||z<=e->view)continue;
         if(a<e->view)a=e->view;
-        if(z>e->view+8u)z=e->view+8u;
+        if(z>(uint32_t)e->view+SE_BARS)z=(uint32_t)e->view+SE_BARS;
         x=x0+(int)(a-e->view)*cw;w=(int)(z-a)*cw-1;y=y0+o.track*rh;
-        sd_rect(c,x+1,y+2,w-2,rh-4,SD_ACC);sd_num(b,o.id);
-        if(w>=6*(int)(o.id>=10000?5:o.id>=1000?4:o.id>=100?3:o.id>=10?2:1)+4)sd_text(c,x+3,y+8,b,SD_BG);
+        sd_rect(c,x+1,y+2,w-2,rh-4,fill);
+        sd_song_id(c,x+2,y+3,w-4,o.id,SD_BG);
         if(o.bar<e->view)sd_rect(c,x+1,y+2,2,rh-4,SD_WHITE);
-        if((uint32_t)o.bar+o.bars>e->view+8u)sd_rect(c,x+w-3,y+2,2,rh-4,SD_WHITE);
+        if((uint32_t)o.bar+o.bars>(uint32_t)e->view+SE_BARS)sd_rect(c,x+w-3,y+2,2,rh-4,SD_WHITE);
         if(i==selected)sd_frame(c,x,y,w,rh-1,SD_WHITE);
     }
-    if(play_bar>=e->view&&play_bar<e->view+8u)
-        sd_rect(c,x0+(int)(play_bar-e->view)*cw,y0,1,150,SD_PLAY);
-    sd_frame(c,x0+(int)(e->bar-e->view)*cw,y0+e->track*rh,cw,rh,SD_WHITE);
-    sd_rect(c,0,190,240,1,SD_GRID);
-    sd_label(c,4,195,"M ",e->pending,SD_ACC);sd_label(c,74,195,"BARS ",e->pending_bars,SD_TEXT);
-    sd_label(c,146,195,"AT ",(uint32_t)e->bar+1,SD_TEXT);
-    sd_text(c,4,207,e->pending_name,SD_ACC);
-    sd_text(c,114,207,e->audition?"AUDITION":"K1 START",SD_DIM);
-    sd_rect(c,0,218,240,1,SD_GRID);
-    if(e->play_count<2)sd_text(c,4,224,e->play_count?"K2 LOOP":"K2 ONCE",SD_ACC);
-    else{sd_text(c,4,224,"K2 REPEAT",SD_ACC);sd_label(c,76,224,"K3 X",e->play_count,SD_ACC);}
-    sd_text(c,162,224,"PLAY / STOP",SD_DIM);
+    /* Planned insertion is only a guide, not a stored occurrence.
+     * Use a thin lower rail so an overlap never obscures existing notes. */
+    if(!playing&&!e->playing&&!e->audition&&e->pending&&e->pending_bars){
+        uint32_t z=(uint32_t)e->bar+e->pending_bars,limit=(uint32_t)e->view+SE_BARS;
+        int x=x0+(int)(e->bar-e->view)*cw,y=y0+e->track*rh+rh-3;
+        if(z>limit)z=limit;
+        if(z>65535u)z=65535u;
+        if(z>e->bar){
+            int w=(int)(z-e->bar)*cw-1;
+            sd_rect(c,x,y,w,2,place==SS_OK?SD_ACC:SD_BLOCKED);
+        }
+    }
+    /* Cursor corners, not a second full block outline. */
+    {
+        int x=x0+(int)(e->bar-e->view)*cw,y=y0+e->track*rh;
+        sd_rect(c,x,y,5,1,SD_WHITE);sd_rect(c,x,y,1,5,SD_WHITE);
+        sd_rect(c,x+cw-5,y,5,1,SD_WHITE);sd_rect(c,x+cw-1,y,1,5,SD_WHITE);
+        sd_rect(c,x,y+rh-1,5,1,SD_WHITE);sd_rect(c,x,y+rh-5,1,5,SD_WHITE);
+        sd_rect(c,x+cw-5,y+rh-1,5,1,SD_WHITE);sd_rect(c,x+cw-1,y+rh-5,1,5,SD_WHITE);
+    }
+    if(playing&&play_bar>=e->view&&play_bar<(uint32_t)e->view+SE_BARS){
+        int x=x0+(int)(play_bar-e->view)*cw+(int)((play_tick%SM_BAR)*cw/SM_BAR);
+        sd_rect(c,x,y0,1,bottom-y0,SD_HEAD);
+    }
+    sd_rect(c,0,179,240,1,SD_GRID);
+    sd_label(c,4,183,"M ",e->pending,SD_ACC);
+    sd_text(c,58,183,e->pending?e->pending_name:"NO MOTIF",SD_TEXT);
+    sd_label(c,182,183,"LEN ",e->pending_bars,SD_DIM);
+    if(selected<e->n){
+        sd_label(c,4,194,"SEL ",e->occ[selected].id,SD_WHITE);
+        sd_label(c,64,194,"L ",e->occ[selected].bars,SD_DIM);
+    }else sd_text(c,4,194,"EMPTY",SD_DIM);
+    sd_label(c,98,194,"AT ",(uint32_t)e->bar+1u,SD_TEXT);
+    if(!playing&&!e->playing&&!e->audition)
+        sd_text(c,166,194,place==SS_OK?"ADD OK":place==SS_FULL?"FULL":place==SS_BUSY?"OVERLAP":e->pending?"END LIMIT":"NO MOTIF",place==SS_OK?SD_ACC:SD_BLOCKED);
+    else sd_text(c,166,194,e->audition?"PREVIEW":"LOCKED",SD_DIM);
+    sd_label(c,4,207,"K1 ",(uint32_t)e->start+1u,SD_TEXT);
+    sd_text(c,78,207,e->play_count==0?"K2 ONCE":e->play_count==1?"K2 LOOP":"K2 REPEAT",SD_TEXT);
+    if(e->play_count>1)sd_label(c,170,207,"K3 X",e->play_count,SD_TEXT);
+    if(playing){
+        sd_rect(c,0,218,240,1,SD_GRID);
+        sd_label(c,4,224,"PASS ",pass,SD_ACC);
+        sd_text(c,132,224,"PLAY STOP",SD_ACC);
+    }else sd_footer(c,e->audition?"OCT+ STOP / PLAY SONG":"OCT+ ADD  OCT- DEL  PLAY");
+}
+static void sd_song(const se_canvas *c,const se_song *e,uint32_t play_bar){
+    sd_song_view(c,e,play_bar==SP_INF?SP_INF:play_bar*SM_BAR,1);
 }
 #endif

@@ -201,13 +201,19 @@ static uint16_t se_occ_at(const se_song *e){
         if(o.track==e->track&&o.bar<=e->bar&&(uint32_t)o.bar+o.bars>e->bar)return (uint16_t)i;}
     return SE_NO;
 }
-static int se_sinsert(se_song *e){
-    unsigned i,k;uint32_t end=(uint32_t)e->bar+e->pending_bars;
-    if(!se_fresh(e->s,e->gen)||e->audition||e->playing)return SS_BUSY;
+/* Pure placement check shared by insertion and its visual preview.
+ * Never load motif records or mutate the arrangement from the renderer. */
+static int se_splace(const se_song *e){
+    uint32_t end=(uint32_t)e->bar+e->pending_bars;
     if(!e->pending||!e->pending_bars||end>65535)return SS_BAD;
-    for(i=0;i<e->n;i++){se_occ o=e->occ[i];
+    for(unsigned i=0;i<e->n;i++){se_occ o=e->occ[i];
         if(o.track==e->track&&o.bar<end&&(uint32_t)o.bar+o.bars>e->bar)return SS_BUSY;}
-    if(e->n==e->cap)return SS_FULL;
+    return e->n==e->cap?SS_FULL:SS_OK;
+}
+static int se_sinsert(se_song *e){
+    unsigned i,k;uint32_t end=(uint32_t)e->bar+e->pending_bars;int rc;
+    if(!se_fresh(e->s,e->gen)||e->audition||e->playing)return SS_BUSY;
+    if((rc=se_splace(e)))return rc;
     for(k=0;k<e->n;k++)if(e->occ[k].track>e->track||
         (e->occ[k].track==e->track&&e->occ[k].bar>e->bar))break;
     for(i=e->n;i>k;i--)e->occ[i]=e->occ[i-1];

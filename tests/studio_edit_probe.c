@@ -123,8 +123,36 @@ static void stest(void){
     puts("Song sound snapshots persist across reboot, SAVE AS NEW and cascade compaction");
     printf("SONG six-track editor, repeat insertion, overlap guard, spillover clear, audition intents, independent start and save passed\n");
 }
+static void song_render(void){
+    sm_note n={0,120,60,100};uint32_t len;
+    fresh();motif(1,4,&n,1);
+    len=song_payload(big,0,1);assert(sm_save_song(&store,1,big,len)==0);
+    memset(&se,0,sizeof se);assert(se_sload(&se,&store,1,ob,512)==SS_OK);
+    assert(se_pending(&se,1)==SS_OK&&se_splace(&se)==SS_OK);
+    se.bar=3;assert(se_sinsert(&se)==SS_OK);
+    se_smove(&se,-5,0);assert(se.bar==2&&se_splace(&se)==SS_BUSY&&se_occ_at(&se)==SE_NO);
+    sd_song_view(&canvas,&se,SP_INF,1);
+    assert(pix[(SD_SY+SD_SRH-3)*240+SD_SX+2*SD_SCW+8]==SD_BLOCKED);
+    assert(se_sinsert(&se)==SS_BUSY&&se.n==1);
+    se_smove(&se,5,0);assert(se_splace(&se)==SS_OK);
+    sd_song_view(&canvas,&se,SP_INF,1);
+    assert(pix[(SD_SY+SD_SRH-3)*240+SD_SX+7*SD_SCW+8]==SD_ACC);
+    /* Audible beat cursor remains above a motif block; no auto-scroll. */
+    sd_song_view(&canvas,&se,3*SM_BAR+960,2);
+    assert(pix[(SD_SY+8)*240+SD_SX+3*SD_SCW+SD_SCW/2]==SD_HEAD);
+    assert(se.bar==7&&se.n==1);
+    /* Max bar number, five-digit IDs, clipped continuation, muted row. */
+    se.view=65528;se.bar=65534;se.track=5;se.length=65535;
+    se.occ[0]=(se_occ){65527,65535,8,5};se.t[5].mute=1;
+    se.pending=65535;se.pending_bars=2;
+    assert(se_splace(&se)==SS_BAD);
+    sd_song_view(&canvas,&se,SP_INF,1);
+    sd_song_view(&canvas,&se,65534u*SM_BAR+1919u,127);
+    assert(se.bar==65534&&se.occ[0].id==65535&&se.n==1);
+    puts("SONG placement preview, overlap guard, fractional playhead, high IDs, clipped ends and render bounds passed");
+}
 int main(void){
-    mtest();motif_render();stest();
+    mtest();motif_render();stest();song_render();
     assert(boxes>500&&labels>30);
     printf("Knob mapping, fine timing across grid boundaries, dirty-switch guard and 240x240 render bounds passed: %u rectangles, %u labels; editor state %zu/%zu B; buffers caller-owned\n",boxes,labels,sizeof me,sizeof se);
     return 0;

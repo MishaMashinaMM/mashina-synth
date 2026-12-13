@@ -56,3 +56,21 @@ as a final hardware-validated UI. Storage schema unchanged.
   new snapshot becomes active. Empty-cell defaults do not rebuild playback.
 - Existing button/knob assignments retained; insert/delete still stopped
   transport operations. Storage and DSP unchanged.
+
+## SEQ / SONG refinement (Trial 10)
+- Retain six tracks and eight one-bar columns. Track selection is filled,
+  muted rows underlined and their motif blocks dimmed. Motif IDs remain
+  visible even in one-bar blocks (five digits split across two lines).
+- Amber audible playhead within the current bar, current bar/beat at top,
+  pass count at bottom. Separate white K1 start marker and corner edit
+  cursor; whole selected occurrence outlined. Playback does not move the
+  editor cursor or scroll its viewport.
+- Pending motif ID, name and length; selected occurrence ID and length,
+  insertion bar and readiness/overlap/capacity status. A thin lower rail
+  previews pending motif span in the selected track, clipped to viewport,
+  amber-red when insertion is invalid. The same pure placement check is
+  used by rendering and actual insertion.
+- K1 start, K2 ONCE/LOOP/REPEAT, K3 repeat count. K4 remains unassigned.
+  Preserve PRESET motif selection, OCT+ insert/advance, OCT- whole block
+  deletion and long OCT+ audition. Arrangement editing remains locked
+  while playing/auditioning. No new saved fields or changes to scheduling.

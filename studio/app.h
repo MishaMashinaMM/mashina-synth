@@ -393,6 +393,7 @@ static int sa_elapsed(sa_app *a,uint32_t us){
             if(a->g.song.playing&&(a->song_infinite||a->song_remaining>1)){
                 sm_song m=a->player.song;
                 if(!a->song_infinite)a->song_remaining--;
+                a->song_display_pass++;
                 rc=sp_start_source(&a->player,a->s,&m,a->song_start,a->g.song.length,6,a->sink,a->ctx,sa_refs,a);
                 if(rc){sa_stop(a);return rc;}
             }else{sa_stop(a);return SS_OK;}
@@ -422,7 +423,7 @@ static void sa_draw(const sa_app *a,const se_canvas *c){
     if(a->page==SA_REC&&a->recorder.state==SR_REVIEW){sd_review(c,&a->ru);return;}
     switch(a->page){
     case SA_MOTIF:sd_motif_view(c,&a->g.m,a->loop==1&&a->player.running?a->player.tick:SP_INF,a->monitor,a->motif_pending);break;
-    case SA_SONG:sd_song(c,&a->g.song,a->g.song.playing?(a->song_begin?a->song_display_tick:a->player.tick)/SM_BAR:SP_INF);break;
+    case SA_SONG:sd_song_view(c,&a->g.song,a->g.song.playing?(a->song_begin?a->song_display_tick:a->player.tick):SP_INF,a->song_display_pass);break;
     case SA_MONITOR:{
         unsigned i,total=0;uint32_t tick=0,pass=1;unsigned bpm=120;
         if(sa_running(a)){
