@@ -236,6 +236,42 @@ installable firmware connected yet. Integration of shared workspaces,
 one active editor/transport, dirty modal routes, instrument settings,
 battery/header/footer and redraw scheduling is the next stage.
 
+## Unified application and standalone emulator (development preview)
+
+studio/app.h connects one active editor, catalog, save/modal manager,
+recording review, basic song mixer and transport. The work union stores
+1024 decoded notes or 1024 occurrences; the auxiliary union stores the
+second take / encoded payload / audition notes. These are prototype
+workspace limits, not persisted library quotas. The playback engine
+now reads arrangement references from the volatile editor or saved
+song and previews sorted RAM notes directly, without writing flash.
+Transport locks mutations; UI navigation during active transport is
+currently restricted to protect shared workspaces. Full live navigation,
+instrument/FX pages, MIDI routing settings, and device adapters remain
+integration work. REC shares the note workspace after dirty guard;
+accepting a take returns to dirty MOTIF, SAVE is explicit.
+
+studio/emulator.c binds the C application to simulated NOR and imported
+canvas/audio events. tools/build_studio_emulator.py compiles freestanding
+WASM and embeds it into a self-contained index.html. CI workflow
+studio-emulator.yml runs actual WASM integration and Chromium acceptance
+before uploading mashina-studio-emulator (extract ZIP, open index.html).
+No Pages deployment: existing SYNTH site remains untouched. Browser
+audio uses simplified Web Audio voices, not the native ANALOG/drum DSP;
+keyboard and Web MIDI events feed raw recorder, while sound monitoring
+is separate. Browser-local simulated NOR persistence, not native
+portable exchange or complete STUDIO backup. First boot seeds four
+motifs and a song. Reset demo requires confirmation. Web MIDI support
+depends on browser permissions and secure-context support. Browser
+timing, display and polyphony are not hardware measurements.
+
+Build locally: python3 tools/build_studio_emulator.py (clang/wasm-ld)
+then node tests/studio_emulator_probe.mjs. Browser regression:
+npm install --no-save --package-lock=false playwright@1.51.1;
+npx playwright install chromium; node tests/studio_browser_probe.mjs.
+FM1 native compilation is still separate compile-only audit, no
+app linkage, flash binding or installer.
+
 ## Web Library and portable data (agreed)
 - Import/export individual and selected collections of motifs, songs and
   instrument presets; global settings; complete device backup/restore.
