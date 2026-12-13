@@ -26,6 +26,7 @@ static int sa_running(const sa_app *a){return a->player.running||ru_active(&a->r
 static int sa_locked(const sa_app *a){return sa_running(a)||a->recorder.state==SR_REVIEW;}
 static sm_track sa_track(const sa_app *a,unsigned track){
     if(a->g.type==SO_SONG)return a->g.song.t[track];
+    if(a->page==SA_REC&&ru_active(&a->ru)&&a->recorder.cfg.back_song)return a->recorder.back_song.t[track];
     return (sm_track){0,(uint8_t)(track==5?10:track+1),0,0,100,64,0};
 }
 static void sa_remember(sa_app *a){
