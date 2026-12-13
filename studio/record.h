@@ -31,7 +31,7 @@ typedef struct {
     sr_preview_voice pv[SP_ACTIVE];
     uint32_t tick,origin,back_origin,back_span,frac,gen,order,passes;
     uint16_t length;
-    uint8_t state,has_last,error;
+    uint8_t state,has_last,error,preview_pending;
 } sr_rec;
 static int sr_grid_ok(uint16_t q){
     return q==0||q==480||q==240||q==120||q==60||q==320||q==160||q==80||q==40;
@@ -125,7 +125,8 @@ static int sr_begin_capture(sr_rec *r){
     r->state=SR_RECORD;r->origin=r->back_origin=r->tick;
     r->preview_i=0;
     if((rc=sr_back_start(r)))return sr_fail(r,rc);
-    if((rc=sr_preview_at(r)))return sr_fail(r,rc);
+    if(r->cfg.external_backing&&!r->tick)r->preview_pending=1;
+    else if((rc=sr_preview_at(r)))return sr_fail(r,rc);
     return SS_OK;
 }
 /* r must be zero-initialized before first use. No implicit save or reset.
@@ -179,6 +180,7 @@ static int sr_advance(sr_rec *r,uint32_t target){
     if(target<r->tick)return SS_BAD;
     if(target>0xf0000000u)return sr_fail(r,SS_FULL);
     if(!r->s->ready||r->gen!=r->s->cur.gen)return sr_fail(r,SS_BUSY);
+    if(r->preview_pending){r->preview_pending=0;if((rc=sr_preview_at(r)))return sr_fail(r,rc);}
     if(r->state==SR_COUNTIN){
         uint32_t end=(uint32_t)r->cfg.countin*SM_BAR;
         if(target<end){r->tick=target;return SS_OK;}

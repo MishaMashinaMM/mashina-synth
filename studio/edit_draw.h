@@ -56,6 +56,18 @@ static void sd_header(const se_canvas *c,const char *kind,uint16_t id,const char
     sd_text(c,110,4,name,SD_TEXT);if(dirty)sd_text(c,232,4,"*",SD_WHITE);
     sd_rect(c,0,15,240,1,SD_GRID);
 }
+/* Standard 4-column header reserve: battery 210..229, dirty at 232.
+ * Battery uses the measured hardware thresholds, never estimates percent. */
+static void sd_battery(const se_canvas *c,unsigned level){
+    if(level>4)return;
+    sd_rect(c,210,2,20,12,SD_BG);
+    sd_frame(c,211,4,16,9,SD_DIM);sd_rect(c,227,6,2,5,SD_DIM);
+    for(unsigned k=0;k<3;k++)if(level>k)sd_rect(c,213+4*(int)k,6,3,5,level==4?SD_ACC:SD_TEXT);
+    if(level==4){sd_rect(c,218,4,2,3,SD_WHITE);sd_rect(c,216,7,5,1,SD_WHITE);sd_rect(c,217,8,2,3,SD_WHITE);}
+}
+static void sd_footer(const se_canvas *c,const char *hint){
+    sd_rect(c,0,218,240,1,SD_GRID);sd_text(c,4,224,hint,SD_ACC);
+}
 /* Piano roll: 16 pitches, 16 divisions. Pitch ascends upwards. */
 static void sd_motif(const se_canvas *c,const se_motif *e,uint32_t play_tick,int drum){
     const int x0=30,y0=28,cw=13,rh=10;unsigned i,j;uint32_t hi=e->view+16u*e->grid;char b[12];
@@ -96,7 +108,7 @@ static void sd_motif(const se_canvas *c,const se_motif *e,uint32_t play_tick,int
      sd_pitch(b,n.pitch);sd_text(c,4,196,b,SD_TEXT);sd_label(c,40,196,"T ",n.start,SD_TEXT);
      sd_label(c,106,196,"D ",n.dur,SD_TEXT);sd_label(c,178,196,"V ",n.vel,SD_TEXT);}
     sd_text(c,4,209,"K1 DUR  K2 VEL  K3 GRID  K4 OFF",SD_DIM);
-    sd_text(c,4,224,"OCT+ ADD  OCT- DEL  PLAY LOOP",SD_ACC);
+    sd_footer(c,"OCT+ ADD  OCT- DEL  PLAY LOOP");
 }
 /* SONG: six tracks x eight one-bar columns, marker layers independent. */
 static void sd_song(const se_canvas *c,const se_song *e,uint32_t play_bar){
@@ -136,6 +148,7 @@ static void sd_song(const se_canvas *c,const se_song *e,uint32_t play_bar){
     sd_label(c,146,195,"AT ",(uint32_t)e->bar+1,SD_TEXT);
     sd_text(c,4,207,e->pending_name,SD_ACC);
     sd_text(c,114,207,e->audition?"AUDITION":"K1 START",SD_DIM);
+    sd_rect(c,0,218,240,1,SD_GRID);
     if(e->play_count<2)sd_text(c,4,224,e->play_count?"K2 LOOP":"K2 ONCE",SD_ACC);
     else{sd_text(c,4,224,"K2 REPEAT",SD_ACC);sd_label(c,76,224,"K3 X",e->play_count,SD_ACC);}
     sd_text(c,162,224,"PLAY / STOP",SD_DIM);

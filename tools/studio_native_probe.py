@@ -103,6 +103,9 @@ print("Native 22k audio bridge prepared; hardware deadlines remain 44.1k.")
 # Keep the legacy build untouched outside this disposable checkout.
 import sys
 if "--linked" in sys.argv:
+    # Only native 16-row strips and inherited text/calibration/OTA/crash
+    # helpers reach the canvas. Keep 64 rows (more than those text heights).
+    replace(SRC/"gfx.c","#define CV_MAX (240u * 150u)","#define CV_MAX (240u * 64u)")
     p=SRC/"felucca.c"
     replace(p,"#define FL_RANGE_OK(off,n) 0",
         "static volatile uint8_t studio_write_unlock,studio_ota_unlock;\n"

@@ -52,7 +52,7 @@ static volatile uint8_t sn_usb_lost;
 typedef struct {uint32_t order;uint8_t source,ch,p,mask,note[6];} sn_live;
 static sn_live sn_held[SN_LIVE];
 static uint32_t sn_order;
-static uint8_t sn_ready,sn_flash_known,sn_format_armed,sn_dirty_draw=1;
+static uint8_t sn_ready,sn_flash_known,sn_format_armed,sn_dirty_draw=1,sn_battery=255;
 static int sn_storage_rc=SS_IO,sn_error;
 static uint32_t sn_ms,sn_draw_ms,sn_error_ms,sn_gen,sn_keys,sn_btn;
 static uint32_t sn_down[NB],sn_long,sn_strip_hash[240/SN_STRIP];
@@ -265,7 +265,7 @@ static void sn_ram_update(void){
 }
 static void sn_record_cancel(void){
     uint32_t f=irq_save();sn_rec_on=0;click_req=0;irq_restore(f);
-    if(sn_rec_back)sn_song_cancel();
+    if(sn_rec_back){sn_song_cancel();sp_stop(&sn_app.recorder.backing);}
     sn_rec_back=0;
 }
 static int sn_record_begin(void){
@@ -292,9 +292,10 @@ static void sn_clock_service(void){
     if(ru_active(&sn_app.ru)){
         int rc=SS_OK;
         if(sn_rec_back&&sn_song.state==SQ_RUN)rc=sq_fill(&sn_song);
-        if(rc||sn_song.state==SQ_ERROR){sn_song_faults++;sr_stop(&sn_app.recorder);
+        if(rc||sn_song.state==SQ_ERROR||(!sn_rec_on&&!sn_rec_clock.done)){sn_song_faults++;sr_stop(&sn_app.recorder);
             if(sn_app.recorder.state==SR_REVIEW)ru_review_default(&sn_app.ru);
             sn_record_cancel();sn_set_error(SN_TIMING_ERROR);return;}
+        if(!sn_rec_clock.started)return;
         rc=sr_advance(&sn_app.recorder,sn_rec_clock.tick);
         if(rc||!ru_active(&sn_app.ru)){
             sn_record_cancel();if(sn_app.recorder.state==SR_REVIEW)ru_review_default(&sn_app.ru);
@@ -336,7 +337,8 @@ static void sn_release_source(unsigned source){
 static void sn_input(unsigned source,unsigned ch,unsigned pitch,unsigned vel){
     unsigned i,t,slot=SN_LIVE,mask=0;uint32_t age=0;
     if(!sn_ready||!source||!ch||ch>16||pitch>127||vel>127)return;
-    sn_set_error(sa_input(&sn_app,(uint16_t)source,(uint8_t)ch,(uint8_t)pitch,(uint8_t)vel));
+    if(ru_active(&sn_app.ru)&&sn_rec_clock.started)
+        sn_set_error(ru_input(&sn_app.ru,sn_rec_clock.tick,(uint16_t)source,(uint8_t)ch,(uint8_t)pitch,(uint8_t)vel));
     if(!vel){
         for(i=0;i<SN_LIVE;i++){sn_live *h=&sn_held[i];uint32_t a=sn_order-h->order;
             if(h->mask&&h->source==source&&h->ch==ch&&h->p==pitch&&(slot==SN_LIVE||a>age)){slot=i;age=a;}}
@@ -480,6 +482,7 @@ static void studio_native_poll(void){
     uint32_t now=fm1_ms,buttons=fm1_in.buttons,delta=buttons^sn_btn;
     unsigned b,k;static const uint8_t enc[NE]={SE_SELECT,SE_ALGORITHM,SE_PRESET,SE_K1,SE_K2,SE_K3,SE_K4};
     sn_clock_service();
+    {uint8_t b=(uint8_t)batt_shown();if(b!=sn_battery){sn_battery=b;sn_dirty_draw=1;}}
     if(sn_ready&&sn_over){
         sn_over=0;sa_stop(&sn_app);sn_ram_cancel();if(ru_active(&sn_app.ru))sr_stop(&sn_app.recorder);sn_record_cancel();
         memset(sn_held,0,sizeof sn_held);sn_panic=1;sn_set_error(SS_FULL);
@@ -597,6 +600,7 @@ static void studio_native_draw(void){
         /* Bound input polling latency even during a full LCD redraw. */
         if(sn_ready&&ru_active(&sn_app.ru)){sn_read_keys();sn_midi();}
         if(sn_ready)sa_draw(&sn_app,&sn_canvas);else sn_draw_status();
+        sd_battery(&sn_canvas,sn_battery);
         if(sn_error){
             sd_rect(&sn_canvas,0,218,240,22,SD_BG);
             sd_text(&sn_canvas,4,224,sn_error==SS_FULL?"FULL / BUFFER LIMIT":sn_error==SS_BUSY?"BLOCKED / CONFIRM":sn_error==SS_MISSING?"NOT FOUND":sn_error==SS_BAD?"INVALID / OVERLAP":sn_error==SN_TIMING_ERROR?"SONG TIMING ERROR":"STORAGE ERROR",SD_WHITE);

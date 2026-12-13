@@ -34,7 +34,7 @@ static void sd_library(const se_canvas *c,const sl_library *l){
         if(l->bars)sd_label(c,50,208,"",l->bars,SD_ACC);else sd_text(c,50,208,"ALL",SD_ACC);
         sd_text(c,100,208,"K4",SD_DIM);sd_text(c,120,208,l->usage==SL_USED?"USED":l->usage==SL_UNUSED?"UNUSED":"ALL",SD_ACC);
     }
-    sd_text(c,4,224,"K1 PAGE  PRESET SELECT  OCT+ OPEN",SD_ACC);
+    sd_footer(c,"K1 PAGE  PRESET SELECT  OCT+ OPEN");
 }
 static const char *sd_mode(unsigned m){return m==SR_SINGLE?"SINGLE":m==SR_REPLACE?"REPLACE":"OVERDUB";}
 static const char *sd_grid_name(unsigned n){
@@ -45,6 +45,39 @@ static void sd_card(const se_canvas *c,unsigned k,const char *title,const char *
     int x=4+(int)(k%2)*118,y=44+(int)(k/2)*57;
     sd_rect(c,x,y,114,53,SD_GRID);sd_label(c,x+4,y+5,"K",k+1,SD_DIM);
     sd_text(c,x+24,y+5,title,SD_TEXT);sd_short(c,x+4,y+28,value,17,SD_ACC);
+}
+/* Instrument pages use four tall parameter columns, the same order as
+ * the hardware knobs. Discrete domains span the entire height; signed
+ * domains fill from zero. Each column has a bounded title/value label. */
+static void sd_col_text(const se_canvas *c,unsigned k,int y,const char *text,uint16_t ink){
+    char b[10];unsigned n=0;
+    while(n<9&&text[n]){b[n]=text[n];n++;}b[n]=0;
+    sd_text(c,(int)k*60+(60-(int)n*6)/2,y,b,ink);
+}
+static void sd_vbar(const se_canvas *c,unsigned k,const char *title,int value,int lo,int hi,const char *label){
+    int x=4+(int)k*60,y=55,h=128,fill,zero;
+    sd_rect(c,x,y,52,h,SD_GRID);
+    sd_col_text(c,k,38,title,SD_TEXT);
+    sd_col_text(c,k,193,label,SD_WHITE);
+    {char b[3]={'K',(char)('1'+k),0};sd_col_text(c,k,207,b,SD_DIM);}
+    if(hi<=lo)return;
+    value=se_clamp(value,lo,hi);
+    fill=(int)((int32_t)(value-lo)*(h-2)/(hi-lo));
+    if(lo<0&&hi>0){
+        zero=(int)((int32_t)(-lo)*(h-2)/(hi-lo));
+        sd_rect(c,x+1,y+h-1-zero,50,1,SD_WHITE);
+        if(fill>zero)sd_rect(c,x+2,y+h-1-fill,48,fill-zero,SD_ACC);
+        else if(fill<zero)sd_rect(c,x+2,y+h-1-zero,48,zero-fill,SD_ACC);
+    }else if(fill)sd_rect(c,x+2,y+h-1-fill,48,fill,SD_ACC);
+    sd_frame(c,x,y,52,h,SD_DIM);
+}
+static void sd_signed(char *b,int v){
+    if(v<0){*b++='-';v=-v;}else if(v>0)*b++='+';
+    sd_num(b,(unsigned)v);
+}
+static void sd_pan(char *b,unsigned pan){
+    if(pan==64){b[0]='C';b[1]=0;return;}
+    *b++=pan<64?'L':'R';sd_num(b,pan<64?64-pan:pan-64);
 }
 static void sd_rec(const se_canvas *c,const ru_ui *u){
     const sr_rec *r=u->r;char b[16];uint32_t pos=0,bar=1;unsigned beat=0;
@@ -70,7 +103,7 @@ static void sd_rec(const se_canvas *c,const ru_ui *u){
     sd_label(c,4,183,"VOX ",u->voices,SD_TEXT);sd_label(c,76,183,"CPU ",u->cpu,SD_TEXT);sd_label(c,150,183,"STEALS ",u->steals,SD_TEXT);
     sd_label(c,4,199,"NOTES ",r->n,SD_DIM);
     if(r->error)sd_text(c,100,199,"RECORDING LIMIT / ERROR",SD_WHITE);
-    sd_text(c,4,224,"REC ARM   PLAY START/STOP",SD_ACC);
+    sd_footer(c,"REC ARM   PLAY START/STOP");
 }
 static void sd_storage(const se_canvas *c,const sl_stats *v){
     unsigned w=(unsigned)(v->heap.used*220u/SS_BYTES);
@@ -80,14 +113,14 @@ static void sd_storage(const se_canvas *c,const sl_stats *v){
     sd_label(c,8,98,"MOTIFS ",v->visible_motifs,SD_TEXT);sd_label(c,8,120,"SONGS ",v->heap.songs,SD_TEXT);
     sd_label(c,8,142,"NOTES ",v->notes,SD_TEXT);sd_label(c,8,164,"REFERENCES ",v->refs,SD_TEXT);
     sd_label(c,8,190,"LARGEST FREE ",v->heap.largest,SD_DIM);
-    sd_text(c,8,224,"LOGICAL DATA POOL",SD_ACC);
+    sd_footer(c,"LOGICAL DATA POOL");
 }
 static void sd_menu(const se_canvas *c,const sg_manager *g,unsigned selected){
     static const char *const ops[]={"SAVE","SAVE AS NEW","RENAME","CREATE NEW","DELETE","CANCEL"};
     sd_header(c,"SAVE",sg_id(g),g->type==SO_MOTIF?"MOTIF":"SONG",sg_dirty(g));
     for(unsigned i=0;i<6;i++){int y=36+(int)i*28;
         sd_rect(c,6,y,228,23,i==selected?SD_ACC:SD_GRID);sd_text(c,12,y+8,ops[i],SD_WHITE);}
-    sd_text(c,4,224,"SELECT OPTION   OCT+ OK",SD_ACC);
+    sd_footer(c,"SELECT OPTION   OCT+ OK");
 }
 static void sd_modal(const se_canvas *c,const sg_manager *g){
     sd_rect(c,0,0,240,240,SD_BG);

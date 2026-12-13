@@ -192,4 +192,20 @@ static void play_modes(void){
     assert(!sa_running(&cold_app));
     puts("Live K1-K4 edits, persistent song repeat count, ONCE/LOOP/REPEAT and manual stop passed");
 }
-int main(void){cold_format();play_modes();libraries();management();rec_ui();assert(rects>50&&texts>50);printf("Panel bounds passed: %u rectangles, %u labels; catalog %zu B, manager %zu B, REC UI %zu B\n",rects,texts,sizeof lib,sizeof g,sizeof ru);return 0;}
+static void parameter_pages(void){
+    unsigned p,t,i;
+    fixture();assert(sa_init(&cold_app,&store,outs,0)==SS_OK);
+    assert(sa_open(&cold_app,SO_SONG,1,0)==SS_OK);
+    for(t=0;t<6;t++){
+        cold_app.g.song.track=(uint8_t)t;
+        for(p=SA_INST;p<=SA_FX;p++){cold_app.page=(uint8_t)p;sa_draw(&cold_app,&cv);}
+        cold_app.page=SA_MIX;sa_draw(&cold_app,&cv);
+        for(i=0;i<ST_PATCH_N;i++){cold_app.g.song.patch[t].v[i]=t==5&&i<14?0:st_hi[i];}
+        for(p=SA_OSC;p<=SA_FX;p++){cold_app.page=(uint8_t)p;sa_draw(&cold_app,&cv);}
+        for(i=0;i<ST_PATCH_N;i++){cold_app.g.song.patch[t].v[i]=t==5&&i<14?0:st_lo[i];}
+        for(p=SA_OSC;p<=SA_FX;p++){cold_app.page=(uint8_t)p;sa_draw(&cold_app,&cv);}
+    }
+    for(i=0;i<5;i++)sd_battery(&cv,i);
+    puts("Vertical parameter columns: all six tracks, endpoints, battery and canvas bounds passed");
+}
+int main(void){cold_format();parameter_pages();play_modes();libraries();management();rec_ui();assert(rects>50&&texts>50);printf("Panel bounds passed: %u rectangles, %u labels; catalog %zu B, manager %zu B, REC UI %zu B\n",rects,texts,sizeof lib,sizeof g,sizeof ru);return 0;}

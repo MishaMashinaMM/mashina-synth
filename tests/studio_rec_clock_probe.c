@@ -1,8 +1,20 @@
-#define main old_record_probe_main
-#include "studio_record_probe.c"
+#define main old_core_probe_main
+#include "studio_core_probe.c"
 #undef main
+#include "../studio/record.h"
 #include "../studio/song_clock.h"
 #include "../studio/rec_clock.h"
+static sr_rec rec;
+static sm_note a[2048],b[2048];
+static uint8_t live[2*SP_ACTIVE+1];
+static void rsink(void *ctx,uint32_t tick,uint8_t t,uint8_t ch,uint8_t p,uint8_t v,uint16_t tok){
+    (void)ctx;(void)tick;(void)t;(void)ch;(void)p;
+    assert(tok>SP_ACTIVE&&tok<=2*SP_ACTIVE);
+    if(v){assert(!live[tok]);live[tok]=1;}else{assert(live[tok]);live[tok]=0;}
+}
+static void balanced(void){for(unsigned i=1;i<=2*SP_ACTIVE;i++)assert(!live[i]);}
+static void clear_rec(void){balanced();memset(&rec,0,sizeof rec);}
+static sr_config config(uint8_t mode){sr_config c={0};c.motif=1;c.bpm=120;c.bars=1;c.mode=mode;c.channel=1;return c;}
 static rc_clock audio;
 static sq_clock q;
 static uint64_t frame;

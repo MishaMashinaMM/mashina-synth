@@ -406,7 +406,7 @@ static void sa_draw(const sa_app *a,const se_canvas *c){
         sd_label(c,4,177,"VOICES ",total,SD_TEXT);sd_label(c,126,177,"STEALS ",a->monitor_steals,SD_TEXT);
         sd_label(c,4,193,"LATE ",a->monitor_late,SD_DIM);sd_label(c,126,193,"Q ",a->monitor_queued,SD_DIM);
         sd_label(c,4,209,"TIMING ERRORS ",a->monitor_faults,SD_DIM);
-        sd_text(c,4,224,"GLO/HOME BACK   PLAY STOP",SD_ACC);break;}
+        sd_footer(c,"GLO/HOME BACK   PLAY STOP");break;}
     case SA_REC:sd_rec(c,&a->ru);break;
     case SA_LIBRARY_M:case SA_LIBRARY_S:sd_library(c,&a->lib);break;
     case SA_STORAGE:sd_storage(c,&a->stats);break;
@@ -417,37 +417,40 @@ static void sa_draw(const sa_app *a,const se_canvas *c){
         unsigned t=sa_selected_track(a),page=a->page-SA_OSC,i;const st_patch *p=sa_patch(a,t);char b[16];
         sd_header(c,titles[page],sg_id(&a->g),t==5?"DRUM":"ANALOG",sg_dirty(&a->g));
         sd_label(c,4,22,"T",t+1,SD_ACC);
+        sd_text(c,40,22,t==5?"STUDIO KIT":st_names[sa_track(a,t).preset<ST_PATCH_BANK?sa_track(a,t).preset:0],SD_TEXT);
         for(i=0;i<4;i++){
             unsigned n=sa_param_page[page][i];int v;
-            if(n>=ST_PATCH_N||(t==5&&n<14)){sd_card(c,i,"-","-");continue;}
-            v=p->v[n];if(!n){sd_card(c,i,sa_param_names[n],waves[v]);continue;}
-            if(v<0){b[0]='-';sd_num(b+1,(unsigned)-v);}else sd_num(b,(unsigned)v);
-            sd_card(c,i,sa_param_names[n],b);
+            if(n>=ST_PATCH_N||(t==5&&n<14)){sd_vbar(c,i,"- ",0,0,0,"-");continue;}
+            v=p->v[n];
+            if(!n){sd_vbar(c,i,sa_param_names[n],v,st_lo[n],st_hi[n],waves[v]);continue;}
+            if(st_lo[n]<0)sd_signed(b,v);else sd_num(b,(unsigned)v);
+            sd_vbar(c,i,sa_param_names[n],v,st_lo[n],st_hi[n],b);
         }
-        sd_text(c,4,224,"ALGORITHM TRACK / HOME BACK",SD_ACC);break;}
+        sd_footer(c,"ALGORITHM TRACK / HOME BACK");break;}
     case SA_INST:case SA_ROUTE:{
-        static const char *const names[]={"ACID BASS","SOFT TRI","PULSE LEAD","WARM PAD","SINE PLUCK","OCTAVE PWM","DARK BASS","NOISY KEYS"};
         uint8_t track=a->g.type==SO_SONG?a->g.song.track:a->monitor;
-        sm_track t=sa_track(a,track);char b[16];unsigned v;
+        sm_track t=sa_track(a,track);char b[16];unsigned preset=t.preset<ST_PATCH_BANK?t.preset:0;
         sd_header(c,a->page==SA_INST?"SEL":"ROUTING",sg_id(&a->g),track==5?"DRUM":"ANALOG",sg_dirty(&a->g));
         sd_label(c,4,22,"T",track+1,SD_ACC);
+        sd_text(c,40,22,track==5?"STUDIO KIT":st_names[preset],SD_TEXT);
         if(a->page==SA_INST){
-            sd_card(c,0,"PRESET",track==5?"STUDIO KIT":names[t.preset<8?t.preset:0]);
-            sd_num(b,t.volume);sd_card(c,1,"VOLUME",b);
-            sd_num(b,t.pan);sd_card(c,2,"PAN",b);
-            sd_card(c,3,"MUTE",t.mute?"ON":"OFF");
+            sd_num(b,preset+1);sd_vbar(c,0,"PRESET",preset,0,track==5?0:ST_PATCH_BANK-1,track==5?"KIT":b);
+            sd_num(b,t.volume);sd_vbar(c,1,"VOLUME",t.volume,0,127,b);
+            sd_pan(b,t.pan);sd_vbar(c,2,"PAN",(int)t.pan-64,-64,63,b);
+            sd_vbar(c,3,"MUTE",t.mute,0,1,t.mute?"ON":"OFF");
         }else{
-            sd_num(b,t.channel);sd_card(c,0,"MIDI CH",b);
-            v=t.transpose<0?(unsigned)-t.transpose:(unsigned)t.transpose;
-            b[0]=t.transpose<0?'-': '+';sd_num(b+1,v);sd_card(c,1,"TRANSPOSE",b);
-            sd_card(c,2,"ENGINE",track==5?"DRUM":"ANALOG");sd_card(c,3,"","-");
+            sd_num(b,t.channel);sd_vbar(c,0,"MIDI CH",t.channel,1,16,b);
+            sd_signed(b,t.transpose);sd_vbar(c,1,"TRANSPOSE",t.transpose,track==5?0:-36,track==5?0:36,b);
+            sd_vbar(c,2,"ENGINE",0,0,0,track==5?"DRUM":"ANALOG");sd_vbar(c,3,"-",0,0,0,"-");
         }
-        sd_text(c,4,224,"ALGORITHM TRACK / BACK",SD_ACC);break;}
+        sd_footer(c,"ALGORITHM TRACK / BACK");break;}
     case SA_MIX:{char b[16];const se_song *e=&a->g.song;const sm_track *t=&e->t[e->track];
         sd_header(c,"MIXER",e->id,e->name,e->dirty);sd_label(c,4,22,"T",e->track+1,SD_ACC);
-        sd_num(b,e->bpm);sd_card(c,0,"BPM",b);sd_num(b,t->volume);sd_card(c,1,"VOLUME",b);
-        sd_num(b,t->pan);sd_card(c,2,"PAN",b);sd_card(c,3,"MUTE",t->mute?"ON":"OFF");
-        sd_text(c,4,224,"ALGORITHM TRACK / BACK",SD_ACC);break;}
+        sd_num(b,e->bpm);sd_vbar(c,0,"BPM",e->bpm,20,300,b);
+        sd_num(b,t->volume);sd_vbar(c,1,"VOLUME",t->volume,0,127,b);
+        sd_pan(b,t->pan);sd_vbar(c,2,"PAN",(int)t->pan-64,-64,63,b);
+        sd_vbar(c,3,"MUTE",t->mute,0,1,t->mute?"ON":"OFF");
+        sd_footer(c,"ALGORITHM TRACK / BACK");break;}
     }
 }
 #endif

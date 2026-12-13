@@ -8,8 +8,7 @@
 typedef struct {
     uint32_t rate,frac,limit,next_beat;
     volatile uint32_t tick;
-    uint8_t started;
-    volatile uint8_t done;
+    volatile uint8_t started,done;
 } rc_clock;
 static void rc_init(rc_clock *c,unsigned bpm,unsigned countin,unsigned bars,int single){
     memset(c,0,sizeof *c);c->rate=bpm*480u;
