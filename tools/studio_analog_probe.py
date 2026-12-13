@@ -30,6 +30,9 @@ replace(p,
     "static int eng_ok(uint32_t e) { return e < NENGINES && (FELUCCA_FM4 || e != ENGI_DIGITAL) && !eng_gone(e); }",
     "static int eng_ok(uint32_t e) { return e == 0u; }")
 p = SRC / "eng_analog.c"
+replace(p, "    v->s[0] = v->s[1] = 0;                            /* filter */",
+        "    v->s[0] = v->s[1] = 0;                            /* filter */\n"
+        "    v->s[3] = v->s[7] = 0; /* STUDIO: invalidate filter cache and topology */")
 sig = "static void analog_dispatch(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)\n{"
 replace(p, sig,
     '#include "../../studio/analog_lean.inc"\n' + sig +
