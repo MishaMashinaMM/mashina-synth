@@ -260,4 +260,35 @@ static void rec_navigation(void){
     assert(sa_key(&cold_app,SA_PLUS,0)==SS_OK&&cold_app.page==SA_MOTIF&&cold_app.monitor==2);
     puts("REC page navigation, physical hold-REC retry, and accepted take monitor track passed");
 }
-int main(void){cold_format();rec_navigation();parameter_pages();instrument_navigation();play_modes();libraries();management();rec_ui();assert(rects>50&&texts>50);printf("Panel bounds passed: %u rectangles, %u labels; catalog %zu B, manager %zu B, REC UI %zu B\n",rects,texts,sizeof lib,sizeof g,sizeof ru);return 0;}
+static void global_pages(void){
+    uint16_t id;uint32_t serial;unsigned volume;
+    fixture();assert(sa_init(&cold_app,&store,outs,0)==SS_OK);
+    assert(sa_open(&cold_app,SO_MOTIF,2,0)==SS_OK);id=sg_id(&cold_app.g);
+    assert(sa_key(&cold_app,SA_BACK,0)==SS_OK&&cold_app.page==SA_HOME);
+    sa_draw(&cold_app,&cv);assert(sg_id(&cold_app.g)==id&&!sg_dirty(&cold_app.g));
+    assert(sa_key(&cold_app,SA_BACK,0)==SS_OK&&cold_app.page==SA_MOTIF);
+    assert(sa_key(&cold_app,SA_GLO,0)==SS_OK&&cold_app.page==SA_MIX);
+    assert(sa_knob(&cold_app,SE_K1,1)==SS_BAD);
+    volume=cold_app.standalone[0].volume;
+    assert(sa_knob(&cold_app,SE_K2,-5)==SS_OK&&cold_app.standalone[0].volume==volume-5&&!sg_dirty(&cold_app.g));
+    sa_draw(&cold_app,&cv);
+    assert(sa_knob(&cold_app,SE_SELECT,1)==SS_OK&&cold_app.page==SA_STORAGE);
+    sa_draw(&cold_app,&cv);
+    assert(sa_key(&cold_app,SA_GLO,0)==SS_OK&&cold_app.page==SA_SYSTEM);sa_draw(&cold_app,&cv);
+    assert(sa_key(&cold_app,SA_EDIT,0)==SS_OK&&cold_app.page==SA_MOTIF);
+    assert(sa_key(&cold_app,SA_GLO,0)==SS_OK&&cold_app.page==SA_SYSTEM);
+    assert(sa_key(&cold_app,SA_EDIT,0)==SS_OK&&cold_app.page==SA_MOTIF);
+    assert(sa_key(&cold_app,SA_PLAY,0)==SS_OK);serial=cold_app.transport_serial;
+    assert(sa_key(&cold_app,SA_BACK,0)==SS_OK&&cold_app.page==SA_HOME&&sa_running(&cold_app));
+    assert(sa_key(&cold_app,SA_GLO,1)==SS_OK&&cold_app.page==SA_MONITOR);sa_draw(&cold_app,&cv);
+    assert(sa_elapsed(&cold_app,100000)==SS_OK&&cold_app.transport_serial==serial);
+    assert(sa_key(&cold_app,SA_GLO,0)==SS_OK&&cold_app.page==SA_HOME);
+    assert(sa_key(&cold_app,SA_PLAY,0)==SS_OK&&!sa_running(&cold_app)&&cold_app.page==SA_MOTIF);
+    assert(sa_open(&cold_app,SO_SONG,1,0)==SS_OK);
+    assert(sa_key(&cold_app,SA_GLO,0)==SS_OK&&cold_app.page==SA_SYSTEM);
+    assert(sa_knob(&cold_app,SE_SELECT,-2)==SS_OK&&cold_app.page==SA_MIX);
+    assert(sa_knob(&cold_app,SE_K1,1)==SS_OK&&cold_app.g.song.dirty);
+    sa_draw(&cold_app,&cv);
+    puts("HOME non-destructive overview, GLO recall, standalone mixer, song BPM, monitor during playback and transport stop passed");
+}
+int main(void){cold_format();global_pages();rec_navigation();parameter_pages();instrument_navigation();play_modes();libraries();management();rec_ui();assert(rects>50&&texts>50);printf("Panel bounds passed: %u rectangles, %u labels; catalog %zu B, manager %zu B, REC UI %zu B\n",rects,texts,sizeof lib,sizeof g,sizeof ru);return 0;}

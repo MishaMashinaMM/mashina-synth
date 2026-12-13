@@ -143,13 +143,13 @@ static void sd_rec(const se_canvas *c,const ru_ui *u){
 }
 static void sd_storage(const se_canvas *c,const sl_stats *v){
     unsigned w=(unsigned)(v->heap.used*220u/SS_BYTES);
-    sd_header(c,"STORAGE",0,"GLO",0);
+    sd_header(c,"GLO 2/3",0,"STORAGE",0);
     sd_label(c,8,29,"USED BYTES ",v->heap.used,SD_TEXT);sd_label(c,8,48,"FREE BYTES ",v->heap.free,SD_TEXT);
     sd_rect(c,8,67,220,14,SD_GRID);sd_rect(c,8,67,(int)w,14,SD_ACC);
     sd_label(c,8,98,"MOTIFS ",v->visible_motifs,SD_TEXT);sd_label(c,8,120,"SONGS ",v->heap.songs,SD_TEXT);
     sd_label(c,8,142,"NOTES ",v->notes,SD_TEXT);sd_label(c,8,164,"REFERENCES ",v->refs,SD_TEXT);
     sd_label(c,8,190,"LARGEST FREE ",v->heap.largest,SD_DIM);
-    sd_footer(c,"LOGICAL DATA POOL");
+    sd_footer(c,"SELECT PAGE / HOLD GLO MONITOR");
 }
 static void sd_menu(const se_canvas *c,const sg_manager *g,unsigned selected){
     static const char *const ops[]={"SAVE","SAVE AS NEW","RENAME","CREATE NEW","DELETE","CANCEL"};

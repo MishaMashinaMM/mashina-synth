@@ -6,7 +6,7 @@
 #define STUDIO_APP_H
 #include "panel_draw.h"
 #define SA_CAP 1024u
-enum {SA_MOTIF,SA_SONG,SA_REC,SA_LIBRARY_M,SA_LIBRARY_S,SA_STORAGE,SA_SAVE,SA_MIX,SA_INST,SA_ROUTE,SA_OSC,SA_FILTER,SA_ENV,SA_LFO,SA_FX,SA_MONITOR};
+enum {SA_MOTIF,SA_SONG,SA_REC,SA_LIBRARY_M,SA_LIBRARY_S,SA_STORAGE,SA_SAVE,SA_MIX,SA_INST,SA_ROUTE,SA_OSC,SA_FILTER,SA_ENV,SA_LFO,SA_FX,SA_MONITOR,SA_HOME,SA_SYSTEM};
 enum {SA_EDIT=1,SA_SEQ,SA_REC_KEY,SA_SAVE_KEY,SA_GLO,SA_PLAY,SA_PLUS,SA_MINUS,SA_BACK,SA_RETRY,SA_CYCLE,SA_SEL,SA_ROUTING,SA_ENV_KEY,SA_LFO_KEY,SA_FX_KEY};
 typedef union {sm_note notes[SA_CAP];se_occ occ[SA_CAP];} sa_edit_memory;
 typedef union {sm_note take[SA_CAP];uint8_t bytes[SM_SHEAD+6u*SA_CAP];} sa_aux_memory;
@@ -28,7 +28,9 @@ typedef struct {
     uint32_t transport_serial,motif_revision;
     uint16_t song_start;
     uint8_t song_remaining,song_infinite,motif_pending;
-    uint8_t page,sel_page,menu_from,menu_choice,monitor,loop,rec_after,back_after,review_choice;
+    uint8_t page,sel_page,glo_page,home_from,menu_from,menu_choice,monitor,loop,rec_after,back_after,review_choice;
+    const char *version;
+    int8_t keyboard_oct;
     int error;
 } sa_app;
 static uint8_t sa_edit_page(const sa_app *a){return a->g.type==SO_SONG?SA_SONG:SA_MOTIF;}
@@ -113,6 +115,8 @@ static int sa_loop_start(sa_app *a,unsigned kind){
     if(!rc){a->motif_pending=0;a->loop=(uint8_t)kind;a->g.song.audition=kind==2;a->ru.preview=kind==3;}
     return rc;
 }
+static const uint8_t sa_glo_pages[3]={SA_MIX,SA_STORAGE,SA_SYSTEM};
+static int sa_on_glo(const sa_app *a){return a->page==SA_MIX||a->page==SA_STORAGE||a->page==SA_SYSTEM;}
 static int sa_refresh(sa_app *a){
     if(a->page==SA_LIBRARY_M||a->page==SA_LIBRARY_S){
         uint8_t type=a->page==SA_LIBRARY_M?SO_MOTIF:SO_SONG;
@@ -121,6 +125,10 @@ static int sa_refresh(sa_app *a){
     }
     if(a->page==SA_STORAGE)return sl_measure(a->s,&a->stats);
     return SS_OK;
+}
+static int sa_glo_set(sa_app *a,unsigned page){
+    if(sa_locked(a)||page>2)return SS_BUSY;
+    a->glo_page=(uint8_t)page;a->page=sa_glo_pages[page];return sa_refresh(a);
 }
 static int sa_open(sa_app *a,uint8_t type,uint16_t id,int create){
     int rc;sa_remember(a);
@@ -175,6 +183,8 @@ static int sa_init(sa_app *a,ss_store *s,sp_sink sink,void *ctx){
 static int sa_knob(sa_app *a,uint8_t k,int32_t d){
     int rc;uint16_t id;
     if(a->g.modal)return sg_modal_knob(&a->g,k,d);
+    if(sa_on_glo(a)&&k==SE_SELECT)return sa_glo_set(a,(unsigned)se_clamp((int32_t)a->glo_page+se_clamp(d,-2,2),0,2));
+    if(a->page==SA_HOME||a->page==SA_MONITOR||a->page==SA_SYSTEM||a->page==SA_STORAGE)return SS_OK;
     if(a->page==SA_SAVE){
         if(k!=SE_SELECT&&k!=SE_K1)return SS_BAD;
         a->menu_choice=(uint8_t)se_clamp(a->menu_choice+se_clamp(d,-6,6),0,5);return SS_OK;
@@ -231,17 +241,20 @@ static int sa_knob(sa_app *a,uint8_t k,int32_t d){
         if(a->g.type==SO_SONG&&memcmp(&old_track,t,sizeof *t))a->g.song.dirty=1;
         return SS_OK;
     }
-    if(a->page==SA_MIX&&a->g.type==SO_SONG){
-        se_song *e=&a->g.song;sm_track *t=&e->t[e->track];
+    if(a->page==SA_MIX){
+        se_song *e=&a->g.song;unsigned song=a->g.type==SO_SONG,track=sa_selected_track(a);
+        sm_track *t=song?&e->t[track]:&a->standalone[track],old=*t;
+        uint16_t bpm=e->bpm;
         if(sa_locked(a))return SS_BUSY;
         d=se_clamp(d,-300,300);
-        if(k==SE_ALGORITHM){se_smove(e,0,d);return SS_OK;}
-        if(k==SE_K1)e->bpm=(uint16_t)se_clamp(e->bpm+d,20,300);
+        if(k==SE_ALGORITHM){if(song)se_smove(e,0,d);else a->monitor=(uint8_t)se_clamp(a->monitor+d,0,5);return SS_OK;}
+        if(k==SE_K1){if(!song)return SS_BAD;e->bpm=(uint16_t)se_clamp(e->bpm+d,20,300);}
         else if(k==SE_K2)t->volume=(uint8_t)se_clamp(t->volume+d,0,127);
         else if(k==SE_K3)t->pan=(uint8_t)se_clamp(t->pan+d,0,127);
         else if(k==SE_K4)t->mute=(uint8_t)se_clamp(t->mute+d,0,1);
         else return SS_BAD;
-        e->dirty=1;return SS_OK;
+        if(song&&(bpm!=e->bpm||memcmp(&old,t,sizeof old)))e->dirty=1;
+        return SS_OK;
     }
     if(a->page==SA_MOTIF){
         if(k==SE_PRESET){
@@ -315,6 +328,14 @@ static int sa_key(sa_app *a,uint8_t key,int hold){
         if(key!=SA_PLAY)return SS_BUSY;
         a->page=a->monitor_from;
     }
+    /* HOME is a non-destructive overview. Keep REC on its own page
+     * during capture/preview: native input routing depends on that page. */
+    if(key==SA_BACK){
+        if(a->page==SA_HOME){a->page=a->home_from;return SS_OK;}
+        if(a->page==SA_REC&&ru_locked(&a->ru))return SS_BUSY;
+        a->home_from=a->page;a->page=SA_HOME;return SS_OK;
+    }
+    if(a->page==SA_HOME&&key==SA_PLAY)a->page=a->g.type?sa_edit_page(a):a->home_from;
     if(key==SA_PLAY){
         if(a->page==SA_REC){
             rc=ru_play(&a->ru);
@@ -345,11 +366,7 @@ static int sa_key(sa_app *a,uint8_t key,int hold){
     if(key==SA_LFO_KEY){a->page=SA_LFO;return SS_OK;}
     if(key==SA_FX_KEY){a->page=SA_FX;return SS_OK;}
     if(key==SA_ROUTING){a->page=SA_ROUTE;return SS_OK;}
-    if(key==SA_GLO){
-        if(a->page==SA_STORAGE&&a->g.type==SO_SONG){a->page=SA_MIX;return SS_OK;}
-        a->page=SA_STORAGE;return sa_refresh(a);
-    }
-    if(key==SA_BACK){if(a->g.type){a->page=sa_edit_page(a);return SS_OK;}return sa_page_editor(a,SO_MOTIF);}
+    if(key==SA_GLO)return sa_glo_set(a,sa_on_glo(a)?(a->glo_page+1u)%3u:a->glo_page);
     if(key==SA_SAVE_KEY){
         if(!a->g.type)return SS_MISSING;
         if(a->page==SA_SAVE){a->page=a->menu_from;return SS_OK;}
@@ -418,27 +435,83 @@ static void sa_instrument_header(const sa_app *a,const se_canvas *c,const char *
         if(m.mute)sd_rect(c,x+2,30,14,1,i==track?SD_BG:SD_DIM);
     }
 }
+static unsigned sa_voice_total(const sa_app *a){
+    unsigned n=0;for(unsigned t=0;t<6;t++)n+=a->monitor_voices[t];return n;
+}
+static uint32_t sa_audible_tick(const sa_app *a){
+    return a->g.type==SO_SONG&&a->g.song.playing&&a->song_begin?a->song_display_tick:a->player.tick;
+}
+static void sa_home_draw(const sa_app *a,const se_canvas *c){
+    unsigned t=sa_selected_track(a);int running=sa_running(a);
+    const char *name=a->g.type==SO_SONG?a->g.song.name:a->g.type==SO_MOTIF?a->g.m.name:a->ru.name;
+    sd_header(c,"HOME",sg_id(&a->g),"STUDIO",sg_dirty(&a->g));
+    sd_text(c,4,22,a->g.type==SO_SONG?"SONG":a->g.type==SO_MOTIF?"MOTIF":"REC TARGET",SD_ACC);
+    sd_short(c,78,22,name,24,SD_WHITE);
+    sd_text(c,4,38,running?"PLAYING":"STOPPED",running?SD_ACC:SD_DIM);
+    if(running)sd_label(c,90,38,"BAR ",sa_audible_tick(a)/SM_BAR+1u,SD_HEAD);
+    sd_label(c,174,38,"CPU ",a->monitor_cpu,SD_TEXT);
+    sd_rect(c,4,52,232,1,SD_GRID);
+    for(unsigned i=0;i<6;i++){
+        sm_track m=sa_track(a,i);int y=58+(int)i*23;
+        uint16_t ink=m.mute?SD_DIM:SD_TEXT;
+        sd_rect(c,4,y,232,20,i==t?SD_GRID:SD_BG);
+        sd_label(c,8,y+6,"T",i+1,i==t?SD_ACC:ink);
+        sd_short(c,34,y+6,i==5?"STUDIO KIT":st_names[m.preset<ST_PATCH_BANK?m.preset:0],12,ink);
+        sd_rect(c,118,y+7,74,7,SD_GRID);
+        if(m.volume&&!m.mute)sd_rect(c,118,y+7,(int)(m.volume*74u/127u),7,SD_ACC);
+        sd_label(c,202,y+6,"",a->monitor_voices[i],ink);
+        if(m.mute)sd_text(c,220,y+6,"M",SD_DIM);
+    }
+    sd_label(c,4,201,"VOX ",sa_voice_total(a),SD_TEXT);
+    sd_label(c,78,201,"CORES ",a->monitor_cores,SD_TEXT);
+    sd_label(c,160,201,"STEALS ",a->monitor_steals,SD_DIM);
+    sd_footer(c,"HOME BACK / EDIT MOTIF / SEQ SONG");
+}
+static void sa_system_draw(const sa_app *a,const se_canvas *c){
+    sd_header(c,"GLO 3/3",0,"SYSTEM",0);
+    sd_text(c,4,23,"MASHINA STUDIO",SD_ACC);
+    sd_text(c,4,38,a->version?a->version:"HOST / EMULATOR",SD_TEXT);
+    sd_rect(c,4,54,232,1,SD_GRID);
+    sd_label(c,4,64,"CPU LOAD % ",a->monitor_cpu,SD_TEXT);
+    sd_label(c,4,82,"ACTIVE CORES ",a->monitor_cores,SD_TEXT);
+    sd_text(c,4,100,"AUDIO 22.05 KHZ / STEREO OUT",SD_TEXT);
+    sd_text(c,4,118,"MIDI IN: USB / TRS / KEYS",SD_TEXT);
+    sd_text(c,4,136,"BLUETOOTH: NOT ENABLED",SD_DIM);
+    sd_text(c,4,154,"MIDI OUT: NOT ENABLED",SD_DIM);
+    sd_label(c,4,172,"TIMING ERRORS ",a->monitor_faults,SD_TEXT);
+    sd_text(c,4,190,"HOLD HOME: PANIC",SD_ACC);
+    sd_text(c,4,204,"HOLD BOTH OCT: UBOOT",SD_DIM);
+    sd_footer(c,"SELECT PAGE / HOLD GLO MONITOR");
+}
 static void sa_draw(const sa_app *a,const se_canvas *c){
     if(a->g.modal){sd_modal(c,&a->g);return;}
     if(a->page==SA_REC&&a->recorder.state==SR_REVIEW){sd_review(c,&a->ru);return;}
     switch(a->page){
+    case SA_HOME:sa_home_draw(a,c);break;
+    case SA_SYSTEM:sa_system_draw(a,c);break;
     case SA_MOTIF:sd_motif_view(c,&a->g.m,a->loop==1&&a->player.running?a->player.tick:SP_INF,a->monitor,a->motif_pending);break;
     case SA_SONG:sd_song_view(c,&a->g.song,a->g.song.playing?(a->song_begin?a->song_display_tick:a->player.tick):SP_INF,a->song_display_pass);break;
     case SA_MONITOR:{
         unsigned i,total=0;uint32_t tick=0,pass=1;unsigned bpm=120;
         if(sa_running(a)){
             bpm=a->player.song.bpm;
-            tick=a->g.song.playing&&a->song_begin?a->song_display_tick:a->player.tick;
-            pass=a->g.song.playing&&a->song_begin?a->song_display_pass:1;
+            tick=sa_audible_tick(a);
+            pass=a->g.type==SO_SONG&&a->g.song.playing?a->song_display_pass:1;
         }else if(a->g.type==SO_SONG)bpm=a->g.song.bpm;
-        sd_header(c,"MONITOR",0,sa_running(a)?"PLAYING":"STOPPED",0);
-        sd_label(c,4,22,"BPM ",bpm,SD_ACC);sd_label(c,88,22,"BAR ",tick/SM_BAR+1u,SD_TEXT);
-        sd_label(c,170,22,"BEAT ",(tick%SM_BAR)/480u+1u,SD_TEXT);
-        sd_label(c,4,38,"PASS ",pass,SD_TEXT);sd_label(c,88,38,"CPU % ",a->monitor_cpu,SD_TEXT);
+        sd_header(c,"MONITOR",sg_id(&a->g),sa_running(a)?"PLAYING":"LIVE INPUT",sg_dirty(&a->g));
+        sd_label(c,4,22,"BPM ",bpm,SD_ACC);
+        if(sa_running(a)){sd_label(c,82,22,"BAR ",tick/SM_BAR+1u,SD_TEXT);
+            sd_label(c,182,22,"B ",(tick%SM_BAR)/480u+1u,SD_TEXT);}
+        else sd_text(c,82,22,"PLAYHEAD IDLE",SD_DIM);
+        sd_label(c,4,38,"PASS ",sa_running(a)?pass:0,SD_TEXT);sd_label(c,88,38,"CPU % ",a->monitor_cpu,SD_TEXT);
         sd_label(c,174,38,"CORE ",a->monitor_cores,SD_TEXT);
+        sd_rect(c,4,49,232,4,SD_GRID);
+        if(a->monitor_cpu)sd_rect(c,4,49,(int)(a->monitor_cpu>100?232:a->monitor_cpu*232u/100u),4,a->monitor_cpu>=90?SD_BLOCKED:SD_ACC);
         for(i=0;i<6;i++){int y=58+(int)i*19;unsigned v=a->monitor_voices[i];total+=v;
-            sd_label(c,4,y,"T",i+1u,SD_ACC);sd_rect(c,34,y,154,12,SD_GRID);
-            if(v)sd_rect(c,34,y,(int)(v>32?154:v*154u/32u),12,SD_ACC);
+            sm_track m=sa_track(a,i);
+            sd_label(c,4,y,"T",i+1u,i==sa_selected_track(a)?SD_ACC:SD_TEXT);
+            sd_rect(c,34,y,154,12,SD_GRID);
+            if(v)sd_rect(c,34,y,(int)(v>16?154:v*154u/16u),12,m.mute?SD_DIM:SD_ACC);
             sd_label(c,198,y,"",v,SD_TEXT);}
         sd_label(c,4,177,"VOICES ",total,SD_TEXT);sd_label(c,126,177,"STEALS ",a->monitor_steals,SD_TEXT);
         sd_label(c,4,193,"LATE ",a->monitor_late,SD_DIM);sd_label(c,126,193,"Q ",a->monitor_queued,SD_DIM);
@@ -477,13 +550,14 @@ static void sa_draw(const sa_app *a,const se_canvas *c){
             sd_vbar(c,2,"ENGINE",0,0,0,track==5?"DRUM":"ANALOG");sd_vbar(c,3,"-",0,0,0,"-");
         }
         sd_footer(c,a->page==SA_INST?"SELECT PAGE / ALGORITHM TRACK":"ALGORITHM TRACK / HOME BACK");break;}
-    case SA_MIX:{char b[16];const se_song *e=&a->g.song;const sm_track *t=&e->t[e->track];
-        sd_header(c,"MIXER",e->id,e->name,e->dirty);sd_label(c,4,22,"T",e->track+1,SD_ACC);
-        sd_num(b,e->bpm);sd_vbar(c,0,"BPM",e->bpm,20,300,b);
-        sd_num(b,t->volume);sd_vbar(c,1,"VOLUME",t->volume,0,127,b);
-        sd_pan(b,t->pan);sd_vbar(c,2,"PAN",(int)t->pan-64,-64,63,b);
-        sd_vbar(c,3,"MUTE",t->mute,0,1,t->mute?"ON":"OFF");
-        sd_footer(c,"ALGORITHM TRACK / BACK");break;}
+    case SA_MIX:{char b[16];unsigned track=sa_selected_track(a),song=a->g.type==SO_SONG;
+        sm_track t=sa_track(a,track);
+        sa_instrument_header(a,c,"MIX 1/3",track);
+        sd_num(b,song?a->g.song.bpm:120);sd_vbar(c,0,"BPM",song?a->g.song.bpm:120,song?20:0,song?300:0,b);
+        sd_num(b,t.volume);sd_vbar(c,1,"VOLUME",t.volume,0,127,b);
+        sd_pan(b,t.pan);sd_vbar(c,2,"PAN",(int)t.pan-64,-64,63,b);
+        sd_vbar(c,3,"MUTE",t.mute,0,1,t.mute?"ON":"OFF");
+        sd_footer(c,"SELECT PAGE / ALGORITHM TRACK");break;}
     }
 }
 #endif

@@ -400,7 +400,7 @@ static int sn_open(void){
     studio_write_unlock=1;
     rc=sa_init(&sn_app,&sn_store,sn_sink,0);sn_app.ram_sink=sn_ram_ignore;
     sn_app.song_begin=sn_song_begin;sn_app.song_cancel=sn_song_cancel;
-    sn_app.ru.external_backing=1;
+    sn_app.ru.external_backing=1;sn_app.version=FELUCCA_VERSION;
     if(rc){studio_write_unlock=0;return rc;}
     if((rc=so_index_build(&sn_store,sn_index,768))){studio_write_unlock=0;return rc;}
     sn_ready=1;sn_gen=sn_store.cur.gen;sn_synced=0;
@@ -506,7 +506,7 @@ static void studio_native_poll(void){
         sn_gen=sn_store.cur.gen;
         if(!sa_running(&sn_app))sn_set_error(so_index_build(&sn_store,sn_index,768));
     }
-    sn_read_keys();sn_midi();
+    sn_read_keys();sn_midi();sn_app.keyboard_oct=(int8_t)sn_oct;
     {unsigned t,i,n=0;
      if(sn_diag_serial!=sn_app.transport_serial){sn_diag_serial=sn_app.transport_serial;sn_diag_kills=voice_kills;sn_diag_late=felucca_dbg.late;}
      for(t=0;t<6;t++){unsigned v=0;for(i=0;i<NVOICE;i++)v+=trk[t].v[i].active&&trk[t].v[i].stage!=4u;
@@ -568,7 +568,8 @@ static void studio_native_leds(void){
         case SA_SONG:case SA_LIBRARY_S:active=B_SEQ;break;
         case SA_REC:active=B_REC;break;
         case SA_SAVE:active=B_SAVE;break;
-        case SA_STORAGE:case SA_MIX:case SA_MONITOR:active=B_GLO;break;
+        case SA_STORAGE:case SA_MIX:case SA_MONITOR:case SA_SYSTEM:active=B_GLO;break;
+        case SA_HOME:active=B_HOME;break;
         case SA_INST:case SA_OSC:case SA_FILTER:active=B_SCL;break;
         case SA_ROUTE:active=B_ARP;break;
         case SA_ENV:active=B_ENV;break;
@@ -593,7 +594,10 @@ static void studio_native_leds(void){
 }
 static void studio_native_draw(void){
     unsigned s;uint32_t now=fm1_ms,motif_tick=SP_INF,song_tick=SP_INF,song_pass=1;uint8_t motif_pending=0;
-    if(!sn_dirty_draw&&(!sn_ready||!sa_running(&sn_app)||now-sn_draw_ms<80u)&&!ui.uboot)return;
+    if(!sn_dirty_draw&&!ui.uboot){
+        int live=sn_ready&&(sa_running(&sn_app)||sn_app.page==SA_HOME||sn_app.page==SA_MONITOR||sn_app.page==SA_SYSTEM||sn_app.page==SA_REC);
+        if(!live||now-sn_draw_ms<100u)return;
+    }
     sn_draw_ms=now;sn_dirty_draw=0;
     /* Freeze the piano-roll playhead for the entire LCD frame, even
      * while clock service advances between successive 16-row strips. */

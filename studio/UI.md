@@ -90,3 +90,24 @@ as a final hardware-validated UI. Storage schema unchanged.
   OCT- discards, hold REC retries immediately using existing settings.
   Short REC does not discard a take. SAVE remains explicit.
 - No recording-clock, capture algorithm, DSP or storage schema changes.
+
+## HOME / GLO / MONITOR (Trial 12)
+- HOME: current motif/song context, six tracks with preset names, volume
+  settings (not audio level meters), mute marks and active voice counts,
+  CPU, cores and steals. Short HOME opens overview; short HOME again
+  returns to the prior page. Hold HOME remains panic. Boot still restores
+  the existing editor path. HOME does not switch objects or write data.
+- GLO 1/3 MIX: BPM (song only), volume, pan, mute, ALGORITHM track.
+  Standalone mixer also works with motif context; fixed 120 BPM preview
+  displayed read-only. 2/3 STORAGE: actual object heap usage and counts.
+  3/3 SYSTEM: firmware version, CPU/cores, internal audio rate, MIDI
+  capabilities, panic/UBOOT shortcuts. SELECT or GLO changes page; recall
+  last page in session. No fake writable CPU, BLE or system settings.
+- Hold GLO opens MONITOR, with CPU meter, audible bar/beat/pass and
+  per-track voice counts, steals, late count, queue depth, timing faults.
+  Refresh even when stopped for live keyboard testing. Short GLO/HOME
+  returns to previous page. HOME and MONITOR can be visited during motif
+  or song playback without restarting it; PLAY from HOME returns to
+  editor and performs its transport action. REC active/review/preview
+  stays in REC to protect routing and take ownership.
+- GLO mixer changes remain stopped-transport only. No new saved fields.
