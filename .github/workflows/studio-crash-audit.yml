@@ -1,0 +1,60 @@
+name: STUDIO exact crash address audit
+on:
+  push:
+    branches: [studio-analog-probe]
+    paths: ['.github/workflows/studio-crash-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b66def700489c4ba6f564191962c51ae37adaefb
+      - name: Prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git curl xz-utils
+          python3 -m pip install --break-system-packages Pillow fonttools
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.jieli
+            ~/fw-AC79_AIoT_SDK
+          key: jieli-ac79-v1.2.1
+      - name: Compiler
+        run: |
+          retry() { for d in 0 5 15 30; do sleep "$d"; "$@" && return 0; done; return 1; }
+          [ -x "$HOME/.jieli/toolchain/pi32v2/bin/clang" ] || retry sh tools/get_toolchain.sh "$HOME/.jieli"
+      - name: Prepare linked native 22k application and compile only
+        run: |
+          set -euo pipefail
+          export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain"
+          python3 tools/studio_native_probe.py --linked
+          python3 tools/build_studio_native.py --linked 2>&1 | tee studio-native.log
+          if find build -name '*.fwsc' -print | grep -q .; then
+            echo "Unexpected installable package"; exit 1
+          fi
+      - name: Decode exact crash PC and return address
+        run: |
+          "$HOME/.jieli/toolchain/pi32v2/bin/llvm-objdump" -d build/felucca.elf > build/studio-crash-dis.txt
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          for s in Path("build/studio-crash-dis.txt").read_text().splitlines():
+              m=re.match(r"\s*([0-9a-fA-F]+):",s)
+              if m and any(abs(int(m[1],16)-a)<100 for a in (0x0202b204,0x02023dd0)):
+                  print(s)
+              elif "<sn_er>:" in s or "<sn_button>:" in s: print(s)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studio-crash-audit
+          path: |
+            studio-native.log
+            build/felucca.symbols.txt
+            build/studio-crash-dis.txt
