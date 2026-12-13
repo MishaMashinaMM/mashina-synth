@@ -2,7 +2,7 @@ name: STUDIO storage reference probe
 on:
   push:
     branches: [studio-analog-probe]
-    paths: ['studio/storage_probe.py', 'studio/storage_cow_probe.py', 'studio/*.h', 'tests/studio_core_probe.c', 'studio/SEQUENCER.md', 'studio/STORAGE.md', '.github/workflows/studio-storage-probe.yml']
+    paths: ['studio/storage_probe.py', 'studio/storage_cow_probe.py', 'studio/*.h', 'tests/studio_core_probe.c', 'tests/studio_record_probe.c', 'studio/SEQUENCER.md', 'studio/STORAGE.md', '.github/workflows/studio-storage-probe.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,3 +22,7 @@ jobs:
         run: |
           cc -std=c99 -O2 -g -Wall -Wextra -Wno-unused-function -fsanitize=undefined,address -fno-sanitize-recover=all tests/studio_core_probe.c -o /tmp/studio-core
           /tmp/studio-core
+      - name: Recording modes and independent backing transport
+        run: |
+          cc -std=c99 -O2 -g -Wall -Wextra -Wno-unused-function -fsanitize=undefined,address -fno-sanitize-recover=all tests/studio_record_probe.c -o /tmp/studio-record
+          /tmp/studio-record
