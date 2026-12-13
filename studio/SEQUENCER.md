@@ -101,6 +101,33 @@ beyond end), extend only after checking all saved and dirty references
 for collision. Edits affect all occurrences. TRANSPOSE edit + SAVE AS NEW
 for independent variants. No fixed reservation per motif/song.
 
+## Web Library and portable data (agreed)
+- Import/export individual and selected collections of motifs, songs and
+  instrument presets; global settings; complete device backup/restore.
+  Versioned portable formats (.motif, .song, .preset, .studio proposed),
+  independent of physical flash and allocator format. Validate schema,
+  ranges and capacity before mutating device. No silent overwrite or
+  incompatible-format conversion. Whole backup restore needs a recoverable
+  import protocol; do not promise arbitrary whole-database atomic write.
+- Native song/collection export self-contained: six arrangements, all unique
+  referenced motifs once, six instrument settings, mixer/FX/tempo/MIDI
+  routing. On import reuse truly identical motifs, allocate new IDs for
+  conflicting different content, remap all references; preserve source
+  timing and names. Define content equality explicitly (length and canonical
+  note data, plus name handling); preserve distinct user intent when needed.
+- Individual motif MIDI export: Type 0, BPM default 120, channel 1,
+  transpose 0; preserve velocities/durations and full motif length including
+  end silence using End-of-Track timing. Song MIDI export: Type 1, tempo
+  track plus six tracks, expand references on demand, apply track channels
+  and transpose; preserve song length. No proprietary sound data in SMF.
+  Out-of-range transposed notes omitted, matching current playback.
+  Generate SMF in browser, no firmware MIDI-file encoder.
+- MIDI import explicitly deferred. Native import remains essential.
+- Multi-select, rename, drag/drop, offline collections and automatic
+  backup on connection, subject to browser storage/device permissions.
+- GLO STORAGE: used/free bytes, counts of motifs, songs, notes. Maximize
+  data region after final flash/OTA audit; no arbitrary object quotas.
+
 ## Unresolved implementation details
 Screen readability, exact meter options, maximum object counts and per-motif
 scratch capacity, note-chase/retrigger rules at loop boundaries, storage
