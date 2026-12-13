@@ -3,6 +3,31 @@
 #include "hostsim.c"
 #undef main
 #include <assert.h>
+#include "../studio/output_rate.inc"
+
+static void output_rate_test(void)
+{
+    studio_output_state st={{0,0}};
+    const int32_t a[]={100,-100,300,-300}, b[]={500,-500};
+    int32_t out[8];
+    studio_expand(&st,a,out,2);
+#if FS == 22050
+    assert(out[0]==50 && out[1]==-50 && out[2]==100 && out[3]==-100);
+    assert(out[4]==200 && out[5]==-200 && out[6]==300 && out[7]==-300);
+    studio_expand(&st,b,out,1);
+    assert(out[0]==400 && out[1]==-400 && out[2]==500 && out[3]==-500);
+    assert(pitch_inc(2047)>0x80000000u);
+#else
+    assert(!memcmp(a,out,sizeof a));
+    studio_expand(&st,b,out,1);
+    assert(!memcmp(b,out,sizeof b));
+#endif
+    /* Both clock domains must yield the same musical pitch. */
+    const double hz=(double)pitch_inc(69*16)*FS/4294967296.0;
+    assert(fabs(hz-440.0)<0.01);
+    assert(fabs((double)pitch_inc(81*16)*FS/4294967296.0-880.0)<0.01);
+}
+
 
 /* No drum renderer yet: track 6 is deliberately melodic to measure DSP.
  * All notes held; no silent voices may pass the sustained-energy gate. */
@@ -22,6 +47,8 @@ int main(int argc, char **argv)
     unsigned profile = target == 32;
     assert(!strcmp(argv[1],"reference") || !strcmp(argv[1],"lean"));
     studio_lean_enabled = !strcmp(argv[1],"lean");
+    assert(FS != 22050 || studio_lean_enabled);
+    output_rate_test();
     host_tracks_init();
     mc_host = 1; /* serial simulation of the inherited second-core jobs */
     gov_cap = 32; /* admission fixture, not hardware capacity */
@@ -52,15 +79,16 @@ int main(int argc, char **argv)
     }
     assert(busy_now() == target);
     const unsigned kills = voice_kills;
-    int32_t out[2*CTL];
+    int32_t out[2*STUDIO_OUTPUT_FRAMES];
+    studio_output_state output={{0,0}};
     uint64_t energy = 0, ns = 0;
     const unsigned blocks = FS / CTL;
     for (unsigned k = 0; k < 2*blocks; ++k) {
         uint64_t start = now_ns();
-        mix_block(out, CTL);
+        studio_output_block(&output,out);
         if (k >= blocks) {
             ns += now_ns()-start;
-            for (unsigned j=0;j<2*CTL;++j)
+            for (unsigned j=0;j<2*STUDIO_OUTPUT_FRAMES;++j)
                 energy += (uint64_t)(out[j] < 0 ? -(int64_t)out[j] : out[j]);
             assert(busy_now() == target);
         }
@@ -69,9 +97,9 @@ int main(int argc, char **argv)
     for (unsigned t = 0; t < NTRK; ++t)
         for (unsigned j = 0; j < counts[profile][t]; ++j)
             trk_note_off(&trk[t], 36 + 5*t + 3*j);
-    for (unsigned k = 0; k < 2*blocks; ++k) mix_block(out, CTL);
+    for (unsigned k = 0; k < 2*blocks; ++k) studio_output_block(&output,out);
     assert(busy_now() == 0);
-    printf("%s: %u sustained voices, no steals, releases cleared; host ns/frame %.2f, energy %llu\n",
-        argv[1], target, (double)ns/(blocks*CTL), (unsigned long long)energy);
+    printf("%s %u Hz: %u sustained voices, no steals, releases cleared; host ns/output-frame %.2f, energy %llu\n",
+        argv[1], (unsigned)FS, target, (double)ns/(blocks*STUDIO_OUTPUT_FRAMES), (unsigned long long)energy);
     return 0;
 }
