@@ -59,15 +59,26 @@ static int sp_load(sp_player *p,unsigned t,uint32_t seek,int chase){
         if(rc)return rc;
         {
             uint32_t start=(uint32_t)q->ref.bar*SM_BAR+q->next.start,end=start+q->next.dur;
+            if(start>=p->end)return SS_OK;
             if(start<seek){
-                if(chase&&end>seek&&(rc=sp_on(p,t,q->next,end)))return rc;
+                if(chase&&end>seek&&(rc=sp_on(p,t,q->next,end>p->end?p->end:end)))return rc;
                 continue;
             }
         }
         q->have=1;return SS_OK;
     }
 }
-/* Inclusive target; all note-offs before note-ons at same tick. */
+static uint32_t sp_next_tick(const sp_player *p){
+    unsigned i,t;uint32_t next=SP_INF;
+    if(!p->running)return next;
+    for(i=0;i<SP_ACTIVE;i++)if(p->a[i].used&&p->a[i].end<next)next=p->a[i].end;
+    for(t=0;t<SM_TRACKS;t++)if(p->t[t].have){
+        uint32_t at=(uint32_t)p->t[t].ref.bar*SM_BAR+p->t[t].next.start;
+        if(at<next)next=at;
+    }
+    return next<p->end?next:p->end;
+}
+/* Inclusive target; range end is exclusive for note-ons. */
 static int sp_advance(sp_player *p,uint32_t target){
     unsigned i,t;int rc;
     if(!p->running)return SS_OK;
@@ -75,19 +86,15 @@ static int sp_advance(sp_player *p,uint32_t target){
     if(target<p->tick)return SS_BAD;
     if(target>p->end)target=p->end;
     for(;;){
-        uint32_t next=SP_INF;
-        for(i=0;i<SP_ACTIVE;i++)if(p->a[i].used&&p->a[i].end<next)next=p->a[i].end;
-        for(t=0;t<SM_TRACKS;t++)if(p->t[t].have){
-            uint32_t at=(uint32_t)p->t[t].ref.bar*SM_BAR+p->t[t].next.start;
-            if(at<next)next=at;
-        }
+        uint32_t next=sp_next_tick(p);
         if(next>target)break;
         p->tick=next;
         for(i=0;i<SP_ACTIVE;i++)if(p->a[i].used&&p->a[i].end==next)sp_release(p,i);
+        if(next==p->end){sp_stop(p);return SS_OK;}
         for(t=0;t<SM_TRACKS;t++){
             sp_track *q=&p->t[t];
             while(q->have&&(uint32_t)q->ref.bar*SM_BAR+q->next.start==next){
-                if((rc=sp_on(p,t,q->next,next+q->next.dur))||
+                if((rc=sp_on(p,t,q->next,next+q->next.dur>p->end?p->end:next+q->next.dur))||
                    (rc=sp_load(p,t,next,0))){sp_stop(p);return rc;}
             }
         }
@@ -98,16 +105,26 @@ static int sp_advance(sp_player *p,uint32_t target){
 /* Caller initializes player to zero once, owns one player per transport.
  * Bar is zero-based. A seek chases sustained notes, with fresh attacks
  * and remaining duration, not reconstruction of envelope phase. */
-static int sp_start(sp_player *p,ss_store *s,uint16_t songid,uint16_t bar,sp_sink sink,void *ctx){
-    unsigned t;uint16_t bars;int rc;
+/* Prepared range is half-open [first,last), zero-based bars.
+ * Song metadata and generation must belong to current snapshot. */
+static int sp_start_prepared(sp_player *p,ss_store *s,const sm_song *song,
+                             uint16_t first,uint16_t last,uint8_t exclude,
+                             sp_sink sink,void *ctx){
+    unsigned t;int rc;
     sp_stop(p);memset(p,0,sizeof *p);
-    if(!sink)return SS_BAD;
-    p->s=s;p->sink=sink;p->ctx=ctx;
-    if((rc=sm_sopen(s,songid,&p->song))||(rc=sm_validate_song(s,&p->song,&bars)))return rc;
-    if(bar>=bars)return SS_BAD;
-    p->gen=s->cur.gen;p->tick=(uint32_t)bar*SM_BAR;p->end=(uint32_t)bars*SM_BAR;p->running=1;
+    if(!sink||!s->ready||first>=last)return SS_BAD;
+    p->s=s;p->sink=sink;p->ctx=ctx;p->song=*song;
+    if(exclude<SM_TRACKS)p->song.t[exclude].mute=1;
+    p->gen=s->cur.gen;p->tick=(uint32_t)first*SM_BAR;
+    p->end=(uint32_t)last*SM_BAR;p->running=1;
     for(t=0;t<SM_TRACKS;t++)if((rc=sp_load(p,t,p->tick,1))){sp_stop(p);return rc;}
     return sp_advance(p,p->tick);
+}
+static int sp_start(sp_player *p,ss_store *s,uint16_t songid,uint16_t bar,sp_sink sink,void *ctx){
+    sm_song song;uint16_t bars;int rc;
+    sp_stop(p);
+    if((rc=sm_sopen(s,songid,&song))||(rc=sm_validate_song(s,&song,&bars)))return rc;
+    return sp_start_prepared(p,s,&song,bar,bars,SM_TRACKS,sink,ctx);
 }
 /* Rational clock: no rounding drift over small updates. Limit individual
  * calls to 1 second; caller splits larger elapsed intervals. */
