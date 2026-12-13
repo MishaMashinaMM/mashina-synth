@@ -40,7 +40,7 @@ jobs:
           fi
       - name: Decode exact crash PC and return address
         run: |
-          "$HOME/.jieli/toolchain/pi32v2/bin/llvm-objdump" -d build/felucca.elf > build/studio-crash-dis.txt
+          "$HOME/.jieli/toolchain/common/bin/objdump" -d build/felucca.elf > build/studio-crash-dis.txt
           python3 - <<'PY'
           import re
           from pathlib import Path
