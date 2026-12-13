@@ -29,7 +29,7 @@ replace(p,"for (b = 0; b < HALF_FRAMES; b += CTL)",
 replace(p,"audio_block(o + 2u * b, CTL);",
         "audio_block(o + 2u * b, STUDIO_OUTPUT_FRAMES);")
 s=p.read_text()
-assert s.count("HALF_FRAMES * 1000000u / FS")==10
+assert s.count("HALF_FRAMES * 1000000u / FS")==12
 p.write_text(s.replace("HALF_FRAMES * 1000000u / FS",
                        "HALF_FRAMES * 1000000u / STUDIO_OUTPUT_RATE"))
 replace(p,"    fm1_audio_init(abuf, HALF_WORDS, isr_alnk0, 3);",
