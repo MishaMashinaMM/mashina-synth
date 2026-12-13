@@ -1,0 +1,34 @@
+name: STUDIO ANALOG host probe
+on:
+  push:
+    branches: [studio-analog-probe]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Generate inherited DSP tables
+        run: |
+          python3 -m pip install Pillow fonttools
+          python3 -c 'from tools.build import generate; generate()'
+      - name: Prepare isolated ANALOG build
+        run: python3 tools/studio_analog_probe.py
+      - name: Build and compare reference and lean renderers
+        run: |
+          cc -O2 -w -std=gnu99 -DFELUCCA_NO_SEQUENCER=1 -DMASHINA_WEIGHTED_POLY=1 -Ibuild/gen -Ifirmware/src tests/studio_analog_probe.c -lm -o build/studio_probe
+          set -o pipefail
+          for n in 24 32; do
+            build/studio_probe reference "$n"
+            build/studio_probe lean "$n"
+          done | tee build/studio-probe.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-host-report
+          path: build/studio-probe.txt
