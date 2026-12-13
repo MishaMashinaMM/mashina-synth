@@ -7,6 +7,10 @@ on:
       - 'tools/build_studio_native.py'
       - 'tools/studio_native_probe.py'
       - 'studio/**'
+      - 'tests/ldr_test.c'
+      - 'firmware/loader/**'
+      - 'web/installer/**'
+      - 'tools/fm1pkg_make.py'
       - '.github/workflows/studio-device-trial.yml'
   workflow_dispatch:
 permissions:
