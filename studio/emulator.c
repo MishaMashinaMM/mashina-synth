@@ -42,7 +42,7 @@ static int seed(void){
     memset(b,0,sizeof b);memcpy(b,"STARTER",7);ss_p16(b+16,120);
     for(t=0;t<6;t++){
         uint8_t *p=b+20+t*8;unsigned id=t==0?1:t==1?2:t==5?3:0;
-        p[2]=(uint8_t)(t==5?10:t+1);p[6]=100;p[7]=64;
+        p[2]=(uint8_t)(t==5?10:t+1);p[5]=(uint8_t)(t==5?0:t==1?3:t);p[6]=100;p[7]=64;
         if(id){ss_p16(p,4);for(i=0;i<4;i++){ss_p16(b+pos,(uint16_t)i);ss_p16(b+pos+2,(uint16_t)id);pos+=4;}}
     }
     return sm_save_song(&store,1,b,pos);
@@ -72,9 +72,11 @@ int studio_monitor(int track){
 int studio_live_track(void){return app.page==SA_REC?app.ru.cfg.track:app.g.type==SO_SONG?app.g.song.track:app.monitor;}
 int studio_live_pitch(int p){int t=studio_live_track(),tr=0;
     if(app.page==SA_REC)tr=ru_active(&app.ru)?app.recorder.cfg.transpose:app.ru.cfg.transpose;
-    else if(app.g.type==SO_SONG)tr=app.g.song.t[t].transpose;
+    else tr=sa_track(&app,(unsigned)t).transpose;
     p+=tr;return p<0||p>127?-1:p;
 }
+int studio_track_preset(int t){return t>=0&&t<6?sa_track(&app,(unsigned)t).preset:0;}
+int studio_track_mute(int t){return t>=0&&t<6?sa_track(&app,(unsigned)t).mute:0;}
 int studio_track_volume(int t){return t>=0&&t<6?sa_track(&app,(unsigned)t).volume:100;}
 int studio_track_pan(int t){return t>=0&&t<6?sa_track(&app,(unsigned)t).pan:64;}
 int studio_page(void){return app.page;}
