@@ -8,7 +8,7 @@ OUT.mkdir(parents=True,exist_ok=True)
 wasm=OUT/"studio.wasm"
 subprocess.run([os.environ.get("WASM_CC","clang"),"--target=wasm32","-std=c99","-O2",
     "-ffreestanding","-fno-builtin","-nostdlib","-Wl,--no-entry","-Wl,--export-memory",
-    "-Wl,--export-dynamic","-Wl,-z,stack-size=65536","-Wl,--initial-memory=524288",
+    "-Wl,--export-all","-Wl,-z,stack-size=65536","-Wl,--initial-memory=524288",
     str(ROOT/"studio/emulator.c"),"-o",str(wasm)],check=True)
 template=(ROOT/"studio/emulator.html").read_text()
 assert template.count("__STUDIO_WASM_BASE64__")==1
