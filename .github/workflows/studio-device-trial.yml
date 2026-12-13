@@ -10,6 +10,8 @@ on:
       - 'tools/studio_native_probe.py'
       - 'studio/**'
       - 'tests/ldr_test.c'
+      - 'tests/studio_panel_probe.c'
+      - 'tests/studio_core_probe.c'
       - 'firmware/loader/**'
       - 'web/installer/**'
       - 'tools/fm1pkg_make.py'
@@ -47,6 +49,10 @@ jobs:
             git -C "$HOME/fw-AC79_AIoT_SDK" sparse-checkout set --no-cone /cpu/wl82/tools/uboot.boot /cpu/wl82/tools/cfg_tool.bin /cpu/wl82/tools/cfg/eq_cfg_hw.bin
             retry git -C "$HOME/fw-AC79_AIoT_SDK" checkout d179b4484759423312073f5fbb232501aa491047
           fi
+      - name: Verify cold format lifecycle and portable application
+        run: |
+          cc -std=c99 -O2 -g -Wall -Wextra -Wno-unused-function -fsanitize=undefined,address -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie tests/studio_panel_probe.c -o /tmp/studio-panels
+          /tmp/studio-panels
       - name: Compile and verify isolated STUDIO candidate
         env:
           STUDIO_DEVICE_TRIAL: ONE-FM1-BACKUP-FIRST
