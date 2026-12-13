@@ -156,7 +156,13 @@ static void sn_input(unsigned source,unsigned ch,unsigned pitch,unsigned vel){
 }
 static uint8_t sn_key_pitch[27];
 static void sn_read_keys(void){
-    uint32_t now=fm1_in.notes,delta=now^sn_keys;unsigned k;
+    uint32_t edge=fm1_input_note_edges(),now=fm1_in.notes,delta=now^sn_keys;unsigned k;
+    /* Preserve a quick tap that completed between main-loop polls. */
+    for(k=0;k<27;k++)if((edge&~now&~sn_keys)&(1u<<k)){
+        int p=sn_track()==5?35+(int)k:53+(int)k+12*sn_oct;
+        unsigned note=(unsigned)se_clamp(p,0,127);
+        sn_input(5,1,note,100);sn_input(5,1,note,0);
+    }
     for(k=0;k<27;k++)if(delta&(1u<<k)){
         if(now&(1u<<k)){
             int p=53+(int)k+12*sn_oct;
@@ -200,7 +206,7 @@ static void studio_ota_boot(void){
 }
 static void studio_native_upgrade(void){
     if(!flash_ok)return;
-    if(sn_ready&&sg_dirty(&sn_app.g)){sn_set_error(SS_BUSY);return;}
+    if(sn_ready&&(sg_dirty(&sn_app.g)||sa_locked(&sn_app)||sn_app.g.modal)){sn_set_error(SS_BUSY);return;}
     if(sn_ready){sa_stop(&sn_app);if(ru_active(&sn_app.ru))sr_cancel(&sn_app.recorder);}
     sn_panic=1;memset(sn_held,0,sizeof sn_held);
     /* Do not allow any data-region writes while the OTA handshake runs. */
@@ -261,6 +267,7 @@ static void sn_button(unsigned b,int hold){
     sn_dirty_draw=1;
 }
 static void studio_native_poll(void){
+    uint32_t released,pressed=fm1_input_edges(&released);
     uint32_t now=fm1_ms,dt=now-sn_ms,buttons=fm1_in.buttons,delta=buttons^sn_btn;
     unsigned b,k;static const uint8_t enc[NE]={SE_SELECT,SE_ALGORITHM,SE_PRESET,SE_K1,SE_K2,SE_K3,SE_K4};
     if(dt){sn_ms=now;
@@ -277,15 +284,16 @@ static void studio_native_poll(void){
     for(b=0;b<NB;b++){
         uint32_t bit=1u<<panel.btn[b],both=(1u<<panel.btn[B_OCTUP])|(1u<<panel.btn[B_OCTDN]);
         if((buttons&both)==both&&(b==B_OCTUP||b==B_OCTDN)){sn_long|=1u<<b;continue;}
+        if((pressed&released&~buttons&~sn_btn)&bit){sn_button(b,0);continue;}
         if(delta&bit){
             if(buttons&bit){sn_down[b]=now;sn_long&=~(1u<<b);}
             else if(!(sn_long&(1u<<b)))sn_button(b,0);
         }else if((buttons&bit)&&!(sn_long&(1u<<b))&&now-sn_down[b]>=500u){
             sn_long|=1u<<b;sn_button(b,1);
         }
-    }sn_btn=buttons;fm1_input_edges(0);fm1_input_note_edges();
+    }sn_btn=buttons;
     for(k=0;k<NE;k++){int32_t d=panel_enc(k);if(d&&sn_ready){sn_set_error(sa_knob(&sn_app,enc[k],d));sn_sync();sn_dirty_draw=1;}}
-    if(!sn_ready){mi_r=mi_w;sn_keys=fm1_in.notes;return;}
+    if(!sn_ready){mi_r=mi_w;sn_keys=fm1_in.notes;fm1_input_note_edges();return;}
     if(!sn_store.ready){studio_write_unlock=0;sn_ready=0;sn_panic=1;sn_storage_rc=SS_IO;sn_dirty_draw=1;return;}
     if(sn_store.ready&&sn_store.cur.gen!=sn_gen){
         sn_gen=sn_store.cur.gen;
