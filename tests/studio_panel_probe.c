@@ -1,7 +1,7 @@
 #define main studio_core_old_main
 #include "studio_core_probe.c"
 #undef main
-#include "../studio/panel_draw.h"
+#include "../studio/app.h"
 static sg_manager g;static sl_library lib;static sl_stats stats;
 static ru_ui ru;static sr_rec recorder;
 static sm_note notes[512],takea[512],takeb[512];
@@ -117,4 +117,43 @@ static void rec_ui(void){
     assert(se_msave(&edit,2,scratch,sizeof scratch)==0);
     printf("REC arm/preview, BACKING shortcut and inclusive end, review default, empty confirmation and volatile take acceptance passed\n");
 }
-int main(void){libraries();management();rec_ui();assert(rects>50&&texts>50);printf("Panel bounds passed: %u rectangles, %u labels; catalog %zu B, manager %zu B, REC UI %zu B\n",rects,texts,sizeof lib,sizeof g,sizeof ru);return 0;}
+/* Match the native lifecycle: the first confirmed format uses NOR
+ * callbacks before sa_init has bound the recorder. The old callback's
+ * sa_running query dereferenced a NULL ru.r on hardware. */
+static sa_app cold_app;
+static int cold_ready,cold_unlock;
+static int cold_er(void *ctx,uint8_t p){
+    if(!cold_unlock||sa_running(&cold_app)||(cold_ready&&sa_locked(&cold_app)))return -1;
+    return er(ctx,p);
+}
+static int cold_pr(void *ctx,uint32_t off,const void *src,uint32_t n){
+    if(!cold_unlock||sa_running(&cold_app)||(cold_ready&&sa_locked(&cold_app)))return -1;
+    return pr(ctx,off,src,n);
+}
+static void cold_format(void){
+    ss_io native_io={&flash,rd,cold_er,cold_pr};sm_motif m;
+    memset(&flash,255,sizeof flash);flash.ops=0;flash.cut=-1;
+    memset(&cold_app,0,sizeof cold_app);cold_ready=cold_unlock=0;
+    assert(!sa_running(&cold_app)&&!sa_locked(&cold_app)&&!ru_locked(&cold_app.ru));
+    assert(ss_open(&store,native_io)==SS_BAD&&flash.ops==0);
+    assert(cold_er(&flash,1)==-1&&flash.ops==0);
+    cold_unlock=1;
+    assert(ss_format(&store,native_io)==SS_OK);
+    assert(ss_open(&store,native_io)==SS_OK);
+    assert(sa_init(&cold_app,&store,outs,0)==SS_OK);
+    cold_ready=1;
+    assert(cold_app.g.type==SO_MOTIF&&cold_app.g.m.id==1);
+    assert(sa_key(&cold_app,SA_PLUS,0)==SS_OK);
+    assert(sa_key(&cold_app,SA_SAVE_KEY,0)==SS_OK);
+    assert(sa_key(&cold_app,SA_PLUS,0)==SS_OK);
+    assert(sm_mopen(&store,1,&m)==SS_OK&&m.count==1);
+    assert(sa_key(&cold_app,SA_PLAY,0)==SS_OK&&sa_running(&cold_app));
+    {int before=flash.ops;uint8_t b=255;
+     assert(cold_er(&flash,2)==-1&&cold_pr(&flash,2*SS_PAGE,&b,1)==-1&&flash.ops==before);}
+    sa_stop(&cold_app);
+    assert(ss_open(&store,native_io)==SS_OK);
+    memset(&cold_app,0,sizeof cold_app);cold_ready=0;
+    assert(sa_init(&cold_app,&store,outs,0)==SS_OK&&cold_app.g.m.n==1);
+    puts("Cold native FORMAT before recorder binding, first save/reopen, and playback write lock passed");
+}
+int main(void){cold_format();libraries();management();rec_ui();assert(rects>50&&texts>50);printf("Panel bounds passed: %u rectangles, %u labels; catalog %zu B, manager %zu B, REC UI %zu B\n",rects,texts,sizeof lib,sizeof g,sizeof ru);return 0;}
