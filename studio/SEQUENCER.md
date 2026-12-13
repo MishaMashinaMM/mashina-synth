@@ -272,6 +272,39 @@ npx playwright install chromium; node tests/studio_browser_probe.mjs.
 FM1 native compilation is still separate compile-only audit, no
 app linkage, flash binding or installer.
 
+## Browser sound-engine integration
+
+The standalone emulator now embeds two WASM modules: portable STUDIO
+application and inherited audio DSP. tools/build_studio_emulator.py
+generates the required DSP tables in a disposable checkout and applies
+studio_analog_probe.py. The DSP translation unit reuses the hostsim
+engine/voice/mixer implementation with the lean ANALOG renderer,
+procedural drum adapter, 32-voice experimental host allowance, exact
+filter cache and 22.05-to-44.1 kHz output interpolation. No original
+SYNTH firmware files are mutated by the build. studio/dsp_bridge.inc
+exposes preset/parameter/mixer/note/PCM operations. Pitch ownership
+counts avoid releasing another logical note's held pitch prematurely;
+inherited same-pitch retrigger/admission behavior still applies.
+
+SEL has eight provisional ANALOG presets and fixed drum kit, volume,
+pan and mute. ROUTING exposes channel and transpose (drums fixed zero).
+Song settings are persisted through existing song track records; motif
+monitor settings are volatile. Browser-only sound controls directly
+adjust oscillator, filter, ADSR, LFO and FX parameters. These overrides
+are provisional/volatile; full saved instrument patches, 128 curated
+presets, physical ENV/LFO/FX pages, and portable preset transfer remain
+open. Browser audio is main-thread ScriptProcessor for the standalone
+file preview; exact-rate 44.1 kHz required, 64-frame render clock,
+not a native CPU or latency benchmark. AudioWorklet and device clock/
+input integration remain future tasks. External MIDI input is browser
+Web MIDI; physical output/routing adapter not connected.
+
+First successful actual DSP emulator CI 49113455802: WASM integration
+and Chromium editing/recording/persistence/mobile tests. Subsequent
+tests verify PCM energy, 24 mixed voices and preset/routing controls.
+The prior section's simplified browser oscillator description applies
+only to the earlier preview. No Pages deployment, no hardware installer.
+
 ## Web Library and portable data (agreed)
 - Import/export individual and selected collections of motifs, songs and
   instrument presets; global settings; complete device backup/restore.
