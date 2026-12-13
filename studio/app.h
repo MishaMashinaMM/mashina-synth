@@ -6,8 +6,8 @@
 #define STUDIO_APP_H
 #include "panel_draw.h"
 #define SA_CAP 1024u
-enum {SA_MOTIF,SA_SONG,SA_REC,SA_LIBRARY_M,SA_LIBRARY_S,SA_STORAGE,SA_SAVE,SA_MIX};
-enum {SA_EDIT=1,SA_SEQ,SA_REC_KEY,SA_SAVE_KEY,SA_GLO,SA_PLAY,SA_PLUS,SA_MINUS,SA_BACK,SA_RETRY,SA_CYCLE};
+enum {SA_MOTIF,SA_SONG,SA_REC,SA_LIBRARY_M,SA_LIBRARY_S,SA_STORAGE,SA_SAVE,SA_MIX,SA_INST,SA_ROUTE};
+enum {SA_EDIT=1,SA_SEQ,SA_REC_KEY,SA_SAVE_KEY,SA_GLO,SA_PLAY,SA_PLUS,SA_MINUS,SA_BACK,SA_RETRY,SA_CYCLE,SA_SEL,SA_ROUTING};
 typedef union {sm_note notes[SA_CAP];se_occ occ[SA_CAP];} sa_edit_memory;
 typedef union {sm_note take[SA_CAP];uint8_t bytes[SM_SHEAD+6u*SA_CAP];} sa_aux_memory;
 typedef struct {
@@ -16,6 +16,7 @@ typedef struct {
     sr_rec recorder;ru_ui ru;sp_player player;
     uint16_t preview_n,preview_id;uint8_t preview_bars;
     uint16_t last_motif,last_song;
+    sm_track standalone[6];
     uint16_t ref_base[6];
     sp_sink sink;void *ctx;
     uint8_t page,menu_from,menu_choice,monitor,loop,rec_after,back_after,review_choice;
@@ -27,7 +28,7 @@ static int sa_locked(const sa_app *a){return sa_running(a)||a->recorder.state==S
 static sm_track sa_track(const sa_app *a,unsigned track){
     if(a->g.type==SO_SONG)return a->g.song.t[track];
     if(a->page==SA_REC&&ru_active(&a->ru)&&a->recorder.cfg.back_song)return a->recorder.back_song.t[track];
-    return (sm_track){0,(uint8_t)(track==5?10:track+1),0,0,100,64,0};
+    return a->standalone[track];
 }
 static void sa_remember(sa_app *a){
     if(a->g.type==SO_MOTIF)a->last_motif=a->g.m.id;
@@ -112,7 +113,7 @@ static int sa_enter_rec(sa_app *a,int backing){
         rc=se_browse(a->s,SO_MOTIF,0,1,&id);if(rc)return rc;
     }
     ru_init(&a->ru,a->s,&a->recorder,a->work.notes,a->aux.take,SA_CAP,a->sink,a->ctx);
-    a->ru.cfg.track=a->monitor;a->ru.cfg.channel=a->monitor==5?10:a->monitor+1;
+    a->ru.cfg.track=a->monitor;a->ru.cfg.channel=a->standalone[a->monitor].channel;a->ru.cfg.transpose=a->standalone[a->monitor].transpose;
     if(backing&&a->g.type==SO_SONG)rc=ru_from_song(&a->ru,&a->g.song,id);
     else rc=ru_motif(&a->ru,id);
     if(rc)return rc;
@@ -120,8 +121,13 @@ static int sa_enter_rec(sa_app *a,int backing){
     return SS_OK;
 }
 static int sa_init(sa_app *a,ss_store *s,sp_sink sink,void *ctx){
-    uint16_t id;int rc;
+    uint16_t id;int rc;unsigned t;
     memset(a,0,sizeof *a);a->s=s;a->sink=sink;a->ctx=ctx;
+    for(t=0;t<6;t++){
+        a->standalone[t].channel=(uint8_t)(t==5?10:t+1);
+        a->standalone[t].preset=(uint8_t)(t==5?0:t);
+        a->standalone[t].volume=100;a->standalone[t].pan=64;
+    }
     sg_init(&a->g,s,a->work.notes,SA_CAP,a->work.occ,SA_CAP,a->aux.bytes,sizeof a->aux.bytes);
     ru_init(&a->ru,s,&a->recorder,a->work.notes,a->aux.take,SA_CAP,sink,ctx);
     while(s->cur.pending){if((rc=sm_delete_step(s)))return rc;}
@@ -143,6 +149,30 @@ static int sa_knob(sa_app *a,uint8_t k,int32_t d){
             return ru_select_take(&a->ru,d>0?SR_LAST:SR_CURRENT);
         }
         return ru_knob(&a->ru,k,d);
+    }
+    if(a->page==SA_INST||a->page==SA_ROUTE){
+        uint8_t track=a->g.type==SO_SONG?a->g.song.track:a->monitor;
+        sm_track *t=a->g.type==SO_SONG?&a->g.song.t[track]:&a->standalone[track];
+        if(sa_locked(a))return SS_BUSY;
+        d=se_clamp(d,-127,127);
+        if(k==SE_ALGORITHM){
+            if(a->g.type==SO_SONG)se_smove(&a->g.song,0,d);
+            else a->monitor=(uint8_t)se_clamp(a->monitor+d,0,5);
+            return SS_OK;
+        }
+        if(a->page==SA_INST){
+            if(k==SE_K1||k==SE_PRESET)t->preset=(uint8_t)se_clamp(t->preset+d,0,track==5?0:7);
+            else if(k==SE_K2)t->volume=(uint8_t)se_clamp(t->volume+d,0,127);
+            else if(k==SE_K3)t->pan=(uint8_t)se_clamp(t->pan+d,0,127);
+            else if(k==SE_K4)t->mute=(uint8_t)se_clamp(t->mute+d,0,1);
+            else return SS_BAD;
+        }else{
+            if(k==SE_K1)t->channel=(uint8_t)se_clamp(t->channel+d,1,16);
+            else if(k==SE_K2)t->transpose=(int8_t)se_clamp(t->transpose+d,track==5?0:-36,track==5?0:36);
+            else return SS_BAD;
+        }
+        if(a->g.type==SO_SONG)a->g.song.dirty=1;
+        return SS_OK;
     }
     if(a->page==SA_MIX&&a->g.type==SO_SONG){
         se_song *e=&a->g.song;sm_track *t=&e->t[e->track];
@@ -233,6 +263,8 @@ static int sa_key(sa_app *a,uint8_t key,int hold){
         return sa_page_editor(a,type);
     }
     if(key==SA_REC_KEY)return sa_enter_rec(a,hold&&a->g.type==SO_SONG);
+    if(key==SA_SEL){a->page=SA_INST;return SS_OK;}
+    if(key==SA_ROUTING){a->page=SA_ROUTE;return SS_OK;}
     if(key==SA_GLO){
         if(a->page==SA_STORAGE&&a->g.type==SO_SONG){a->page=SA_MIX;return SS_OK;}
         a->page=SA_STORAGE;return sa_refresh(a);
@@ -296,6 +328,24 @@ static void sa_draw(const sa_app *a,const se_canvas *c){
     case SA_LIBRARY_M:case SA_LIBRARY_S:sd_library(c,&a->lib);break;
     case SA_STORAGE:sd_storage(c,&a->stats);break;
     case SA_SAVE:sd_menu(c,&a->g,a->menu_choice);break;
+    case SA_INST:case SA_ROUTE:{
+        static const char *const names[]={"ACID BASS","SOFT TRI","PULSE LEAD","WARM PAD","SINE PLUCK","OCTAVE PWM","DARK BASS","NOISY KEYS"};
+        uint8_t track=a->g.type==SO_SONG?a->g.song.track:a->monitor;
+        sm_track t=sa_track(a,track);char b[16];unsigned v;
+        sd_header(c,a->page==SA_INST?"SEL":"ROUTING",sg_id(&a->g),track==5?"DRUM":"ANALOG",sg_dirty(&a->g));
+        sd_label(c,4,22,"T",track+1,SD_ACC);
+        if(a->page==SA_INST){
+            sd_card(c,0,"PRESET",track==5?"STUDIO KIT":names[t.preset<8?t.preset:0]);
+            sd_num(b,t.volume);sd_card(c,1,"VOLUME",b);
+            sd_num(b,t.pan);sd_card(c,2,"PAN",b);
+            sd_card(c,3,"MUTE",t.mute?"ON":"OFF");
+        }else{
+            sd_num(b,t.channel);sd_card(c,0,"MIDI CH",b);
+            v=t.transpose<0?(unsigned)-t.transpose:(unsigned)t.transpose;
+            b[0]=t.transpose<0?'-': '+';sd_num(b+1,v);sd_card(c,1,"TRANSPOSE",b);
+            sd_card(c,2,"ENGINE",track==5?"DRUM":"ANALOG");sd_card(c,3,"","-");
+        }
+        sd_text(c,4,224,"ALGORITHM TRACK / BACK",SD_ACC);break;}
     case SA_MIX:{char b[16];const se_song *e=&a->g.song;const sm_track *t=&e->t[e->track];
         sd_header(c,"MIXER",e->id,e->name,e->dirty);sd_label(c,4,22,"T",e->track+1,SD_ACC);
         sd_num(b,e->bpm);sd_card(c,0,"BPM",b);sd_num(b,t->volume);sd_card(c,1,"VOLUME",b);
