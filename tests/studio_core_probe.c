@@ -5,11 +5,12 @@
 
 typedef struct {uint8_t b[SS_PHYS*SS_PAGE];int cut,ops;} nor;
 static nor flash,baseline;
+static unsigned reads;
 static ss_store store;
 static sp_player player;
 static uint8_t data[32000],big[32000];
 static int rd(void *ctx,uint32_t off,void *dst,uint32_t n){
-    nor *f=ctx;if(off>sizeof f->b||n>sizeof f->b-off)return -1;
+    nor *f=ctx;reads++;if(off>sizeof f->b||n>sizeof f->b-off)return -1;
     memcpy(dst,f->b+off,n);return 0;
 }
 static int er(void *ctx,uint8_t p){
@@ -137,4 +138,57 @@ static void capacity(void){
     assert(so_find(&store,SO_SONG,5,&r)==SS_MISSING);
     printf("1000 motifs / 32000 notes / 16 songs / 6144 refs packed into %u mapped sectors (%u KiB); store state %zu B\n",used,used*4,sizeof store);
 }
-int main(void){playback();faults();capacity();return 0;}
+static ss_index_entry index_buf[1100];
+static void optimizations(void){
+    sm_note n[200],v;sm_motif m;sm_iter it;so_rec r;so_stats before,after;
+    uint32_t a,b,len;unsigned i;int rc,steps=0;
+    fresh();
+    for(i=0;i<200;i++)n[i]=(sm_note){(uint16_t)(i*30),29,(uint8_t)(36+i%12),100};
+    for(i=1;i<=40;i++)motif((uint16_t)i,4,n,200);
+    reads=0;assert(so_find(&store,SO_MOTIF,40,&r)==0);a=reads;
+    assert(so_index_build(&store,index_buf,1100)==0);
+    reads=0;assert(so_find(&store,SO_MOTIF,40,&r)==0);b=reads;assert(b<a&&b<=2);
+    printf("late motif lookup flash reads: %u -> %u; index %zu B/entry\n",a,b,sizeof index_buf[0]);
+    assert(so_index_build(&store,index_buf,3)==0&&!store.index_complete);
+    assert(so_find(&store,SO_MOTIF,40,&r)==0);
+    assert(sm_mopen(&store,40,&m)==0);sm_iter_init(&it,&m);
+    reads=0;
+    for(i=0;i<200;i++){assert(sm_next(&store,&it,&v)==0);assert(v.start==n[i].start&&v.dur==n[i].dur&&v.pitch==n[i].pitch&&v.vel==n[i].vel);}
+    assert(sm_next(&store,&it,&v)==SS_MISSING);assert(reads<=15);
+    printf("200-note iterator: %u physical reads using %u-byte read-ahead\n",reads,SM_READ_AHEAD);
+    len=song_payload(big,64,1);assert(sm_save_song(&store,1,big,len)==0);
+    assert(!store.index_valid);
+    len=song_payload(big,64,2);assert(sm_save_song(&store,2,big,len)==0);
+    assert(sm_delete_begin(&store,1)==0);
+    while(store.cur.pending){assert(sm_delete_step(&store)==0);assert(++steps<20);assert(ss_open(&store,io(&flash))==0);}
+    assert(sm_compact_song(&store,1,big,sizeof big)==0);
+    assert(so_find(&store,SO_SONG,1,&r)==0&&r.len==SM_SHEAD);
+    assert(so_delete_song(&store,1)==0);
+    assert(so_measure(&store,&before)==0);
+    assert(so_index_build(&store,index_buf,1100)==0);
+    /* First move interrupted at every NOR mutation, then recover and retry. */
+    baseline=flash;flash.ops=0;assert(so_compact_step(&store,data,sizeof data)==0);
+    a=(uint32_t)flash.ops;
+    for(i=1;i<=a;i++){
+        flash=baseline;flash.ops=0;flash.cut=(int)i;
+        assert(ss_open(&store,io(&flash))==0);
+        assert(so_compact_step(&store,data,sizeof data)==SS_IO);
+        flash.cut=-1;assert(ss_open(&store,io(&flash))==0);
+        assert(so_find(&store,SO_MOTIF,2,&r)==0);
+        assert(so_find(&store,SO_MOTIF,1,&r)==SS_MISSING);
+        assert(so_compact_step(&store,data,sizeof data)==0);
+    }
+    steps=1;while((rc=so_compact_step(&store,data,sizeof data))==0)assert(++steps<100);
+    assert(rc==SS_MISSING);
+    assert(so_measure(&store,&after)==0);
+    assert(after.used==before.used&&after.free==before.free&&after.largest==after.free);
+    assert(so_reclaim(&store)==0);
+    assert(so_index_build(&store,index_buf,1100)==0&&store.index_complete);
+    for(i=2;i<=40;i++){
+        assert(sm_mopen(&store,(uint16_t)i,&m)==0);sm_iter_init(&it,&m);
+        for(unsigned j=0;j<200;j++){assert(sm_next(&store,&it,&v)==0&&v.start==n[j].start&&v.pitch==n[j].pitch&&v.dur==n[j].dur&&v.vel==n[j].vel);}
+    }
+    {sm_song song;uint16_t bars;assert(sm_sopen(&store,2,&song)==0&&sm_validate_song(&store,&song,&bars)==0&&bars==256);}
+    printf("compaction: %u fault positions recovered; largest free extent %u -> %u B; %d moves\n",a,before.largest,after.largest,steps);
+}
+int main(void){playback();faults();capacity();optimizations();return 0;}
