@@ -62,6 +62,50 @@ one-shot internal sound. Long OCT- CLEAR PAGE (all pitches across visible
 time, delete entire intersecting notes) / CLEAR MOTIF (all notes, keep
 ID/name/length/references) / CANCEL. Warn about referencing songs.
 
+## Editor implementation (portable C prototype)
+
+studio/edit.h owns volatile caller-buffered MOTIF and SONG edit sessions,
+storage generation guard, explicit saves and SAVE AS NEW to unused ID.
+MOTIF: 16 visible pitches and time cells, one-semitone scrolling, variable
+grid, cursor hit selection (attack in cell preferred, sustaining note
+otherwise; alternate overlapping-note cycle API), exact durations/velocity,
+K4 relative tick edits, chord insertion without time advance, delete,
+confirmed clear page across ALL pitches or whole motif. Notes retain
+off-grid timing. SONG: six tracks, 8 one-bar cells; ordered occurrence
+records with cached motif length; insert advances cursor, no overlap,
+delete leaves gaps, clear page/track removes complete intersecting blocks.
+Separate K1 playback start and edit cursor; automatic length, clamp start
+if song shrinks. PRESET browses existing IDs only; preserve pending motif
+and name across arrangement navigation. Edits blocked during audition or
+song playback in this baseline; navigation remains available.
+ALGORITHM/SELECT/PRESET and K1–K4 control functions implemented, song
+K2–K4 unassigned. K1 motif duration detents = quarter of current grid
+(minimum duration one tick); K4 moves by one tick. Browse clamped at ends.
+Short/long PLAY and OCT+ produce transport intents; actual live transport
+adapter (including unsaved edited-song playback and audition switching)
+is not yet connected. Dirty-switch returns BUSY; UI must offer
+SAVE/DISCARD/CANCEL. Clear confirmation supplied by UI. New-object creation,
+automatic free ID selection, naming and full library modal still open.
+
+studio/edit_draw.h produces 240x240 rectangle and small-text primitives:
+piano-key shading, velocity brightness, note spans and continuation
+markers, selected note/cell outlines, exact note values, drum labels
+(initial common notes only); arrangement spanning blocks, all six rows,
+start marker, playhead, pending ID/name/length and cursor. Provisional
+teal palette; no final accent selected. Renderer uses supplied callbacks,
+not direct FM1 LCD/framebuffer. Device adapter must use clipped strips
+and invalidation/differential redraw to avoid flicker. Header/footer
+integration, battery and full drum labels still open. No installer or
+emulator deployed by this prototype.
+
+Host regression tests/studio_edit_probe.c: note edits, chord entry,
+cross-page clearing, save-as-new preservation, overlap rejection,
+automatic advancement and length, independent start, audition intents,
+clear confirmation, and render coordinate bounds. First successful run
+49111114977. Target compile entry points in tests/studio_core_native.c.
+Actual display legibility and encoder responsiveness require device
+tests; host rectangle tests do not establish visual quality.
+
 ## REC
 Record built-in keyboard and external USB/TRS/Bluetooth MIDI concurrently;
 live input only, never sequenced or backing notes. Capture raw pitch and
