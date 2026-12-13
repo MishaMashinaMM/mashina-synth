@@ -36,3 +36,15 @@ ok(w.studio_boot(0));ok(key(1,1));ok(knob(7,3));ok(key(7));assert.equal(w.studio
 assert.deepEqual(bytes,new Uint8Array(w.memory.buffer,w.studio_media(),w.studio_media_size()));
 assert(rects>100&&texts>100);
 console.log("PASS: actual WASM screen routing, unsaved song/motif playback, dirty discard, recording review, save, catalog and NOR reload",rects,texts,events.length);
+
+const d=(await WebAssembly.instantiate(fs.readFileSync("build/studio-emulator/studio-dsp.wasm"),{})).instance.exports;
+ok(d.studio_dsp_init());assert.equal(d.studio_dsp_frames(),64);
+let energy=0,hash=2166136261;
+function render(blocks){let e=0;for(let i=0;i<blocks;i++){const ptr=d.studio_dsp_render(),a=new Int32Array(d.memory.buffer,ptr,128);for(const x of a){assert(Number.isFinite(x));e+=Math.abs(x);hash=Math.imul(hash^x,16777619)}}return e}
+for(let t=0;t<5;t++){ok(d.studio_dsp_preset(t,t));ok(d.studio_dsp_set(t,7,0));ok(d.studio_dsp_set(t,9,127));for(let n=0;n<4;n++)d.studio_dsp_note(t,36+t*5+n*3,100)}
+for(const p of [36,38,42,49]){d.studio_dsp_note(5,p,100);d.studio_dsp_note(5,p,0)}
+assert.equal(d.studio_dsp_voices(),24);energy=render(64);assert(energy>0);assert.equal(d.studio_dsp_steals(),0);
+ok(d.studio_dsp_set(0,4,20));const h=hash;assert(render(32)>0&&hash!==h);
+d.studio_dsp_panic();render(32);assert.equal(d.studio_dsp_voices(),0);
+assert.equal(d.studio_dsp_set(0,0,5),-1);assert.equal(d.studio_dsp_set(5,0,0),-1);
+console.log("PASS: actual inherited ANALOG + percussion WASM stereo PCM, 24 logical voices, no steals, editable cutoff, panic",energy,hash>>>0);
