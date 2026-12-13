@@ -6,6 +6,30 @@
 #include "../studio/output_rate.inc"
 
 #if FS == 22050
+static void filter_test(void)
+{
+    voice_t v={0};
+    for(int cut=-256;cut<=128*256;cut+=137){
+        for(int res=0;res<=127;res+=7){
+            tsvf_t a,b,c;
+            tsvf_coef(&a,cut,res);
+            studio_filter_coeff(&v,&b,cut,res);
+            studio_filter_coeff(&v,&c,cut,res);
+            assert(a.a1==b.a1 && a.a2==b.a2 && a.a3==b.a3);
+            assert(a.a1==c.a1 && a.a2==c.a2 && a.a3==c.a3);
+        }
+    }
+    for(int cut=0;cut<=127*256;cut+=256){
+        int32_t s1=0,s2=0,a=studio_lp_alpha(cut);
+        assert(a>0 && a<32768);
+        for(int i=0;i<22050;++i){
+            int32_t x=studio_lp2(i<11025?16000:-16000,a,&s1,&s2);
+            assert(x>=-32768 && x<=32767);
+        }
+        assert(s2 < -15800 && s2 >= -16200);
+    }
+    for(unsigned i=1;i<128;++i) assert(studio_lp_q15[i]>=studio_lp_q15[i-1]);
+}
 static void oscillator_table_test(void)
 {
     assert(sizeof studio_saw_table == 3598u);
@@ -74,18 +98,24 @@ static const unsigned res[6] = {48,25,18,35,0,12};
 
 int main(int argc, char **argv)
 {
-    assert(argc == 3);
+    assert(argc == 3 || argc == 4);
+    unsigned lowres=argc==4 && !strcmp(argv[3],"lowres");
+    assert(argc==3 || lowres);
     unsigned target = (unsigned)atoi(argv[2]);
     assert(target == 24 || target == 32);
     unsigned profile = target == 32;
     assert(!strcmp(argv[1],"reference") || !strcmp(argv[1],"lean") ||
-           !strcmp(argv[1],"table"));
+           !strcmp(argv[1],"table") || !strcmp(argv[1],"cache") ||
+           !strcmp(argv[1],"fastfilter"));
     studio_lean_enabled = strcmp(argv[1],"reference")!=0;
 #if FS == 22050
     studio_table_enabled = !strcmp(argv[1],"table");
+    studio_filter_mode = !strcmp(argv[1],"fastfilter")?2:!strcmp(argv[1],"cache")?1:0;
     oscillator_table_test();
+    filter_test();
 #else
-    assert(strcmp(argv[1],"table")!=0);
+    assert(strcmp(argv[1],"table")!=0 && strcmp(argv[1],"cache")!=0 &&
+           strcmp(argv[1],"fastfilter")!=0);
 #endif
     assert(FS != 22050 || studio_lean_enabled);
     output_rate_test();
@@ -110,7 +140,7 @@ int main(int argc, char **argv)
         p->p[P_E2] = mix[t];
         p->p[P_E3] = t == 3 ? 8 : 0;
         p->p[P_E4] = cutoff[t];
-        p->p[P_E5] = res[t];
+        p->p[P_E5] = lowres && (t==2 || t==3 || t==5) ? 0 : res[t];
         p->p[P_E6] = 0;
         p->p[P_E7] = 0;
         for (unsigned f = 0; f < 4; ++f) p->p[P_DIST+f] = 0;
@@ -121,15 +151,17 @@ int main(int argc, char **argv)
     const unsigned kills = voice_kills;
     int32_t out[2*STUDIO_OUTPUT_FRAMES];
     studio_output_state output={{0,0}};
-    uint64_t energy = 0, ns = 0;
+    uint64_t energy = 0, ns = 0, digest=UINT64_C(14695981039346656037);
     const unsigned blocks = FS / CTL;
     for (unsigned k = 0; k < 2*blocks; ++k) {
         uint64_t start = now_ns();
         studio_output_block(&output,out);
         if (k >= blocks) {
             ns += now_ns()-start;
-            for (unsigned j=0;j<2*STUDIO_OUTPUT_FRAMES;++j)
+            for (unsigned j=0;j<2*STUDIO_OUTPUT_FRAMES;++j) {
                 energy += (uint64_t)(out[j] < 0 ? -(int64_t)out[j] : out[j]);
+                digest=(digest^(uint32_t)out[j])*UINT64_C(1099511628211);
+            }
             assert(busy_now() == target);
         }
     }
@@ -139,7 +171,7 @@ int main(int argc, char **argv)
             trk_note_off(&trk[t], 36 + 5*t + 3*j);
     for (unsigned k = 0; k < 2*blocks; ++k) studio_output_block(&output,out);
     assert(busy_now() == 0);
-    printf("%s %u Hz: %u sustained voices, no steals, releases cleared; host ns/output-frame %.2f, energy %llu\n",
-        argv[1], (unsigned)FS, target, (double)ns/(blocks*STUDIO_OUTPUT_FRAMES), (unsigned long long)energy);
+    printf("%s %u Hz %s: %u sustained voices, no steals, releases cleared; host ns/output-frame %.2f, energy %llu, digest %016llx\n",
+        argv[1], (unsigned)FS, lowres?"lowres":"mixed", target, (double)ns/(blocks*STUDIO_OUTPUT_FRAMES), (unsigned long long)energy,(unsigned long long)digest);
     return 0;
 }
