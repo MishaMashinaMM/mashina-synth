@@ -100,7 +100,8 @@ int main(int argc, char **argv)
 {
     assert(argc == 3 || argc == 4);
     unsigned lowres=argc==4 && !strcmp(argv[3],"lowres");
-    assert(argc==3 || lowres);
+    unsigned serial=argc==4 && !strcmp(argv[3],"serial");
+    assert(argc==3 || lowres || serial);
     unsigned target = (unsigned)atoi(argv[2]);
     assert(target == 24 || target == 32);
     unsigned profile = target == 32;
@@ -120,7 +121,8 @@ int main(int argc, char **argv)
     assert(FS != 22050 || studio_lean_enabled);
     output_rate_test();
     host_tracks_init();
-    mc_host = 1; /* serial simulation of the inherited second-core jobs */
+    mc_host = !serial; /* simulate dispatch, or run all tracks on core 0 */
+    mc_host_v12 = serial; /* retain identical admission ceiling in comparison */
     gov_cap = 32; /* admission fixture, not hardware capacity */
     assert(voice_cap() == 32);
     for (unsigned t = 0; t < NTRK; ++t) {
@@ -172,6 +174,6 @@ int main(int argc, char **argv)
     for (unsigned k = 0; k < 2*blocks; ++k) studio_output_block(&output,out);
     assert(busy_now() == 0);
     printf("%s %u Hz %s: %u sustained voices, no steals, releases cleared; host ns/output-frame %.2f, energy %llu, digest %016llx\n",
-        argv[1], (unsigned)FS, lowres?"lowres":"mixed", target, (double)ns/(blocks*STUDIO_OUTPUT_FRAMES), (unsigned long long)energy,(unsigned long long)digest);
+        argv[1], (unsigned)FS, lowres?"lowres":serial?"serial":"mixed", target, (double)ns/(blocks*STUDIO_OUTPUT_FRAMES), (unsigned long long)energy,(unsigned long long)digest);
     return 0;
 }
