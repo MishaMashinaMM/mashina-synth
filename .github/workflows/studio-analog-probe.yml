@@ -14,6 +14,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Six-track partition correctness
+        run: |
+          cc -O2 -Wall -Wextra -Werror tests/studio_split_test.c -o /tmp/studio-split
+          /tmp/studio-split
       - name: Generate inherited DSP tables
         run: |
           python3 -m pip install Pillow fonttools
@@ -39,6 +43,7 @@ jobs:
             build/studio22_probe lean "$n"
             build/studio22_probe table "$n"
             build/studio22_probe cache "$n"
+            build/studio22_probe cache "$n" serial
             for mode in lean cache fastfilter; do
               build/studio22_probe "$mode" "$n" lowres
             done
@@ -48,12 +53,14 @@ jobs:
           from pathlib import Path
           rows={}
           for line in Path("build/studio-probe.txt").read_text().splitlines():
-              m=re.match(r"(lean|cache) 22050 Hz (mixed|lowres): (24|32).*digest ([0-9a-f]+)$",line)
+              m=re.match(r"(lean|cache) 22050 Hz (mixed|lowres|serial): (24|32).*digest ([0-9a-f]+)$",line)
               if m: rows[m[1],m[2],m[3]]=m[4]
           for profile in ("mixed","lowres"):
               for n in ("24","32"):
                   assert rows["lean",profile,n]==rows["cache",profile,n], (profile,n)
-          print("Exact cache PCM digests match all reference workloads")
+          for n in ("24","32"):
+              assert rows["cache","mixed",n]==rows["cache","serial",n], n
+          print("Exact cache and split/serial PCM digests match")
           PY
       - uses: actions/upload-artifact@v4
         with:
