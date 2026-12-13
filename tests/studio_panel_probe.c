@@ -72,8 +72,15 @@ static void management(void){
     assert(sg_request(&g,SO_MOTIF,2,0)==0);
     assert(sg_delete_begin(&g)==0&&g.affected.songs==1&&g.affected.refs==12);
     sd_menu(&cv,&g,SG_CANCEL);sd_modal(&cv,&g);
-    assert(sg_delete_confirm(&g,0)==0&&sm_mopen(&store,2,&m)==0);
-    assert(sg_delete_begin(&g)==0&&sg_delete_confirm(&g,1)==0&&g.type==0);
+    assert(g.choice==1&&sg_modal_button(&g,1)==0&&sm_mopen(&store,2,&m)==0);
+    assert(sg_clear_begin(&g)==0&&g.clear_page==1&&g.clear_all==1&&g.choice==2);
+    sd_modal(&cv,&g);assert(sg_modal_button(&g,1)==0&&g.m.n==1);
+    assert(sg_clear_begin(&g)==0&&sg_modal_knob(&g,SE_SELECT,-2)==0);
+    assert(sg_modal_button(&g,1)==0&&g.m.n==0&&g.m.dirty);
+    assert(sg_request(&g,SO_MOTIF,4,0)==SS_BUSY&&sg_modal_knob(&g,SE_SELECT,-1)==0);
+    assert(sg_modal_button(&g,1)==0&&g.m.id==4);
+    assert(sg_request(&g,SO_MOTIF,2,0)==0&&g.m.n==1);
+    assert(sg_delete_begin(&g)==0&&sg_modal_knob(&g,SE_SELECT,-1)==0&&sg_modal_button(&g,1)==0&&g.type==0);
     assert(sm_mopen(&store,2,&m)==SS_MISSING);
     assert(sm_sopen(&store,1,&s)==0&&sm_validate_song(&store,&s,&bars)==0&&bars==0);
     while(store.cur.pending){assert(sg_cleanup(&g)==0);assert(++steps<20);}
