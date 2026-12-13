@@ -23,6 +23,27 @@ modulation and percussion are subsequent work.
 The old renderer remains the comparison baseline. Both use the original
 44.1 kHz clock and mixer in the baseline build. STUDIO's new standard is a fixed 22,050 Hz internal clock for all voices, tracks and mixer buses, with 44,100 Hz stereo output after a single stateful linear interpolation stage. There is no per-voice rate switch or full-rate fallback. The generated pitch, envelope, LFO and filter tables follow the internal clock. Filter cutoff is capped at 9,922.5 Hz, and above-Nyquist oscillators are silenced rather than folded into false fundamentals. CTL stays 32 internal frames, so the control tick is now about 1.45 ms; inherited fixed-tick and FX constants require audit before device integration. All six tracks in this first test are melodic.
 
+## Compact oscillator experiment
+
+The 22 kHz table path uses seven octave-spaced saw tables with 64, 32,
+16, 8, 4, 2 and 1 harmonics, totaling 3,598 bytes of constant waveform
+data (no PCM instrument bank or runtime table allocation). Square and PWM
+reuse two phase-shifted reads from the same table. Sine and triangle keep
+the inherited implementation. Bank selection uses each oscillator's
+actual phase increment, once per block, to stay below Nyquist; modulation
+can switch banks at block boundaries. This is a deliberate timbral change:
+finite harmonic count, linear interpolation, fixed amplitude headroom and
+potential bank-transition artifacts. No claim of exact anti-aliasing;
+interpolation images and the inherited triangle are not eliminated.
+The old 22 kHz BLEP path remains available for comparative tests only.
+Select the faster acceptable renderer after host and target benchmarks.
+
+The host regression checks harmonic content, bank thresholds, wrap,
+DC balance, square/PWM equivalence, pitch tables and output continuity.
+The previous fixed-rate CI passed: 135.43/166.48 ns per output frame at
+24/32 voices, versus 280.86/344.66 ns for original 44.1 kHz ANALOG.
+These are host-only measurements, not device performance.
+
 ## Reproduce (fresh disposable checkout only)
 
 ```sh
@@ -37,10 +58,12 @@ for n in 24 32; do
 done
 mkdir -p build/studio22
 STUDIO_INTERNAL_RATE=22050 python3 tools/gen_tables.py build/studio22/felucca_tables.h
+python3 tools/gen_studio_waves.py build/studio22/studio_waves.h
 cc -O2 -w -std=gnu99 -DFELUCCA_NO_SEQUENCER=1 -DMASHINA_WEIGHTED_POLY=1 \
   -Ibuild/studio22 -Ibuild/gen -Ifirmware/src tests/studio_analog_probe.c -lm -o build/studio22_probe
 for n in 24 32; do
   build/studio22_probe lean "$n"
+  build/studio22_probe table "$n"
 done
 ```
 
