@@ -11,7 +11,10 @@
 #define SM_TRACKS 6u
 typedef struct {uint16_t start,dur;uint8_t pitch,vel;} sm_note;
 typedef struct {so_rec rec;uint16_t count;uint8_t bars,mode;} sm_motif;
-typedef struct {sm_motif m;uint32_t pos;uint16_t prev,index;} sm_iter;
+#define SM_READ_AHEAD 128u
+typedef struct {sm_motif m;uint32_t pos;uint16_t prev,index;
+    uint8_t cache[SM_READ_AHEAD],at,avail;
+} sm_iter;
 typedef struct {uint16_t bar,id;} sm_ref;
 typedef struct {uint16_t count;uint8_t channel,mute,preset,volume,pan;int8_t transpose;} sm_track;
 typedef struct {so_rec rec;uint16_t bpm;sm_track t[SM_TRACKS];uint32_t off[SM_TRACKS];} sm_song;
@@ -53,7 +56,17 @@ static int sm_mopen(ss_store *s,uint16_t id,sm_motif *m){
 }
 static int sm_take(ss_store *s,sm_iter *it,uint8_t *p,unsigned n){
     int rc;if(it->pos>it->m.rec.len||n>it->m.rec.len-it->pos)return SS_BAD;
-    rc=ss_read(s,it->m.rec.off+SO_HEAD+it->pos,p,n);if(!rc)it->pos+=n;return rc;
+    while(n){
+        unsigned k;
+        if(it->at==it->avail){
+            k=it->m.rec.len-it->pos;
+            if(k>SM_READ_AHEAD)k=SM_READ_AHEAD;
+            if((rc=ss_read(s,it->m.rec.off+SO_HEAD+it->pos,it->cache,k)))return rc;
+            it->at=0;it->avail=(uint8_t)k;
+        }
+        k=it->avail-it->at;if(k>n)k=n;
+        memcpy(p,it->cache+it->at,k);it->at+=k;it->pos+=k;p+=k;n-=k;
+    }return SS_OK;
 }
 static int sm_readvar(ss_store *s,sm_iter *it,uint16_t *v){
     uint32_t x=0;unsigned i;uint8_t b;int rc;
@@ -63,7 +76,7 @@ static int sm_readvar(ss_store *s,sm_iter *it,uint16_t *v){
         if(!(b&128u)){if(x>65535u||(i&&!b))return SS_BAD;*v=(uint16_t)x;return SS_OK;}
     }return SS_BAD;
 }
-static void sm_iter_init(sm_iter *it,const sm_motif *m){it->m=*m;it->pos=SM_MHEAD;it->prev=it->index=0;}
+static void sm_iter_init(sm_iter *it,const sm_motif *m){it->m=*m;it->pos=SM_MHEAD;it->prev=it->index=0;it->at=it->avail=0;}
 static int sm_next(ss_store *s,sm_iter *it,sm_note *n){
     uint8_t b[6];int rc;
     if(it->index==it->m.count)return it->pos==it->m.rec.len?SS_MISSING:SS_BAD;
@@ -170,8 +183,8 @@ static int sm_save_motif(ss_store *s,uint16_t id,const char *name,uint8_t bars,c
     return so_put(s,SO_MOTIF,id,buf,len);
 }
 /* Durable deletion barrier then incremental reference cleanup.
- * One reference per commit in this baseline; later batch by sector to
- * reduce wear and compact tombstones when saving affected songs. */
+ * Prefer batches of up to 64 references in one logical sector.
+ * Tombstones can be removed from a song via sm_compact_song. */
 static int sm_delete_begin(ss_store *s,uint16_t id){
     so_rec r;int rc;if(s->cur.pending)return SS_BUSY;
     if((rc=so_find(s,SO_MOTIF,id,&r)))return rc;
@@ -179,7 +192,7 @@ static int sm_delete_begin(ss_store *s,uint16_t id){
 }
 static int sm_delete_step(ss_store *s){
     uint16_t mid=s->cur.pending;uint32_t off=0;so_rec r;sm_song song;sm_ref ref;
-    unsigned t,i;int rc;uint8_t zero[2]={0};ss_patch p;
+    unsigned t,i,n=0;int rc;uint8_t zero[2]={0};ss_patch p[64];uint32_t page=0;
     if(!mid)return SS_MISSING;
     while(off<SS_BYTES){
         if((rc=so_next(s,off,&r)))return rc;
@@ -188,15 +201,39 @@ static int sm_delete_step(ss_store *s){
             for(t=0;t<SM_TRACKS;t++)for(i=0;i<song.t[t].count;i++){
                 if((rc=sm_ref_at(s,&song,t,i,&ref)))return rc;
                 if(ref.id==mid){
-                    p=(ss_patch){r.off+SO_HEAD+song.off[t]+4u*i+2u,2,zero};
-                    return ss_apply(s,&p,1,0,mid);
+                    uint32_t at=r.off+SO_HEAD+song.off[t]+4u*i+2u;
+                    if(n&&at/SS_PAGE!=page)return ss_apply(s,p,n,0,mid);
+                    page=at/SS_PAGE;p[n++]=(ss_patch){at,2,zero};
+                    if(n==64)return ss_apply(s,p,n,0,mid);
                 }
             }
         }off+=r.span;
     }
+    if(n)return ss_apply(s,p,n,0,mid);
     rc=so_find_raw(s,SO_MOTIF,mid,&r);
     if(rc==SS_OK)return so_free_rec(s,&r);
     if(rc!=SS_MISSING)return rc;
     return ss_apply(s,0,0,0,0);
+}
+/* Remove tombstones, keeping absolute positions and track settings.
+ * During pending deletion may also remove hidden refs; barrier remains
+ * until sm_delete_step verifies every reference is gone. Caller buffer
+ * must hold the canonical song, and be separate from store scratch. */
+static int sm_compact_song(ss_store *s,uint16_t id,uint8_t *buf,uint32_t cap){
+    sm_song song;sm_ref ref;uint32_t pos=SM_SHEAD;unsigned t,i;int rc;
+    if(!buf||cap<SM_SHEAD)return SS_FULL;
+    if((rc=sm_sopen(s,id,&song)))return rc;
+    if((rc=ss_read(s,song.rec.off+SO_HEAD,buf,SM_SHEAD)))return rc;
+    for(t=0;t<SM_TRACKS;t++){
+        uint16_t count=0;
+        for(i=0;i<song.t[t].count;i++){
+            if((rc=sm_ref_at(s,&song,t,i,&ref)))return rc;
+            if(sm_hidden(s,ref))continue;
+            if(cap-pos<4)return SS_FULL;
+            ss_p16(buf+pos,ref.bar);ss_p16(buf+pos+2,ref.id);pos+=4;count++;
+        }
+        ss_p16(buf+20+8*t,count);
+    }
+    return pos==song.rec.len?SS_MISSING:so_put_internal(s,SO_SONG,id,buf,pos,1);
 }
 #endif
