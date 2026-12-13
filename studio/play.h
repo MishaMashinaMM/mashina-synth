@@ -15,8 +15,10 @@ typedef struct {
     uint16_t index;uint8_t have,loaded;
 } sp_track;
 typedef struct {uint32_t end;uint8_t track,pitch,channel,used;} sp_active;
+typedef int (*sp_ref_source)(void *,unsigned,uint16_t,sm_ref *);
 typedef struct {
-    ss_store *s;sm_song song;sp_track t[SM_TRACKS];sp_active a[SP_ACTIVE];
+    ss_store *s;sm_song song;sp_ref_source refs;void *ref_ctx;
+    const sm_note *ram_notes;uint16_t ram_count;uint8_t ram_mode,ram_track;sp_track t[SM_TRACKS];sp_active a[SP_ACTIVE];
     sp_sink sink;void *ctx;uint32_t tick,end,gen,frac;
     uint8_t running;
 } sp_player;
@@ -45,10 +47,21 @@ static int sp_load(sp_player *p,unsigned t,uint32_t seek,int chase){
     sp_track *q=&p->t[t];int rc;sm_motif m;
     q->have=0;
     if(p->song.t[t].mute)return SS_OK;
+    if(p->ram_mode){
+        if(t!=p->ram_track)return SS_OK;
+        while(q->index<p->ram_count){
+            sm_note n=p->ram_notes[q->index++];uint32_t end=(uint32_t)n.start+n.dur;
+            if(n.start<seek){if(chase&&end>seek&&(rc=sp_on(p,t,n,end>p->end?p->end:end)))return rc;continue;}
+            if(n.start>=p->end)return SS_OK;
+            q->ref.bar=0;q->next=n;q->have=1;return SS_OK;
+        }return SS_OK;
+    }
     for(;;){
         if(!q->loaded){
             if(q->index==p->song.t[t].count)return SS_OK;
-            if((rc=sm_ref_at(p->s,&p->song,t,q->index++,&q->ref)))return rc;
+            if(p->refs)rc=p->refs(p->ref_ctx,t,q->index++,&q->ref);
+            else rc=sm_ref_at(p->s,&p->song,t,q->index++,&q->ref);
+            if(rc)return rc;
             if(sm_hidden(p->s,q->ref))continue;
             if((rc=sm_mopen(p->s,q->ref.id,&m)))return rc;
             if(((uint32_t)q->ref.bar+m.bars)*SM_BAR<=seek)continue;
@@ -107,18 +120,38 @@ static int sp_advance(sp_player *p,uint32_t target){
  * and remaining duration, not reconstruction of envelope phase. */
 /* Prepared range is half-open [first,last), zero-based bars.
  * Song metadata and generation must belong to current snapshot. */
-static int sp_start_prepared(sp_player *p,ss_store *s,const sm_song *song,
+static int sp_start_source(sp_player *p,ss_store *s,const sm_song *song,
                              uint16_t first,uint16_t last,uint8_t exclude,
-                             sp_sink sink,void *ctx){
+                             sp_sink sink,void *ctx,sp_ref_source refs,void *ref_ctx){
     unsigned t;int rc;
     sp_stop(p);memset(p,0,sizeof *p);
     if(!sink||!s->ready||first>=last)return SS_BAD;
-    p->s=s;p->sink=sink;p->ctx=ctx;p->song=*song;
+    p->s=s;p->sink=sink;p->ctx=ctx;p->song=*song;p->refs=refs;p->ref_ctx=ref_ctx;
     if(exclude<SM_TRACKS)p->song.t[exclude].mute=1;
     p->gen=s->cur.gen;p->tick=(uint32_t)first*SM_BAR;
     p->end=(uint32_t)last*SM_BAR;p->running=1;
     for(t=0;t<SM_TRACKS;t++)if((rc=sp_load(p,t,p->tick,1))){sp_stop(p);return rc;}
     return sp_advance(p,p->tick);
+}
+static int sp_start_prepared(sp_player *p,ss_store *s,const sm_song *song,
+                             uint16_t first,uint16_t last,uint8_t exclude,
+                             sp_sink sink,void *ctx){
+    return sp_start_source(p,s,song,first,last,exclude,sink,ctx,0,0);
+}
+/* Preview unsaved motif without flash writes. Caller pins sorted notes
+ * and metadata until transport stops. */
+static int sp_start_ram(sp_player *p,ss_store *s,const sm_note *notes,uint16_t count,
+                        uint8_t bars,uint8_t track,sm_track cfg,uint16_t bpm,
+                        sp_sink sink,void *ctx){
+    int rc;unsigned i;uint16_t prev=0;
+    sp_stop(p);memset(p,0,sizeof *p);
+    if(!s||!s->ready||!sink||!bars||bars>32||track>=6||(!notes&&count)||bpm<20||bpm>300)return SS_BAD;
+    for(i=0;i<count;i++){if(!sm_note_ok(notes[i],bars*SM_BAR,prev))return SS_BAD;prev=notes[i].start;}
+    p->s=s;p->sink=sink;p->ctx=ctx;p->song.bpm=bpm;p->song.t[track]=cfg;
+    p->ram_mode=1;p->ram_track=track;p->ram_notes=notes;p->ram_count=count;
+    p->gen=s->cur.gen;p->end=bars*SM_BAR;p->running=1;
+    if((rc=sp_load(p,track,0,0))){sp_stop(p);return rc;}
+    return sp_advance(p,0);
 }
 static int sp_start(sp_player *p,ss_store *s,uint16_t songid,uint16_t bar,sp_sink sink,void *ctx){
     sm_song song;uint16_t bars;int rc;
