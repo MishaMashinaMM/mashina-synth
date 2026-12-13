@@ -12,3 +12,7 @@ int studio_native_start(sp_player *p,ss_store *s,uint16_t id,uint16_t bar,sp_sin
 int studio_native_elapsed(sp_player *p,uint32_t us){return sp_elapsed(p,us);}
 void studio_native_stop(sp_player *p){sp_stop(p);}
 unsigned studio_native_state_bytes(void){return sizeof(ss_store)+sizeof(sp_player);}
+int studio_native_index(ss_store *s,ss_index_entry *entries,uint16_t cap){return so_index_build(s,entries,cap);}
+int studio_native_compact(ss_store *s,uint8_t *buf,uint32_t cap){return so_compact_step(s,buf,cap);}
+int studio_native_compact_song(ss_store *s,uint16_t id,uint8_t *buf,uint32_t cap){return sm_compact_song(s,id,buf,cap);}
+int studio_native_measure(ss_store *s,so_stats *stats){return so_measure(s,stats);}
