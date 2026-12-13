@@ -106,6 +106,7 @@ if "--linked" in sys.argv:
     p=SRC/"felucca.c"
     replace(p,"#define FL_RANGE_OK(off,n) 0",
         "static volatile uint8_t studio_write_unlock,studio_ota_unlock;\n"
+        "static volatile uint32_t sn_flash_stage,sn_flash_off;\n"
         "#define FL_RANGE_OK(off,n) ((studio_write_unlock && FL_IN(off,n,0x97000u,0xE0000u)) || (studio_ota_unlock && FL_IN(off,n,0xE0000u,0xE5000u)))")
     # OTA-only service: no legacy editor or storage implementation.
     replace(p,'#if FELUCCA_OTA && !FELUCCA_FLASH\n#error "FELUCCA_OTA needs FELUCCA_FLASH"\n#endif',
@@ -115,6 +116,26 @@ if "--linked" in sys.argv:
     replace(p,'#include "editor.c"              /* web editor SysEx (needs the OTA SysEx plumbing) */',
         '/* STUDIO: legacy editor intentionally absent. */')
     replace(p,'#include "main.c"','#include "../../studio/native.inc"\n#include "main.c"')
+    # Report the exact storage substage if the hardware faults again.
+    p=SRC/"storage_hw.c"
+    s=p.read_text()
+    start=s.index("static int st_erase(")
+    end=s.index("static int st_prog(",start)
+    erase=s[start:end]
+    erase=erase.replace("    lcd_sync();","    if(studio_write_unlock)sn_flash_stage=0x12;\n    lcd_sync();")
+    erase=erase.replace("    f = irq_save();","    if(studio_write_unlock)sn_flash_stage=0x13;\n    f = irq_save();")
+    erase=erase.replace("    FL_LED_QUIET();","    if(studio_write_unlock)sn_flash_stage=0x14;\n    FL_LED_QUIET();")
+    erase=erase.replace("    audio_silence();","    if(studio_write_unlock)sn_flash_stage=0x15;\n    audio_silence();")
+    erase=erase.replace("    rc = FL_FAR(fl_erase4k_ram)","    if(studio_write_unlock)sn_flash_stage=0x16;\n    rc = FL_FAR(fl_erase4k_ram)")
+    erase=erase.replace("    irq_restore(f);","    if(studio_write_unlock)sn_flash_stage=0x17;\n    irq_restore(f);")
+    p.write_text(s[:start]+erase+s[end:])
+    p=SRC/"main.c"
+    replace(p,"    t0 = fm1_ticks();\n    while ((uint32_t)(fm1_ticks() - t0) < 4000u * 1000u * FM1_TICKS_PER_US)",
+        '    str_cpy(b, "PHASE ", 8);hex8(b+6,sn_flash_stage);\n'
+        '    draw_text_line(10,184,220,&AF_M,b,UI_CRASH_INK,UI_CRASH_BG,0);\n'
+        '    str_cpy(b, "ADDR ", 8);hex8(b+5,sn_flash_off);\n'
+        '    draw_text_line(10,204,220,&AF_M,b,UI_CRASH_INK,UI_CRASH_BG,0);\n'
+        '    t0 = fm1_ticks();\n    while ((uint32_t)(fm1_ticks() - t0) < 8000u * 1000u * FM1_TICKS_PER_US)')
     p=SRC/"seq.c"
     replace(p,"static void events_block(uint32_t n)\n{",
         "static void studio_audio_events(uint32_t n);\n"

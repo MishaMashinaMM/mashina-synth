@@ -39,7 +39,9 @@ static uint8_t sn_synced;
 static int sn_range(uint32_t off,uint32_t n){return off<=SS_PHYS*SS_PAGE&&n<=SS_PHYS*SS_PAGE-off;}
 static int sn_rd(void *ctx,uint32_t off,void *dst,uint32_t n){
     (void)ctx;if(!sn_flash_known||!sn_range(off,n))return -1;
-    fm1_wdt_feed();return st_read(SN_BASE+off,dst,n);
+    sn_flash_off=SN_BASE+off;sn_flash_stage=0x30;
+    fm1_wdt_feed();sn_flash_stage=0x31;
+    {int rc=st_read(SN_BASE+off,dst,n);sn_flash_stage=rc?0x3F:0;return rc;}
 }
 /* First FORMAT and boot-time delete recovery run before sn_ready.
  * At that point no transport can be started by the panel or MIDI. The
@@ -47,12 +49,16 @@ static int sn_rd(void *ctx,uint32_t off,void *dst,uint32_t n){
 static int sn_transport_busy(void){return sn_ready&&sa_running(&sn_app);}
 static int sn_er(void *ctx,uint8_t p){
     (void)ctx;if(!sn_flash_known||!studio_write_unlock||p>=SS_PHYS||sn_transport_busy())return -1;
-    fm1_wdt_feed();return st_erase(SN_BASE+(uint32_t)p*SS_PAGE);
+    sn_flash_off=SN_BASE+(uint32_t)p*SS_PAGE;sn_flash_stage=0x10;
+    fm1_wdt_feed();sn_flash_stage=0x11;
+    {int rc=st_erase(sn_flash_off);sn_flash_stage=rc?0x1F:0;return rc;}
 }
 static int sn_pr(void *ctx,uint32_t off,const void *src,uint32_t n){
     (void)ctx;if(!sn_flash_known||!studio_write_unlock||!n||n>256||
         (off&255u)+n>256||!sn_range(off,n)||sn_transport_busy())return -1;
-    fm1_wdt_feed();return st_prog(SN_BASE+off,src,n);
+    sn_flash_off=SN_BASE+off;sn_flash_stage=0x20;
+    fm1_wdt_feed();sn_flash_stage=0x21;
+    {int rc=st_prog(sn_flash_off,src,n);sn_flash_stage=rc?0x2F:0;return rc;}
 }
 static ss_io sn_io={0,sn_rd,sn_er,sn_pr};
 static void sn_set_error(int rc){
@@ -337,6 +343,7 @@ static se_canvas sn_canvas={0,sn_rect,sn_text};
 static void sn_draw_status(void){
     const se_canvas *c=&sn_canvas;
     sd_rect(c,0,0,240,240,SD_BG);sd_text(c,6,8,"MASHINA STUDIO",SD_ACC);
+    sd_text(c,6,22,FELUCCA_VERSION,SD_ACC);
     if(sn_storage_rc==SS_BAD){
         sd_text(c,6,36,"NO VALID STUDIO DATA",SD_TEXT);
         sd_text(c,6,64,"BACK UP OLD FIRMWARE FIRST",SD_WHITE);
