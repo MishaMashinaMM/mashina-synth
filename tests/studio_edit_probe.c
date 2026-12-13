@@ -44,6 +44,12 @@ static void mtest(void){
     assert(se_msave(&me,2,data,sizeof data)==0&&!me.dirty);
     assert(sm_mopen(&store,1,&m)==0&&m.count==4);
     assert(sm_mopen(&store,2,&m)==0&&m.count==3);
+    assert(se_mknob(&me,SE_PRESET,-1)==0&&me.id==1);
+    assert(se_mknob(&me,SE_K4,-20)==0&&me.notes[0].start==0);
+    assert(se_mknob(&me,SE_K4,121)==0&&me.notes[0].start==121&&me.tick==120);
+    assert(se_mknob(&me,SE_K4,-2)==0&&me.notes[0].start==119&&me.tick==0);
+    assert(se_mknob(&me,SE_PRESET,1)==SS_BUSY&&me.id==1);
+    me.dirty=0;assert(se_mknob(&me,SE_PRESET,1)==0&&me.id==2);
     assert(se_mclear(&me,1,1)==0&&me.n==0);
     assert(se_msave(&me,2,data,sizeof data)==0);
     assert(sm_mopen(&store,2,&m)==0&&m.count==0&&m.bars==4);
@@ -55,7 +61,7 @@ static void stest(void){
     len=song_payload(big,0,1);assert(sm_save_song(&store,1,big,len)==0);
     memset(&se,0,sizeof se);assert(se_sload(&se,&store,1,ob,512)==0);
     assert(se.length==0&&se_play(&se,0)==SS_MISSING);
-    assert(se_pending(&se,1)==0);
+    assert(se_sknob(&se,SE_PRESET,1)==0&&se.pending==1&&se.pending_name[0]);
     assert(se_octplus(&se,0)==0&&se.bar==4&&se.length==4);
     assert(se_octplus(&se,0)==0&&se.bar==8&&se.length==8);
     se_smove(&se,-2,0);assert(se_occ_at(&se)!=SE_NO);
@@ -64,7 +70,7 @@ static void stest(void){
     assert(se_pending(&se,2)==0);assert(se_sinsert(&se)==0&&se.bar==14&&se.length==14);
     se_smove(&se,-5,1);assert(se.track==1&&se.bar==9&&se.view==8);
     assert(se_pending(&se,1)==0&&se_sinsert(&se)==0&&se.length==14);
-    assert(se_seek(&se,3)==0);assert(se.start==3&&se.bar==13);
+    assert(se_sknob(&se,SE_K1,3)==0);assert(se.start==3&&se.bar==13);
     assert(se_octplus(&se,1)==SE_ACT_AUDITION&&se.audition);
     assert(se_sdelete(&se)==SS_BUSY);assert(se_pending(&se,2)==0);
     se_smove(&se,0,1);assert(se.track==2&&se.pending==2);
@@ -88,6 +94,6 @@ static void stest(void){
 int main(void){
     mtest();stest();
     assert(boxes>500&&labels>30);
-    printf("240x240 render bounds passed: %u rectangles, %u labels; editor state %zu/%zu B; buffers caller-owned\n",boxes,labels,sizeof me,sizeof se);
+    printf("Knob mapping, fine timing across grid boundaries, dirty-switch guard and 240x240 render bounds passed: %u rectangles, %u labels; editor state %zu/%zu B; buffers caller-owned\n",boxes,labels,sizeof me,sizeof se);
     return 0;
 }
