@@ -33,6 +33,19 @@ def main(path):
             text.append("        "+", ".join(map(str,data[i:i+16]))+",")
         text.append("    },")
     text.append("};")
+    # Combined -3 dB for two cascaded digital one-poles. The quadratic
+    # is (sqrt(2)-1)*alpha^2 = 2*(1-cos(w))*(1-alpha).
+    alphas = []
+    for v in range(128):
+        fc = min(30.0*(16000/30)**(v/127), 0.45*22050)
+        d = 2*(1-math.cos(2*math.pi*fc/22050))
+        alpha = 2*d/(d+math.sqrt(d*d+4*(math.sqrt(2)-1)*d))
+        alphas.append(min(32767,max(1,round(alpha*32768))))
+    assert alphas == sorted(alphas)
+    text.append("static const uint16_t studio_lp_q15[128] = {")
+    for i in range(0,128,16):
+        text.append("    "+", ".join(map(str,alphas[i:i+16]))+",")
+    text.append("};")
     Path(path).write_text("\n".join(text)+"\n")
 
 if __name__ == "__main__":
