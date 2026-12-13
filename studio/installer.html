@@ -2,7 +2,7 @@
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MASHINA STUDIO — device trial</title>
 <style>body{margin:0;background:#171d1e;color:#eee;font:16px system-ui}main{max-width:720px;margin:auto;padding:24px}h1,a{color:#5bc7bb}button{padding:12px;font:inherit;margin:4px}label{display:block;margin:16px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#252d2e;padding:12px}</style>
-<main><h1>MASHINA STUDIO</h1><h2>FM1 Trial 05 — live motif editing and song play modes</h2><p>Back up your existing FM1 data first. Connect only one FM1 with a stable direct USB data connection. This is not hardware-validated firmware. The incompatible STUDIO data format is initialized separately on the device.</p>
+<main><h1>MASHINA STUDIO</h1><h2>FM1 Trial 06 — song audio clock and monitor</h2><p>Back up your existing FM1 data first. Connect only one FM1 with a stable direct USB data connection. This is not hardware-validated firmware. The incompatible STUDIO data format is initialized separately on the device.</p>
 <p id="status" role="status">Starting offline installer…</p><label><input type="checkbox" id="confirm"> I have verified my backup and accept the hardware-trial risk.</label>
 <button id="detect" disabled>Detect FM1 (no flashing)</button><button id="install" disabled>Install STUDIO</button><button id="resume" disabled>Resume interrupted STUDIO install</button>
 <p id="help">If Web MIDI is unavailable, serve this folder with <code>python -m http.server 8765</code> and open <a href="http://localhost:8765/">http://localhost:8765/</a> in Chrome.</p><pre id="log" aria-live="polite"></pre><noscript>JavaScript must be enabled.</noscript></main>
@@ -34,14 +34,14 @@ __OTA_JS__
  if(!window.crypto?.subtle)throw Error("Package verification requires a secure browser context. Open the localhost address below in Chrome.");
  const b=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",b)),v=>v.toString(16).padStart(2,"0")).join("");
- if(manifest.product!=="FM-1_924"||manifest.status!=="device-trial"||b.length!==manifest.size||hash!==manifest.sha256||pkg.productOf(b)!==manifest.product)throw Error("Package identity or integrity verification failed.");
+ if(manifest.product!=="FM-1_925"||manifest.status!=="device-trial"||b.length!==manifest.size||hash!==manifest.sha256||pkg.productOf(b)!==manifest.product)throw Error("Package identity or integrity verification failed.");
  raw=b;ready=true;
  status.textContent=midiAvailable()?"Verified STUDIO trial package "+manifest.version+" — ready to detect FM1.":"Package verified, but Web MIDI unavailable. Use Chrome on localhost and enable MIDI permission.";
  sync();
  async function run(recover){
    if(!ready||!raw||!confirm.checked||busy||!midiAvailable())return;
    busy=true;sync();
-   try{await ota.installStudioTrial(raw,{resume:recover,log:message});status.textContent="Transfer finished. FM-1_924 returned. Confirm "+manifest.version+" on the device before FORMAT.";}
+   try{await ota.installStudioTrial(raw,{resume:recover,log:message});status.textContent="Transfer finished. FM-1_925 returned. Confirm "+manifest.version+" on the device before FORMAT.";}
    catch(e){status.textContent="Installation stopped: "+e.message;message(e.stack||String(e));}
    finally{busy=false;sync();}
  }
@@ -49,7 +49,7 @@ __OTA_JS__
    if(!ready||busy||!midiAvailable())return;
    busy=true;sync();log.textContent="";
    try{const id=await ota.detectStudioTrial({log:message});status.textContent="Detected "+id+" — no firmware written.";
-      if(!ota.supportsStudioInstall(id)&&id!=="ota-FM-1_924")message("Normal installation requires an FM-1 application identity. Recovery requires ota-FM-1_924.");}
+      if(!ota.supportsStudioInstall(id)&&id!=="ota-FM-1_925")message("Normal installation requires an FM-1 application identity. Recovery requires ota-FM-1_925.");}
    catch(e){status.textContent=e.message;message(e.message);}
    finally{busy=false;sync();}
  };

@@ -6,7 +6,7 @@
 #define STUDIO_APP_H
 #include "panel_draw.h"
 #define SA_CAP 1024u
-enum {SA_MOTIF,SA_SONG,SA_REC,SA_LIBRARY_M,SA_LIBRARY_S,SA_STORAGE,SA_SAVE,SA_MIX,SA_INST,SA_ROUTE,SA_OSC,SA_FILTER,SA_ENV,SA_LFO,SA_FX};
+enum {SA_MOTIF,SA_SONG,SA_REC,SA_LIBRARY_M,SA_LIBRARY_S,SA_STORAGE,SA_SAVE,SA_MIX,SA_INST,SA_ROUTE,SA_OSC,SA_FILTER,SA_ENV,SA_LFO,SA_FX,SA_MONITOR};
 enum {SA_EDIT=1,SA_SEQ,SA_REC_KEY,SA_SAVE_KEY,SA_GLO,SA_PLAY,SA_PLUS,SA_MINUS,SA_BACK,SA_RETRY,SA_CYCLE,SA_SEL,SA_ROUTING,SA_ENV_KEY,SA_LFO_KEY,SA_FX_KEY};
 typedef union {sm_note notes[SA_CAP];se_occ occ[SA_CAP];} sa_edit_memory;
 typedef union {sm_note take[SA_CAP];uint8_t bytes[SM_SHEAD+6u*SA_CAP];} sa_aux_memory;
@@ -19,6 +19,12 @@ typedef struct {
     sm_track standalone[6];st_patch standalone_patch[6];
     uint16_t ref_base[6];
     sp_sink sink,ram_sink;void *ctx;
+    int (*song_begin)(sp_player *,ss_store *,const sm_song *,uint16_t,uint16_t,sp_ref_source,void *);
+    void (*song_cancel)(void);
+    uint32_t song_display_tick,song_display_pass;
+    uint32_t monitor_steals,monitor_late,monitor_faults;
+    uint16_t monitor_queued,monitor_cpu;
+    uint8_t monitor_voices[6],monitor_from,monitor_cores;
     uint32_t transport_serial,motif_revision;
     uint16_t song_start;
     uint8_t song_remaining,song_infinite;
@@ -26,7 +32,7 @@ typedef struct {
     int error;
 } sa_app;
 static uint8_t sa_edit_page(const sa_app *a){return a->g.type==SO_SONG?SA_SONG:SA_MOTIF;}
-static int sa_running(const sa_app *a){return a->player.running||ru_active(&a->ru);}
+static int sa_running(const sa_app *a){return a->player.running||(a->g.type==SO_SONG&&a->g.song.playing)||ru_active(&a->ru);}
 static int sa_locked(const sa_app *a){return sa_running(a)||a->recorder.state==SR_REVIEW;}
 static sm_track sa_track(const sa_app *a,unsigned track){
     if(a->g.type==SO_SONG)return a->g.song.t[track];
@@ -48,6 +54,7 @@ static void sa_remember(sa_app *a){
     if(a->g.type==SO_SONG)a->last_song=a->g.song.id;
 }
 static void sa_stop(sa_app *a){
+    if(a->song_cancel)a->song_cancel();
     a->transport_serial++;sp_stop(&a->player);a->loop=0;a->song_remaining=a->song_infinite=0;a->g.song.playing=a->g.song.audition=0;a->ru.preview=0;
 }
 static int sa_refs(void *v,unsigned t,uint16_t i,sm_ref *r){
@@ -62,7 +69,9 @@ static int sa_song_play(sa_app *a,int from_zero){
         while(i<e->n&&e->occ[i].track==t){m.t[t].count++;i++;}}
     if(i!=e->n)return SS_BAD;
     a->song_start=from_zero?0:e->start;
-    rc=sp_start_source(&a->player,a->s,&m,a->song_start,e->length,6,a->sink,a->ctx,sa_refs,a);
+    a->song_display_tick=(uint32_t)a->song_start*SM_BAR;a->song_display_pass=1;
+    rc=a->song_begin?a->song_begin(&a->player,a->s,&m,a->song_start,e->length,sa_refs,a):
+        sp_start_source(&a->player,a->s,&m,a->song_start,e->length,6,a->sink,a->ctx,sa_refs,a);
     if(!rc){e->playing=1;a->song_infinite=e->play_count==SM_PLAY_LOOP;
         a->song_remaining=e->play_count>=2?e->play_count:1;}
     return rc;
@@ -273,6 +282,15 @@ static int sa_key(sa_app *a,uint8_t key,int hold){
         if(key==SA_RETRY)return ru_review(&a->ru,RU_RETRY,1,0,0,0);
         return SS_BUSY;
     }
+    if(key==SA_GLO&&hold&&a->page!=SA_REC){
+        if(a->page==SA_MONITOR)a->page=a->monitor_from;
+        else{a->monitor_from=a->page;a->page=SA_MONITOR;}return SS_OK;
+    }
+    if(a->page==SA_MONITOR){
+        if(key==SA_BACK||key==SA_GLO){a->page=a->monitor_from;return SS_OK;}
+        if(key!=SA_PLAY)return SS_BUSY;
+        a->page=a->monitor_from;
+    }
     if(key==SA_PLAY){
         if(a->page==SA_REC){
             rc=ru_play(&a->ru);
@@ -280,7 +298,7 @@ static int sa_key(sa_app *a,uint8_t key,int hold){
             if(rc==RU_STOP_PREVIEW){sa_stop(a);return SS_OK;}return rc;
         }
         if(a->page==SA_MOTIF||a->page==SA_SONG){
-            if(a->player.running&&!hold&&!a->g.song.audition){sa_stop(a);return SS_OK;}
+            if((a->player.running||a->g.song.playing)&&!hold&&!a->g.song.audition){sa_stop(a);return SS_OK;}
             sa_stop(a);
             return a->page==SA_MOTIF?sa_loop_start(a,1):sa_song_play(a,hold);
         }return SS_BAD;
@@ -367,7 +385,27 @@ static void sa_draw(const sa_app *a,const se_canvas *c){
     if(a->page==SA_REC&&a->recorder.state==SR_REVIEW){sd_review(c,&a->ru);return;}
     switch(a->page){
     case SA_MOTIF:sd_motif(c,&a->g.m,a->loop==1&&a->player.running?a->player.tick:SP_INF,a->monitor==5);break;
-    case SA_SONG:sd_song(c,&a->g.song,a->g.song.playing?a->player.tick/SM_BAR:SP_INF);break;
+    case SA_SONG:sd_song(c,&a->g.song,a->g.song.playing?(a->song_begin?a->song_display_tick:a->player.tick)/SM_BAR:SP_INF);break;
+    case SA_MONITOR:{
+        unsigned i,total=0;uint32_t tick=0,pass=1;unsigned bpm=120;
+        if(sa_running(a)){
+            bpm=a->player.song.bpm;
+            tick=a->g.song.playing&&a->song_begin?a->song_display_tick:a->player.tick;
+            pass=a->g.song.playing&&a->song_begin?a->song_display_pass:1;
+        }else if(a->g.type==SO_SONG)bpm=a->g.song.bpm;
+        sd_header(c,"MONITOR",0,sa_running(a)?"PLAYING":"STOPPED",0);
+        sd_label(c,4,22,"BPM ",bpm,SD_ACC);sd_label(c,88,22,"BAR ",tick/SM_BAR+1u,SD_TEXT);
+        sd_label(c,170,22,"BEAT ",(tick%SM_BAR)/480u+1u,SD_TEXT);
+        sd_label(c,4,38,"PASS ",pass,SD_TEXT);sd_label(c,88,38,"CPU % ",a->monitor_cpu,SD_TEXT);
+        sd_label(c,174,38,"CORE ",a->monitor_cores,SD_TEXT);
+        for(i=0;i<6;i++){int y=58+(int)i*19;unsigned v=a->monitor_voices[i];total+=v;
+            sd_label(c,4,y,"T",i+1u,SD_ACC);sd_rect(c,34,y,154,12,SD_GRID);
+            if(v)sd_rect(c,34,y,(int)(v>32?154:v*154u/32u),12,SD_ACC);
+            sd_label(c,198,y,"",v,SD_TEXT);}
+        sd_label(c,4,177,"VOICES ",total,SD_TEXT);sd_label(c,126,177,"STEALS ",a->monitor_steals,SD_TEXT);
+        sd_label(c,4,193,"LATE ",a->monitor_late,SD_DIM);sd_label(c,126,193,"Q ",a->monitor_queued,SD_DIM);
+        sd_label(c,4,209,"TIMING ERRORS ",a->monitor_faults,SD_DIM);
+        sd_text(c,4,224,"GLO/HOME BACK   PLAY STOP",SD_ACC);break;}
     case SA_REC:sd_rec(c,&a->ru);break;
     case SA_LIBRARY_M:case SA_LIBRARY_S:sd_library(c,&a->lib);break;
     case SA_STORAGE:sd_storage(c,&a->stats);break;
