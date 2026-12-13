@@ -2,7 +2,7 @@ name: STUDIO storage reference probe
 on:
   push:
     branches: [studio-analog-probe]
-    paths: ['studio/storage_probe.py', 'studio/storage_cow_probe.py', 'studio/SEQUENCER.md', 'studio/STORAGE.md', '.github/workflows/studio-storage-probe.yml']
+    paths: ['studio/storage_probe.py', 'studio/storage_cow_probe.py', 'studio/*.h', 'tests/studio_core_probe.c', 'studio/SEQUENCER.md', 'studio/STORAGE.md', '.github/workflows/studio-storage-probe.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,3 +18,7 @@ jobs:
         run: |
           python3 studio/storage_probe.py
           python3 studio/storage_cow_probe.py
+      - name: Native C core with sanitizer and real packed capacity
+        run: |
+          cc -std=c99 -O2 -g -Wall -Wextra -Wno-unused-function -fsanitize=undefined,address -fno-sanitize-recover=all tests/studio_core_probe.c -o /tmp/studio-core
+          /tmp/studio-core
