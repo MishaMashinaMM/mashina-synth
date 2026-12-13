@@ -19,9 +19,9 @@ noise, existing low-pass, ADSR and inherited note controls. No SYNC/RING/SAW3,
 wave morph, per-voice drive or extended filters. An explicit open-filter case
 skips the per-voice filter, with a deliberate timbral difference. The test
 patches are static. Track distortion remains inherited; lo-fi, simplified
-modulation, native 22 kHz mixing and percussion are subsequent work.
+modulation and percussion are subsequent work.
 The old renderer remains the comparison baseline. Both use the original
-44.1 kHz clock and mixer. All six tracks in this first test are melodic.
+44.1 kHz clock and mixer in the baseline build. STUDIO's new standard is a fixed 22,050 Hz internal clock for all voices, tracks and mixer buses, with 44,100 Hz stereo output after a single stateful linear interpolation stage. There is no per-voice rate switch or full-rate fallback. The generated pitch, envelope, LFO and filter tables follow the internal clock. Filter cutoff is capped at 9,922.5 Hz, and above-Nyquist oscillators are silenced rather than folded into false fundamentals. CTL stays 32 internal frames, so the control tick is now about 1.45 ms; inherited fixed-tick and FX constants require audit before device integration. All six tracks in this first test are melodic.
 
 ## Reproduce (fresh disposable checkout only)
 
@@ -35,13 +35,20 @@ for n in 24 32; do
   build/studio_probe reference "$n"
   build/studio_probe lean "$n"
 done
+mkdir -p build/studio22
+STUDIO_INTERNAL_RATE=22050 python3 tools/gen_tables.py build/studio22/felucca_tables.h
+cc -O2 -w -std=gnu99 -DFELUCCA_NO_SEQUENCER=1 -DMASHINA_WEIGHTED_POLY=1 \
+  -Ibuild/studio22 -Ibuild/gen -Ifirmware/src tests/studio_analog_probe.c -lm -o build/studio22_probe
+for n in 24 32; do
+  build/studio22_probe lean "$n"
+done
 ```
 
 The host fixture explicitly raises the synthetic admission budget and uses
 the inherited simulated second core (serial execution). It checks sustained
 note counts, audible output, no steals during the sustained test, and note-off
-cleanup; prints host timing for comparison, not FM1 timing. Neither the host
+cleanup; prints host timing per 44.1 kHz output frame for comparison, not FM1 timing. The output-rate test checks pitch-table calibration and interpolation continuity across block boundaries. Neither the host
 test nor allocated voice slots demonstrate real-time capacity. Next stages:
-native 22.05 kHz mixer and oscillator benchmarks; independent drum renderer;
+validate the fixed-rate mixer on FM1 and optimize oscillators; independent drum renderer;
 target compile/link report and read-only hardware timing build with normal
 governor protections and real deadline measurements; then sequencing.
