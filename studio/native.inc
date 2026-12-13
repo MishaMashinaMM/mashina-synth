@@ -27,7 +27,7 @@ static sn_live sn_held[SN_LIVE];
 static uint32_t sn_order;
 static uint8_t sn_ready,sn_flash_known,sn_format_armed,sn_dirty_draw=1;
 static int sn_storage_rc=SS_IO,sn_error;
-static uint32_t sn_ms,sn_draw_ms,sn_error_ms,sn_gen,sn_play_tick,sn_keys,sn_btn;
+static uint32_t sn_ms,sn_draw_ms,sn_error_ms,sn_gen,sn_keys,sn_btn;
 static uint32_t sn_down[NB],sn_long,sn_strip_hash[240/SN_STRIP];
 static uint8_t sn_strip_valid[240/SN_STRIP];
 static int sn_y,sn_oct,sn_last_beat=-1;
@@ -116,7 +116,7 @@ static void sn_sync(void){
 }
 static void sn_sink(void *ctx,uint32_t tick,uint8_t t,uint8_t ch,uint8_t p,uint8_t v,uint16_t token){
     (void)ctx;(void)tick;(void)token;sn_sync();
-    sn_queue(t,ch,p,v,1);
+    sn_queue(t,ch,p,v,0); /* outbound MIDI is opt-in in a later revision */
 }
 static unsigned sn_track(void){return sa_selected_track(&sn_app);}
 static void sn_release(sn_live *h){
@@ -188,10 +188,28 @@ static int sn_open(void){
     studio_write_unlock=1;
     rc=sa_init(&sn_app,&sn_store,sn_sink,0);
     if(rc){studio_write_unlock=0;return rc;}
+    if((rc=so_index_build(&sn_store,sn_index,768))){studio_write_unlock=0;return rc;}
     sn_ready=1;sn_gen=sn_store.cur.gen;sn_synced=0;
-    if((rc=so_index_build(&sn_store,sn_index,768)))return rc;
     sn_sync();return SS_OK;
 }
+#if FELUCCA_OTA
+static void studio_ota_boot(void){
+    uint32_t f=irq_save(),id=FL_FAR(fl_jedec_ram)();irq_restore(f);
+    flash_ok=id==0x856014u||id==0xB36014u;
+    if(flash_ok){studio_ota_unlock=1;ota_boot_cleanup();studio_ota_unlock=0;}
+}
+static void studio_native_upgrade(void){
+    if(!flash_ok)return;
+    if(sn_ready&&sg_dirty(&sn_app.g)){sn_set_error(SS_BUSY);return;}
+    if(sn_ready){sa_stop(&sn_app);if(ru_active(&sn_app.ru))sr_cancel(&sn_app.recorder);}
+    sn_panic=1;memset(sn_held,0,sizeof sn_held);
+    /* Do not allow any data-region writes while the OTA handshake runs. */
+    studio_write_unlock=0;studio_ota_unlock=1;
+    ota_session();
+    studio_ota_unlock=0;studio_write_unlock=sn_ready&&sn_store.ready;
+    memset(sn_strip_valid,0,sizeof sn_strip_valid);sn_dirty_draw=1;
+}
+#endif
 static void studio_native_boot(void){
     uint32_t f=irq_save(),id=FL_FAR(fl_jedec_ram)();irq_restore(f);
     sn_flash_known=id==0x856014u||id==0xB36014u;
@@ -246,7 +264,11 @@ static void studio_native_poll(void){
     uint32_t now=fm1_ms,dt=now-sn_ms,buttons=fm1_in.buttons,delta=buttons^sn_btn;
     unsigned b,k;static const uint8_t enc[NE]={SE_SELECT,SE_ALGORITHM,SE_PRESET,SE_K1,SE_K2,SE_K3,SE_K4};
     if(dt){sn_ms=now;
-        if(sn_ready&&sa_running(&sn_app)){sn_set_error(sa_elapsed(&sn_app,(dt>1000?1000:dt)*1000u));}
+        if(sn_ready&&sa_running(&sn_app)){
+            int was=sa_running(&sn_app);
+            sn_set_error(sa_elapsed(&sn_app,(dt>1000?1000:dt)*1000u));
+            if(was&&!sa_running(&sn_app))sn_dirty_draw=1;
+        }
     }
     if(sn_ready&&sn_over){
         sn_over=0;sa_stop(&sn_app);if(ru_active(&sn_app.ru))sr_stop(&sn_app.recorder);
@@ -264,6 +286,7 @@ static void studio_native_poll(void){
     }sn_btn=buttons;fm1_input_edges(0);fm1_input_note_edges();
     for(k=0;k<NE;k++){int32_t d=panel_enc(k);if(d&&sn_ready){sn_set_error(sa_knob(&sn_app,enc[k],d));sn_sync();sn_dirty_draw=1;}}
     if(!sn_ready){mi_r=mi_w;sn_keys=fm1_in.notes;return;}
+    if(!sn_store.ready){studio_write_unlock=0;sn_ready=0;sn_panic=1;sn_storage_rc=SS_IO;sn_dirty_draw=1;return;}
     if(sn_store.ready&&sn_store.cur.gen!=sn_gen){
         sn_gen=sn_store.cur.gen;
         if(!sa_running(&sn_app))sn_set_error(so_index_build(&sn_store,sn_index,768));
@@ -327,7 +350,7 @@ static void studio_native_draw(void){
             sd_text(&sn_canvas,4,224,sn_error==SS_FULL?"FULL / BUFFER LIMIT":sn_error==SS_BUSY?"BLOCKED / CONFIRM":sn_error==SS_MISSING?"NOT FOUND":sn_error==SS_BAD?"INVALID / OVERLAP":"STORAGE ERROR",SD_WHITE);
         }
         if(ui.uboot){sd_rect(&sn_canvas,0,0,240,16,SD_BG);sd_label(&sn_canvas,4,4,"UBOOT IN ",ui.uboot,SD_WHITE);}
-        crc=ss_crc(cv_px,240u*SN_STRIP*2u);
+        crc=2166136261u;for(unsigned i=0;i<240u*SN_STRIP;i++)crc=(crc^cv_px[i])*16777619u;
         if(!sn_strip_valid[s]||sn_strip_hash[s]!=crc){
             lcd_blit(0,s*SN_STRIP,240,SN_STRIP,cv_px);sn_strip_hash[s]=crc;sn_strip_valid[s]=1;
         }
