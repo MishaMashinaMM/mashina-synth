@@ -77,9 +77,15 @@ static void sr_back_sink(void *v,uint32_t tick,uint8_t t,uint8_t ch,uint8_t p,ui
     r->sink(r->ctx,r->back_origin+tick-(uint32_t)r->cfg.back_first*SM_BAR,t,ch,p,vel,tok);
 }
 static int sr_back_start(sr_rec *r){
+    uint16_t last=r->cfg.back_last;
     if(!r->cfg.back_song)return SS_OK;
+    /* SINGLE must not trigger new backing notes exactly at the take end. */
+    if(r->cfg.mode==SR_SINGLE){
+        uint32_t remain=r->origin+r->length-r->back_origin;
+        if(remain<r->back_span)last=(uint16_t)(r->cfg.back_first+remain/SM_BAR);
+    }
     return sp_start_prepared(&r->backing,r->s,&r->back_song,r->cfg.back_first,
-                             r->cfg.back_last,r->cfg.track,sr_back_sink,r);
+                             last,r->cfg.track,sr_back_sink,r);
 }
 static void sr_stop(sr_rec *r){
     if(r->state==SR_IDLE||r->state==SR_REVIEW)return;
@@ -239,6 +245,17 @@ static int sr_input(sr_rec *r,uint32_t tick,uint16_t source,uint8_t ch,uint8_t p
     }
     r->held[slot]=(sr_held){++r->order,source,r->n,raw,ch,pitch,1};
     r->work[r->n++]=(sm_note){at,1,pitch,vel};
+    return SS_OK;
+}
+/* Endpoint disconnect closes only its recorded notes, including stale
+ * held markers. Live monitor panic remains the adapter's responsibility. */
+static int sr_release_source(sr_rec *r,uint32_t tick,uint16_t source){
+    unsigned i;int rc=sr_advance(r,tick);
+    if(rc)return rc;
+    for(i=0;i<SR_HELD;i++)if(r->held[i].state&&r->held[i].source==source){
+        if(r->state==SR_RECORD)sr_finish_held(r,&r->held[i],(uint16_t)(r->tick-r->origin));
+        r->held[i].state=0;
+    }
     return SS_OK;
 }
 static int sr_elapsed(sr_rec *r,uint32_t us){
