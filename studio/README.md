@@ -148,16 +148,16 @@ not 808/909 replicas; timbre, relative levels and target performance
 require hardware tests. Effects are off in the combined benchmark.
 The 32-slot count is a ceiling, not a real-time guarantee.
 
-## Sequencer design requirement (user request)
+## Sequencer specification and storage audit
 
-Study the Kawai Q-80 motif-based sequencer when we reach event storage.
-Reuse independently stored, variable-length polyphonic motifs through
-song arrangement references, rather than duplicating MIDI events.
-Investigate per-reference repeat/transpose and per-track motif chains;
-shared tempo and MIDI file export expand those references to linear
-events. Verify the Q-80's actual workflow/manual before finalizing the
-STUDIO data format. Design editing, copy-on-write variations, reference
-integrity and memory budgets together. No sequencer implementation yet.
+See [SEQUENCER.md](SEQUENCER.md) for the agreed MOTIF/SONG-only
+workflow, six-track grid, note editor, audition, recording/backing and
+library management. No CC automation, repeat modifiers or per-occurrence
+transpose/velocity. The Q-80 manual was checked for reference playback
+and no-overlap semantics. See [STORAGE.md](STORAGE.md) for flash geometry,
+adaptive note encoding, four-byte references and conservative dual-bank
+capacity estimates. `python3 studio/storage_probe.py` exercises a host
+reference model. This is not a final database format or flash writer.
 
 ## Reproduce (fresh disposable checkout only)
 
