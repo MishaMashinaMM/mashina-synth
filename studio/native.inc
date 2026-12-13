@@ -1,0 +1,336 @@
+/* STUDIO native adapter, included after inherited HAL/audio/project code.
+ * Main loop owns UI, storage, recording and transport. ISR owns voices.
+ * SPSC queue carries already-transposed note events. Never call flash or
+ * storage code in audio interrupt; old sequencer/input consumers bypassed.
+ * This first linked audit is not an installer or hardware validation.
+ */
+#define STUDIO_FREESTANDING 1
+#include "../../studio/app.h"
+#define SN_BASE 0x97000u
+#define SN_END 0xE0000u
+#define SN_Q 256u
+#define SN_LIVE 64u
+#define SN_STRIP 16u
+_Static_assert(SN_END-SN_BASE==SS_PHYS*SS_PAGE,"STUDIO data region");
+_Static_assert(CV_MAX>=240u*SN_STRIP,"LCD strip scratch");
+static ss_store sn_store __attribute__((section(".pool")));
+static sa_app sn_app __attribute__((section(".pool")));
+static ss_index_entry sn_index[768] __attribute__((section(".pool")));
+typedef struct {uint8_t t,ch,p,v,send;} sn_event;
+static sn_event sn_q[SN_Q];
+static volatile uint16_t sn_w,sn_r;
+static volatile uint8_t sn_panic,sn_over;
+static uint8_t sn_gate[6][128],sn_out[16][128];
+static volatile uint8_t sn_usb_lost;
+typedef struct {uint32_t order;uint8_t source,ch,p,mask,note[6];} sn_live;
+static sn_live sn_held[SN_LIVE];
+static uint32_t sn_order;
+static uint8_t sn_ready,sn_flash_known,sn_format_armed,sn_dirty_draw=1;
+static int sn_storage_rc=SS_IO,sn_error;
+static uint32_t sn_ms,sn_draw_ms,sn_error_ms,sn_gen,sn_play_tick,sn_keys,sn_btn;
+static uint32_t sn_down[NB],sn_long,sn_strip_hash[240/SN_STRIP];
+static uint8_t sn_strip_valid[240/SN_STRIP];
+static int sn_y,sn_oct,sn_last_beat=-1;
+static const uint16_t sn_param[ST_PATCH_N]={P_E0,P_E1,P_E2,P_E3,P_E4,P_E5,P_E7,P_ATK,P_DEC,P_SUS,P_REL,
+    P_LRATE,P_LD_PIT,P_LD_FLT,P_DIST,P_CHOR,P_DLY,P_REV};
+static sm_track sn_mix[6];
+static st_patch sn_patch[6];
+static uint8_t sn_synced;
+static int sn_range(uint32_t off,uint32_t n){return off<=SS_PHYS*SS_PAGE&&n<=SS_PHYS*SS_PAGE-off;}
+static int sn_rd(void *ctx,uint32_t off,void *dst,uint32_t n){
+    (void)ctx;if(!sn_flash_known||!sn_range(off,n))return -1;
+    fm1_wdt_feed();return st_read(SN_BASE+off,dst,n);
+}
+static int sn_er(void *ctx,uint8_t p){
+    (void)ctx;if(!sn_flash_known||!studio_write_unlock||p>=SS_PHYS||sa_running(&sn_app))return -1;
+    fm1_wdt_feed();return st_erase(SN_BASE+(uint32_t)p*SS_PAGE);
+}
+static int sn_pr(void *ctx,uint32_t off,const void *src,uint32_t n){
+    (void)ctx;if(!sn_flash_known||!studio_write_unlock||!n||n>256||
+        (off&255u)+n>256||!sn_range(off,n)||sa_running(&sn_app))return -1;
+    fm1_wdt_feed();return st_prog(SN_BASE+off,src,n);
+}
+static ss_io sn_io={0,sn_rd,sn_er,sn_pr};
+static void sn_set_error(int rc){
+    if(rc<0){sn_error=rc;sn_error_ms=fm1_ms;sn_dirty_draw=1;}
+}
+static void sn_send(uint8_t ch,uint8_t pitch,uint8_t vel){
+    uint32_t st=(vel?0x90u:0x80u)|(ch-1u);
+    midi_out_event((st>>4)|(st<<8)|((uint32_t)pitch<<16)|((uint32_t)vel<<24));
+}
+static void sn_queue(unsigned t,unsigned ch,unsigned p,unsigned v,unsigned send){
+    uint16_t w=sn_w;
+    if((uint16_t)(w-sn_r)>=SN_Q){sn_over=sn_panic=1;return;}
+    sn_q[w%SN_Q]=(sn_event){(uint8_t)t,(uint8_t)ch,(uint8_t)p,(uint8_t)v,(uint8_t)send};
+    RING_PUBLISH();sn_w=(uint16_t)(w+1u);
+}
+/* Audio ISR, one consumer; no main-loop storage or LCD calls. */
+static void studio_audio_events(uint32_t n){
+    unsigned t,p,ch;(void)n;
+    if(sn_panic||panic_all_req){
+        sn_r=sn_w;sn_panic=panic_all_req=0;
+        for(t=0;t<6;t++){trk_all_off(&trk[t]);trk_fade_out(&trk[t]);}
+        for(ch=0;ch<16;ch++)for(p=0;p<128;p++)if(sn_out[ch][p]){
+            sn_out[ch][p]=0;sn_send((uint8_t)(ch+1),p,0);
+        }
+        memset(sn_gate,0,sizeof sn_gate);
+    }
+    for(t=0;t<6;t++)engine_block(&trk[t]);
+    /* Bound work per block even after dense timestamp bursts. */
+    for(unsigned k=0;k<48&&sn_r!=sn_w;k++){
+        sn_event e=sn_q[sn_r%SN_Q];sn_r++;
+        if(e.t>=6||!e.ch||e.ch>16||e.p>=128)continue;
+        if(e.v){
+            if(sn_gate[e.t][e.p]<255)sn_gate[e.t][e.p]++;
+            trk_note_on(&trk[e.t],e.p,e.v);
+        }else if(sn_gate[e.t][e.p]&&!--sn_gate[e.t][e.p])trk_note_off(&trk[e.t],e.p);
+        if(e.send){
+            uint8_t *x=&sn_out[e.ch-1][e.p];
+            if(e.v){if(*x<255)(*x)++;sn_send(e.ch,e.p,e.v);}
+            else if(*x&&!--*x)sn_send(e.ch,e.p,0);
+        }
+    }
+}
+static void sn_sync(void){
+    unsigned t,p;int changed=0;
+    sm_track mix[6];st_patch patch[6];
+    if(!sn_ready)return;
+    for(t=0;t<6;t++){
+        mix[t]=sa_track(&sn_app,t);patch[t]=*sa_patch(&sn_app,t);
+        if(!sn_synced||memcmp(&mix[t],&sn_mix[t],sizeof mix[t])||memcmp(&patch[t],&sn_patch[t],sizeof patch[t]))changed=1;
+    }
+    if(!changed)return;
+    /* Tiny bounded publication while audio/core1 are parked. */
+    {uint32_t f=irq_save();
+        for(t=0;t<6;t++){
+            track_t *q=&trk[t];
+            q->p[P_LEVEL]=mix[t].volume;q->p[P_PAN]=(int16_t)mix[t].pan-64;q->p[P_MUTE]=mix[t].mute;
+            q->p[P_VOICE]=V_POLY;q->p[P_AMODE]=q->p[P_MORPH]=q->p[P_FTYPE]=q->p[P_TRANS]=0;
+            q->p[P_ED_FLT]=q->p[P_ED_PIT]=0;q->p[P_E6]=0;
+            for(p=0;p<ST_PATCH_N;p++)q->p[sn_param[p]]=patch[t].v[p];
+            q->eng_req=t==5?STUDIO_DRUM_ID:0;
+        }
+        trk_live=6;irq_restore(f);
+    }
+    memcpy(sn_mix,mix,sizeof mix);memcpy(sn_patch,patch,sizeof patch);sn_synced=1;
+}
+static void sn_sink(void *ctx,uint32_t tick,uint8_t t,uint8_t ch,uint8_t p,uint8_t v,uint16_t token){
+    (void)ctx;(void)tick;(void)token;sn_sync();
+    sn_queue(t,ch,p,v,1);
+}
+static unsigned sn_track(void){return sa_selected_track(&sn_app);}
+static void sn_release(sn_live *h){
+    unsigned t;
+    if(!h->mask)return;
+    for(t=0;t<6;t++)if(h->mask&(1u<<t))sn_queue(t,h->ch,h->note[t],0,0);
+    h->mask=0;
+}
+static void sn_release_source(unsigned source){
+    unsigned i;
+    for(i=0;i<SN_LIVE;i++)if(sn_held[i].mask&&sn_held[i].source==source)sn_release(&sn_held[i]);
+    if(ru_active(&sn_app.ru))sn_set_error(sr_release_source(&sn_app.recorder,sn_app.recorder.tick,(uint16_t)source));
+}
+static void sn_input(unsigned source,unsigned ch,unsigned pitch,unsigned vel){
+    unsigned i,t,slot=SN_LIVE,mask=0;uint32_t age=0;
+    if(!sn_ready||!source||!ch||ch>16||pitch>127||vel>127)return;
+    sn_set_error(sa_input(&sn_app,(uint16_t)source,(uint8_t)ch,(uint8_t)pitch,(uint8_t)vel));
+    if(!vel){
+        for(i=0;i<SN_LIVE;i++){sn_live *h=&sn_held[i];uint32_t a=sn_order-h->order;
+            if(h->mask&&h->source==source&&h->ch==ch&&h->p==pitch&&(slot==SN_LIVE||a>age)){slot=i;age=a;}}
+        if(slot<SN_LIVE)sn_release(&sn_held[slot]);
+        return;
+    }
+    for(i=0;i<SN_LIVE;i++)if(!sn_held[i].mask){slot=i;break;}
+    if(slot==SN_LIVE){sn_over=sn_panic=1;return;}
+    if(source==5||sn_app.page==SA_REC)mask=1u<<sn_track();
+    else for(t=0;t<6;t++)if(sa_track(&sn_app,t).channel==ch)mask|=1u<<t;
+    sn_held[slot]=(sn_live){++sn_order,(uint8_t)source,(uint8_t)ch,(uint8_t)pitch,0,{0}};
+    sn_sync();
+    for(t=0;t<6;t++)if(mask&(1u<<t)){
+        sm_track m=sa_track(&sn_app,t);int p=(int)pitch+m.transpose;
+        if(sn_app.page==SA_REC&&ru_active(&sn_app.ru)&&t==sn_track())p=(int)pitch+sn_app.recorder.cfg.transpose;
+        if(p<0||p>127||m.mute)continue;
+        sn_held[slot].mask|=(uint8_t)(1u<<t);sn_held[slot].note[t]=(uint8_t)p;
+        sn_queue(t,ch,(unsigned)p,vel,0);
+    }
+}
+static uint8_t sn_key_pitch[27];
+static void sn_read_keys(void){
+    uint32_t now=fm1_in.notes,delta=now^sn_keys;unsigned k;
+    for(k=0;k<27;k++)if(delta&(1u<<k)){
+        if(now&(1u<<k)){
+            int p=53+(int)k+12*sn_oct;
+            if(sn_track()==5)p=35+(int)k;
+            sn_key_pitch[k]=(uint8_t)se_clamp(p,0,127);
+            sn_input(5,1,sn_key_pitch[k],100);
+        }else sn_input(5,1,sn_key_pitch[k],0);
+    }
+    sn_keys=now;
+}
+static void sn_midi(void){
+    unsigned limit=64;
+    if(midi_in_overflow){
+        mi_r=mi_w;midi_in_overflow=0;sn_over=sn_panic=1;return;
+    }
+    if(!usb.config){if(!sn_usb_lost){sn_release_source(1);sn_usb_lost=1;}}
+    else sn_usb_lost=0;
+    while(mi_r!=mi_w&&limit--){
+        unsigned at=mi_r%MQ, pkt=midi_in_q[at],st=(pkt>>8)&255u,src=midi_in_source[at]?midi_in_source[at]:1;
+        unsigned p=(pkt>>16)&127u,v=(pkt>>24)&127u,ch=(st&15u)+1;
+        mi_r++;
+        if(!pkt){sn_release_source(src);continue;}
+        if((st&240u)==0x90u||(st&240u)==0x80u)sn_input(src,ch,p,(st&240u)==0x90u?v:0);
+        else if((st&240u)==0xB0u&&(p==120||p==123))sn_release_source(src);
+    }
+}
+static int sn_open(void){
+    int rc=ss_open(&sn_store,sn_io);if(rc)return rc;
+    studio_write_unlock=1;
+    rc=sa_init(&sn_app,&sn_store,sn_sink,0);
+    if(rc){studio_write_unlock=0;return rc;}
+    sn_ready=1;sn_gen=sn_store.cur.gen;sn_synced=0;
+    if((rc=so_index_build(&sn_store,sn_index,768)))return rc;
+    sn_sync();return SS_OK;
+}
+static void studio_native_boot(void){
+    uint32_t f=irq_save(),id=FL_FAR(fl_jedec_ram)();irq_restore(f);
+    sn_flash_known=id==0x856014u||id==0xB36014u;
+    studio_write_unlock=0;
+    sn_storage_rc=sn_flash_known?sn_open():SS_IO;
+    sn_ms=fm1_ms;sn_keys=fm1_in.notes;sn_btn=fm1_in.buttons;
+    sn_dirty_draw=1;
+}
+static void sn_format(void){
+    int rc;
+    if(!sn_flash_known||sn_ready||sn_storage_rc!=SS_BAD)return;
+    studio_write_unlock=1;sn_panic=1;
+    rc=ss_format(&sn_store,sn_io);
+    studio_write_unlock=0;
+    if(!rc)rc=sn_open();
+    sn_storage_rc=rc;sn_format_armed=0;sn_dirty_draw=1;
+}
+/* Main-loop physical button gestures; short fires on release, long once.
+ * Both octave buttons together are reserved for inherited UBOOT recovery.
+ */
+static void sn_button(unsigned b,int hold){
+    int rc=SS_OK;uint8_t key=0;
+    if(!sn_ready){
+        if(b==B_OCTDN)sn_format_armed=0;
+        if(b==B_OCTUP&&!hold&&sn_storage_rc==SS_BAD)sn_format_armed=1;
+        else if(b==B_OCTUP&&hold&&sn_format_armed)sn_format();
+        sn_dirty_draw=1;return;
+    }
+    if(b==B_HOME&&hold){
+        sa_stop(&sn_app);if(ru_active(&sn_app.ru))sr_stop(&sn_app.recorder);
+        memset(sn_held,0,sizeof sn_held);sn_panic=1;sn_dirty_draw=1;return;
+    }
+    if(b==B_OCTDN||b==B_OCTUP){
+        if(!sn_app.g.modal&&(sn_app.page==SA_REC&&sn_app.recorder.state!=SR_REVIEW||
+           sn_app.page==SA_INST||sn_app.page==SA_ROUTE||sn_app.page>=SA_OSC)){
+            if(!hold)sn_oct=(int)se_clamp(sn_oct+(b==B_OCTUP?1:-1),-4,4);
+            sn_dirty_draw=1;return;
+        }
+        key=b==B_OCTUP?SA_PLUS:SA_MINUS;
+    }else switch(b){
+    case B_EDIT:key=SA_EDIT;break;case B_SEQ:key=SA_SEQ;break;
+    case B_REC:key=SA_REC_KEY;break;case B_SAVE:key=SA_SAVE_KEY;break;
+    case B_GLO:key=SA_GLO;break;case B_PLAY:key=SA_PLAY;break;
+    case B_HOME:key=SA_BACK;break;case B_SCL:key=SA_SEL;break;
+    case B_ARP:key=SA_ROUTING;break;case B_ENV:key=SA_ENV_KEY;break;
+    case B_LFO:key=SA_LFO_KEY;break;case B_FX:key=SA_FX_KEY;break;
+    default:break;}
+    if(key){sn_sync();rc=sa_key(&sn_app,key,hold);sn_sync();sn_set_error(rc);}
+    sn_dirty_draw=1;
+}
+static void studio_native_poll(void){
+    uint32_t now=fm1_ms,dt=now-sn_ms,buttons=fm1_in.buttons,delta=buttons^sn_btn;
+    unsigned b,k;static const uint8_t enc[NE]={SE_SELECT,SE_ALGORITHM,SE_PRESET,SE_K1,SE_K2,SE_K3,SE_K4};
+    if(dt){sn_ms=now;
+        if(sn_ready&&sa_running(&sn_app)){sn_set_error(sa_elapsed(&sn_app,(dt>1000?1000:dt)*1000u));}
+    }
+    if(sn_ready&&sn_over){
+        sn_over=0;sa_stop(&sn_app);if(ru_active(&sn_app.ru))sr_stop(&sn_app.recorder);
+        memset(sn_held,0,sizeof sn_held);sn_panic=1;sn_set_error(SS_FULL);
+    }
+    for(b=0;b<NB;b++){
+        uint32_t bit=1u<<panel.btn[b],both=(1u<<panel.btn[B_OCTUP])|(1u<<panel.btn[B_OCTDN]);
+        if((buttons&both)==both&&(b==B_OCTUP||b==B_OCTDN)){sn_long|=1u<<b;continue;}
+        if(delta&bit){
+            if(buttons&bit){sn_down[b]=now;sn_long&=~(1u<<b);}
+            else if(!(sn_long&(1u<<b)))sn_button(b,0);
+        }else if((buttons&bit)&&!(sn_long&(1u<<b))&&now-sn_down[b]>=500u){
+            sn_long|=1u<<b;sn_button(b,1);
+        }
+    }sn_btn=buttons;fm1_input_edges(0);fm1_input_note_edges();
+    for(k=0;k<NE;k++){int32_t d=panel_enc(k);if(d&&sn_ready){sn_set_error(sa_knob(&sn_app,enc[k],d));sn_sync();sn_dirty_draw=1;}}
+    if(!sn_ready){mi_r=mi_w;sn_keys=fm1_in.notes;return;}
+    if(sn_store.ready&&sn_store.cur.gen!=sn_gen){
+        sn_gen=sn_store.cur.gen;
+        if(!sa_running(&sn_app))sn_set_error(so_index_build(&sn_store,sn_index,768));
+    }
+    sn_read_keys();sn_midi();
+    if(ru_active(&sn_app.ru)){
+        int beat=sn_app.recorder.state==SR_COUNTIN?(int)(sn_app.recorder.tick/480u):
+            (int)((sn_app.recorder.tick-sn_app.recorder.origin)/480u+4u*sn_app.recorder.cfg.countin);
+        if(beat!=sn_last_beat){click_req=(uint8_t)(beat%4?1:2);sn_last_beat=beat;}
+    }else sn_last_beat=-1;
+    {unsigned t,i,n=0;for(t=0;t<6;t++)for(i=0;i<NVOICE;i++)n+=trk[t].v[i].active&&trk[t].v[i].stage!=4u;
+     sn_app.ru.voices=(uint16_t)n;sn_app.ru.steals=voice_kills;}
+    if(sn_error&&now-sn_error_ms>1800u){sn_error=0;sn_dirty_draw=1;}
+}
+/* Render in strips with CRC of final pixels, no full-screen clear over
+ * live content. AF_X font data uses packed one-bit glyphs. */
+static void sn_rect(void *ctx,int x,int y,int w,int h,uint16_t col){
+    int i,j;(void)ctx;
+    if(y<sn_y){h-=sn_y-y;y=sn_y;}
+    if(y+h>sn_y+SN_STRIP)h=sn_y+SN_STRIP-y;
+    if(x<0){w+=x;x=0;}if(x+w>240)w=240-x;
+    if(w<=0||h<=0)return;
+    col=swap16(col);
+    for(j=y;j<y+h;j++)for(i=x;i<x+w;i++)cv_px[(j-sn_y)*240+i]=col;
+}
+static void sn_text(void *ctx,int x,int y,const char *s,uint16_t col){
+    (void)ctx;if(y+8<sn_y||y>=sn_y+SN_STRIP)return;
+    for(;*s&&x<240;s++,x+=6){
+        aag_t g=ag(&AF_X,glyph(&AF_X,(uint8_t)*s));unsigned i,j,k=0;
+        for(j=0;j<g.bh;j++)for(i=0;i<g.bw;i++,k++)
+            if((AF_X.data[g.off+(k>>3)]>>(7u-(k&7u)))&1u)
+                sn_rect(0,x+g.bx+(int)i,y+g.by+(int)j,1,1,col);
+    }
+}
+static se_canvas sn_canvas={0,sn_rect,sn_text};
+static void sn_draw_status(void){
+    const se_canvas *c=&sn_canvas;
+    sd_rect(c,0,0,240,240,SD_BG);sd_text(c,6,8,"MASHINA STUDIO",SD_ACC);
+    if(sn_storage_rc==SS_BAD){
+        sd_text(c,6,36,"NO VALID STUDIO DATA",SD_TEXT);
+        sd_text(c,6,64,"BACK UP OLD FIRMWARE FIRST",SD_WHITE);
+        sd_text(c,6,82,"FORMAT REUSES OLD DATA AREA",SD_TEXT);
+        sd_text(c,6,118,sn_format_armed?"HOLD OCT+ TO FORMAT":"OCT+ ARM FORMAT",SD_ACC);
+        sd_text(c,6,140,"OCT- CANCEL",SD_TEXT);
+    }else{
+        sd_text(c,6,48,"STORAGE READ ERROR",SD_WHITE);
+        sd_text(c,6,80,"NO FORMAT OR WRITE ALLOWED",SD_TEXT);
+    }
+    sd_text(c,6,208,"HOLD BOTH OCT TO UBOOT",SD_DIM);
+}
+static void studio_native_draw(void){
+    unsigned s;uint32_t now=fm1_ms;
+    if(!sn_dirty_draw&&(!sn_ready||!sa_running(&sn_app)||now-sn_draw_ms<80u)&&!ui.uboot)return;
+    sn_draw_ms=now;sn_dirty_draw=0;
+    for(s=0;s<240/SN_STRIP;s++){
+        uint32_t crc;
+        sn_y=(int)(s*SN_STRIP);lcd_sync();
+        if(sn_ready)sa_draw(&sn_app,&sn_canvas);else sn_draw_status();
+        if(sn_error){
+            sd_rect(&sn_canvas,0,218,240,22,SD_BG);
+            sd_text(&sn_canvas,4,224,sn_error==SS_FULL?"FULL / BUFFER LIMIT":sn_error==SS_BUSY?"BLOCKED / CONFIRM":sn_error==SS_MISSING?"NOT FOUND":sn_error==SS_BAD?"INVALID / OVERLAP":"STORAGE ERROR",SD_WHITE);
+        }
+        if(ui.uboot){sd_rect(&sn_canvas,0,0,240,16,SD_BG);sd_label(&sn_canvas,4,4,"UBOOT IN ",ui.uboot,SD_WHITE);}
+        crc=ss_crc(cv_px,240u*SN_STRIP*2u);
+        if(!sn_strip_valid[s]||sn_strip_hash[s]!=crc){
+            lcd_blit(0,s*SN_STRIP,240,SN_STRIP,cv_px);sn_strip_hash[s]=crc;sn_strip_valid[s]=1;
+        }
+        fm1_wdt_feed();
+    }
+}
