@@ -11,7 +11,7 @@ enum {SA_EDIT=1,SA_SEQ,SA_REC_KEY,SA_SAVE_KEY,SA_GLO,SA_PLAY,SA_PLUS,SA_MINUS,SA
 typedef union {sm_note notes[SA_CAP];se_occ occ[SA_CAP];} sa_edit_memory;
 typedef union {sm_note take[SA_CAP];uint8_t bytes[SM_SHEAD+6u*SA_CAP];} sa_aux_memory;
 typedef struct {
-    ss_store *s;sg_manager g;sl_library lib;sl_stats stats;
+    ss_store *s;sg_manager g;sl_library lib;sl_view library_view[2];sl_stats stats;
     sa_edit_memory work;sa_aux_memory aux;
     sr_rec recorder;ru_ui ru;sp_player player;
     uint16_t preview_n,preview_id;uint8_t preview_bars;
@@ -120,8 +120,9 @@ static int sa_on_glo(const sa_app *a){return a->page==SA_MIX||a->page==SA_STORAG
 static int sa_refresh(sa_app *a){
     if(a->page==SA_LIBRARY_M||a->page==SA_LIBRARY_S){
         uint8_t type=a->page==SA_LIBRARY_M?SO_MOTIF:SO_SONG;
-        if(a->lib.type==type){uint16_t id=a->lib.selected;int rc=sl_page(&a->lib,id?id:1,0);if(!rc&&!a->lib.n&&id)rc=sl_page(&a->lib,id,1);return rc;}
-        return sl_open(&a->lib,a->s,type);
+        if(a->lib.type==SO_MOTIF||a->lib.type==SO_SONG)
+            sl_remember(&a->lib,&a->library_view[a->lib.type==SO_SONG]);
+        return sl_restore(&a->lib,a->s,type,&a->library_view[type==SO_SONG]);
     }
     if(a->page==SA_STORAGE)return sl_measure(a->s,&a->stats);
     return SS_OK;
@@ -298,11 +299,13 @@ static int sa_modal(sa_app *a,int plus){
         }
         a->g.modal=0;a->rec_after=0;return sa_enter_rec(a,back);
     }
+    {int cancelled=!plus||(modal==SG_MODAL_DIRTY&&a->g.choice==SG_SWITCH_CANCEL)||(modal==SG_MODAL_DELETE&&a->g.choice!=0);
     rc=sg_modal_button(&a->g,plus);
     if(rc)return rc;
+    if(cancelled)return SS_OK;}
     if(modal==SG_MODAL_DELETE&&!a->g.type){
         while(a->s->cur.pending){if((rc=sg_cleanup(&a->g)))return rc;}
-        a->page=a->menu_from==SA_SONG?SA_LIBRARY_S:SA_LIBRARY_M;return sa_refresh(a);
+        a->page=a->g.delete_type==SO_SONG?SA_LIBRARY_S:SA_LIBRARY_M;return sa_refresh(a);
     }
     if(modal==SG_MODAL_DIRTY||modal==SG_MODAL_NAME){a->page=sa_edit_page(a);sa_remember(a);}
     return SS_OK;
@@ -370,15 +373,19 @@ static int sa_key(sa_app *a,uint8_t key,int hold){
     if(key==SA_SAVE_KEY){
         if(!a->g.type)return SS_MISSING;
         if(a->page==SA_SAVE){a->page=a->menu_from;return SS_OK;}
-        a->menu_from=sa_edit_page(a);a->menu_choice=SG_SAVE;a->page=SA_SAVE;return SS_OK;
+        a->menu_from=a->page;a->menu_choice=SG_SAVE;a->page=SA_SAVE;return SS_OK;
     }
     if(a->page==SA_SAVE&&(key==SA_PLUS||key==SA_MINUS)){
-        if(key==SA_MINUS){a->page=a->menu_from;return SS_OK;}
+        if(key==SA_MINUS||a->menu_choice==SG_CANCEL){a->page=a->menu_from;return SS_OK;}
         rc=sg_action(&a->g,a->menu_choice);
         if(!rc&&!a->g.modal){a->page=sa_edit_page(a);sa_remember(a);}return rc;
     }
     if(a->page==SA_LIBRARY_M||a->page==SA_LIBRARY_S){
-        if(key==SA_PLUS)return sa_open(a,a->lib.type,a->lib.selected,hold||!a->lib.selected);
+        if(key==SA_PLUS){
+            if(!hold&&!a->lib.selected)return SS_MISSING;
+            return sa_open(a,a->lib.type,a->lib.selected,hold);
+        }
+        if(key==SA_MINUS)return sa_page_editor(a,a->lib.type);
         return SS_BAD;
     }
     if(a->page==SA_MOTIF){
@@ -518,7 +525,7 @@ static void sa_draw(const sa_app *a,const se_canvas *c){
         sd_label(c,4,209,"TIMING ERRORS ",a->monitor_faults,SD_DIM);
         sd_footer(c,"GLO/HOME BACK   PLAY STOP");break;}
     case SA_REC:sd_rec(c,&a->ru);break;
-    case SA_LIBRARY_M:case SA_LIBRARY_S:sd_library(c,&a->lib);break;
+    case SA_LIBRARY_M:case SA_LIBRARY_S:sd_library_view(c,&a->lib,a->g.type==a->lib.type?sg_id(&a->g):0);break;
     case SA_STORAGE:sd_storage(c,&a->stats);break;
     case SA_SAVE:sd_menu(c,&a->g,a->menu_choice);break;
     case SA_OSC:case SA_FILTER:case SA_ENV:case SA_LFO:case SA_FX:{

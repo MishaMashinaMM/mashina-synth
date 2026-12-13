@@ -291,4 +291,37 @@ static void global_pages(void){
     sa_draw(&cold_app,&cv);
     puts("HOME non-destructive overview, GLO recall, standalone mixer, song BPM, monitor during playback and transport stop passed");
 }
-int main(void){cold_format();global_pages();rec_navigation();parameter_pages();instrument_navigation();play_modes();libraries();management();rec_ui();assert(rects>50&&texts>50);printf("Panel bounds passed: %u rectangles, %u labels; catalog %zu B, manager %zu B, REC UI %zu B\n",rects,texts,sizeof lib,sizeof g,sizeof ru);return 0;}
+static void save_library_ui(void){
+    uint16_t id;sm_motif m;uint32_t gen;
+    fixture();assert(sa_init(&cold_app,&store,outs,0)==SS_OK);
+    assert(sa_open(&cold_app,SO_MOTIF,2,0)==SS_OK);
+    assert(sa_key(&cold_app,SA_EDIT,0)==SS_OK&&cold_app.page==SA_LIBRARY_M);
+    assert(sa_knob(&cold_app,SE_K2,1)==SS_OK&&cold_app.lib.letter==1);
+    assert(sa_knob(&cold_app,SE_PRESET,1)==SS_OK);id=cold_app.lib.selected;
+    assert(sa_key(&cold_app,SA_SEQ,1)==SS_OK&&cold_app.page==SA_LIBRARY_S);
+    assert(sa_key(&cold_app,SA_EDIT,1)==SS_OK&&cold_app.lib.letter==1&&cold_app.lib.selected==id);
+    sa_draw(&cold_app,&cv);
+    assert(sa_knob(&cold_app,SE_K2,25)==SS_OK&&!cold_app.lib.n);
+    gen=store.cur.gen;
+    assert(sa_key(&cold_app,SA_PLUS,0)==SS_MISSING&&store.cur.gen==gen);
+    assert(sa_key(&cold_app,SA_MINUS,0)==SS_OK&&cold_app.page==SA_MOTIF);
+    assert(sa_key(&cold_app,SA_SEL,0)==SS_OK&&cold_app.page==SA_INST);
+    assert(sa_key(&cold_app,SA_SAVE_KEY,0)==SS_OK);
+    assert(sa_key(&cold_app,SA_MINUS,0)==SS_OK&&cold_app.page==SA_INST);
+    assert(sa_key(&cold_app,SA_EDIT,0)==SS_OK&&cold_app.page==SA_MOTIF);
+    assert(sa_key(&cold_app,SA_EDIT,0)==SS_OK&&!cold_app.lib.n);
+    assert(sa_key(&cold_app,SA_PLUS,1)==SS_OK&&cold_app.page==SA_MOTIF&&sg_dirty(&cold_app.g));
+    assert(sa_key(&cold_app,SA_SAVE_KEY,0)==SS_OK);
+    assert(sa_key(&cold_app,SA_PLUS,0)==SS_OK&&!sg_dirty(&cold_app.g));
+    assert(sm_mopen(&store,sg_id(&cold_app.g),&m)==SS_OK);
+    assert(sa_key(&cold_app,SA_SAVE_KEY,0)==SS_OK&&sa_knob(&cold_app,SE_SELECT,1)==SS_OK);
+    assert(sa_key(&cold_app,SA_PLUS,0)==SS_OK&&cold_app.g.modal==SG_MODAL_NAME);
+    sa_draw(&cold_app,&cv);assert(sa_key(&cold_app,SA_MINUS,0)==SS_OK&&cold_app.page==SA_SAVE);
+    assert(sa_key(&cold_app,SA_MINUS,0)==SS_OK&&cold_app.page==SA_MOTIF);
+    assert(sa_key(&cold_app,SA_SAVE_KEY,0)==SS_OK&&sa_knob(&cold_app,SE_SELECT,1)==SS_OK);
+    assert(sa_key(&cold_app,SA_PLUS,0)==SS_OK);sg_name_copy(cold_app.g.name,"NEW COPY");
+    id=sg_id(&cold_app.g);assert(sa_key(&cold_app,SA_PLUS,0)==SS_OK&&sg_id(&cold_app.g)!=id);
+    assert(sm_mopen(&store,id,&m)==SS_OK&&sm_mopen(&store,sg_id(&cold_app.g),&m)==SS_OK);
+    puts("Separate library recall, explicit new, empty-filter guard, SAVE return, name cancel and copy passed");
+}
+int main(void){cold_format();save_library_ui();global_pages();rec_navigation();parameter_pages();instrument_navigation();play_modes();libraries();management();rec_ui();assert(rects>50&&texts>50);printf("Panel bounds passed: %u rectangles, %u labels; catalog %zu B, manager %zu B, REC UI %zu B\n",rects,texts,sizeof lib,sizeof g,sizeof ru);return 0;}

@@ -19,6 +19,11 @@ typedef struct {
     uint8_t type,letter,bars,usage,n;
     sl_row row[SL_ROWS];
 } sl_library;
+/* A small navigation snapshot, independent of cached catalog rows. */
+typedef struct {uint16_t selected,first;uint8_t letter,bars,usage,valid;} sl_view;
+static void sl_remember(const sl_library *l,sl_view *v){
+    *v=(sl_view){l->selected,l->first,l->letter,l->bars,l->usage,1};
+}
 typedef struct {uint32_t songs,refs;} sl_usage;
 typedef struct {so_stats heap;uint32_t notes,refs;uint16_t visible_motifs;} sl_stats;
 static int sl_uses(ss_store *s,uint16_t id,sl_usage *u){
@@ -96,6 +101,15 @@ static int sl_open(sl_library *l,ss_store *s,uint8_t type){
     if(type!=SO_MOTIF&&type!=SO_SONG)return SS_BAD;
     memset(l,0,sizeof *l);l->s=s;l->type=type;return sl_page(l,1,0);
 }
+static int sl_restore(sl_library *l,ss_store *s,uint8_t type,const sl_view *v){
+    int rc;
+    if(!v->valid)return sl_open(l,s,type);
+    memset(l,0,sizeof *l);l->s=s;l->type=type;
+    l->selected=v->selected;l->letter=v->letter;l->bars=v->bars;l->usage=v->usage;
+    rc=sl_page(l,v->first?v->first:1,0);
+    if(!rc&&!l->n&&v->first)rc=sl_page(l,v->first,1);
+    return rc;
+}
 static int sl_move(sl_library *l,int32_t steps,int groups){
     unsigned i;int rc;steps=se_clamp(steps,-32,32);
     if(!se_fresh(l->s,l->gen))return SS_BUSY;
@@ -117,6 +131,7 @@ static int sl_knob(sl_library *l,uint8_t k,int32_t steps){
     steps=se_clamp(steps,-32,32);
     if(!se_fresh(l->s,l->gen))return SS_BUSY;
     if(k==SE_PRESET||k==SE_SELECT||k==SE_K1)return sl_move(l,steps,k==SE_K1);
+    if(!steps)return SS_OK;
     if(k==SE_K2)l->letter=(uint8_t)se_clamp(l->letter+steps,0,26);
     else if(k==SE_K3&&l->type==SO_MOTIF)l->bars=(uint8_t)se_clamp(l->bars+steps,0,32);
     else if(k==SE_K4&&l->type==SO_MOTIF)l->usage=(uint8_t)se_clamp(l->usage+steps,0,2);

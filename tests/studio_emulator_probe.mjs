@@ -30,7 +30,7 @@ ok(w.studio_input(1,1,64,100));ok(w.studio_elapsed(100000));ok(w.studio_input(1,
 ok(key(6));assert.equal(w.studio_record_state(),3);assert.equal(w.studio_take_count(),1);
 ok(key(7));assert.equal(w.studio_page(),0);assert.equal(w.studio_notes(),1);assert.equal(w.studio_dirty(),1);
 ok(key(4));ok(key(7));assert.equal(w.studio_dirty(),0);
-ok(key(1));assert.equal(w.studio_page(),3);ok(key(5));assert.equal(w.studio_page(),5);
+ok(key(1));assert.equal(w.studio_page(),3);ok(key(5));assert.equal(w.studio_page(),7);ok(knob(5,1));assert.equal(w.studio_page(),5);ok(knob(5,1));assert.equal(w.studio_page(),17);
 const bytes=new Uint8Array(w.memory.buffer,w.studio_media(),w.studio_media_size()).slice();
 ok(w.studio_boot(0));ok(key(1,1));ok(knob(7,3));ok(key(7));assert.equal(w.studio_id(),4);assert.equal(w.studio_notes(),1);
 assert.deepEqual(bytes,new Uint8Array(w.memory.buffer,w.studio_media(),w.studio_media_size()));

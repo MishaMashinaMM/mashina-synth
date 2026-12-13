@@ -111,3 +111,18 @@ as a final hardware-validated UI. Storage schema unchanged.
   editor and performs its transport action. REC active/review/preview
   stays in REC to protect routing and take ownership.
 - GLO mixer changes remain stopped-transport only. No new saved fields.
+
+## SAVE and libraries (Trial 13)
+- EDIT/SEQ library pages keep eight rows and their existing filters.
+  Selected item's full name, matching count, current editor ID marker,
+  separate remembered filter/selection/page for MOTIF and SONG. Explicit
+  short OCT+ opens, hold OCT+ creates, OCT- returns to the editor. Empty
+  filtered lists cannot create a new object by an accidental short press.
+- SAVE lists the current object, its saved/unsaved state and all six
+  actions, with short contextual action hints. Cancellation returns to
+  the calling page; canceled naming/dirty/delete dialogs retain context.
+  SAVE AS NEW allocates the next free ID, RENAME remains unsaved until
+  explicit SAVE. DELETE still requires clean saved object and confirmation.
+- Delete dialog names its target and preserves the existing warning about
+  affected songs/references. No changes to data format or storage limits.
+- Updated WASM and browser tests for GLO's MIX-first and HOME navigation.

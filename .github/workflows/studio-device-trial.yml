@@ -83,14 +83,14 @@ jobs:
           "$HOME/.jieli/toolchain/common/bin/objdump" -d build/felucca.elf > build/studio-trial-dis.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: studio-trial12-diagnostics
+          name: studio-trial13-diagnostics
           path: |
             build/felucca.symbols.txt
             build/studio-trial-dis.txt
             build/studio-trial/manifest.json
       - uses: actions/upload-artifact@v4
         with:
-          name: mashina-studio-device-trial12
+          name: mashina-studio-device-trial13
           path: build/studio-trial/
           if-no-files-found: error
           retention-days: 14

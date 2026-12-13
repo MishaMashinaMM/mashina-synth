@@ -10,32 +10,41 @@ static void sd_short(const se_canvas *c,int x,int y,const char *s,unsigned max,u
     char b[41];unsigned i=0;if(max>40)max=40;
     while(i<max&&s[i]){b[i]=s[i];i++;}b[i]=0;sd_text(c,x,y,b,col);
 }
-static void sd_library(const se_canvas *c,const sl_library *l){
-    unsigned i;char filter[2]={(char)('A'+l->letter-1),0};
-    sd_header(c,l->type==SO_MOTIF?"MOTIFS":"SONGS",l->selected,"LIBRARY",0);
-    sd_text(c,4,20,"ID",SD_DIM);sd_text(c,42,20,"NAME",SD_DIM);sd_text(c,122,20,"BAR",SD_DIM);
-    sd_text(c,158,20,l->type==SO_MOTIF?"NOTES":"BPM",SD_DIM);
-    if(l->type==SO_MOTIF)sd_text(c,198,20,"USES",SD_DIM);
-    for(i=0;i<l->n;i++){
-        const sl_row *r=&l->row[i];int y=33+(int)i*19;uint16_t ink=SD_TEXT;
-        if(r->id==l->selected){sd_rect(c,2,y-2,236,17,SD_ACC);ink=SD_WHITE;}
-        sd_label(c,4,y,"",r->id,ink);sd_short(c,42,y,r->name,13,ink);
-        sd_label(c,122,y,"",r->bars,ink);
-        if(l->type==SO_MOTIF){
-            sd_label(c,158,y,"",r->notes,ink);sd_label(c,198,y,"",r->uses,ink);
-        }else sd_label(c,158,y,"",r->bpm,ink);
+static void sd_library_view(const se_canvas *c,const sl_library *l,uint16_t active){
+    char filter[2]={(char)('A'+l->letter-1),0};
+    const sl_row *selected=0;int motif=l->type==SO_MOTIF;
+    sd_header(c,motif?"EDIT 2/2":"SEQ 2/2",l->selected,motif?"MOTIFS":"SONGS",0);
+    sd_text(c,4,20,"ID",SD_DIM);sd_text(c,43,20,"NAME",SD_DIM);
+    sd_text(c,116,20,"BARS",SD_DIM);sd_text(c,152,20,motif?"NOTES":"BPM",SD_DIM);
+    if(motif)sd_text(c,196,20,"USES",SD_DIM);
+    for(unsigned i=0;i<l->n;i++){
+        const sl_row *r=&l->row[i];int y=33+(int)i*18;uint16_t ink=SD_TEXT;
+        if(r->id==l->selected){sd_rect(c,2,y-2,236,16,SD_ACC);ink=SD_BG;selected=r;}
+        else if(i&1u)sd_rect(c,2,y-2,236,16,0x18e3u);
+        sd_label(c,4,y,"",r->id,ink);
+        if(r->id==active)sd_rect(c,36,y,3,7,r->id==l->selected?SD_BG:SD_ACC);
+        sd_short(c,43,y,r->name,12,ink);
+        sd_label(c,116,y,"",r->bars,ink);
+        sd_label(c,152,y,"",motif?r->notes:r->bpm,ink);
+        if(motif)sd_label(c,196,y,"",r->uses,ink);
     }
-    if(!l->n)sd_text(c,4,44,"NO MATCHING OBJECTS",SD_DIM);
-    sd_rect(c,0,188,240,1,SD_GRID);
-    sd_label(c,4,195,"MATCH ",l->total,SD_TEXT);
-    sd_text(c,98,195,"K2",SD_DIM);sd_text(c,118,195,l->letter?filter:"ALL",SD_ACC);
-    if(l->type==SO_MOTIF){
+    if(!l->n){sd_text(c,4,48,"NO MATCHING OBJECTS",SD_TEXT);
+        sd_text(c,4,66,"CHANGE FILTERS OR HOLD OCT+",SD_DIM);}
+    sd_rect(c,0,176,240,1,SD_GRID);
+    if(selected){
+        sd_short(c,4,181,selected->name,16,SD_WHITE);
+        sd_label(c,134,181,"MATCH ",l->total,SD_DIM);
+    }else sd_label(c,4,181,"MATCH ",l->total,SD_DIM);
+    sd_text(c,4,195,"K1 PAGE",SD_DIM);sd_text(c,66,195,"K2 A-Z",SD_DIM);
+    sd_text(c,110,195,l->letter?filter:"ALL",SD_ACC);
+    if(motif){
         sd_text(c,4,208,"K3 BARS",SD_DIM);
         if(l->bars)sd_label(c,50,208,"",l->bars,SD_ACC);else sd_text(c,50,208,"ALL",SD_ACC);
         sd_text(c,100,208,"K4",SD_DIM);sd_text(c,120,208,l->usage==SL_USED?"USED":l->usage==SL_UNUSED?"UNUSED":"ALL",SD_ACC);
-    }
-    sd_footer(c,"K1 PAGE  PRESET SELECT  OCT+ OPEN");
+    }else sd_text(c,4,208,"PRESET / SELECT BROWSE",SD_DIM);
+    sd_footer(c,"OCT+ OPEN / HOLD + NEW / OCT- BACK");
 }
+static void sd_library(const se_canvas *c,const sl_library *l){sd_library_view(c,l,0);}
 static const char *sd_mode(unsigned m){return m==SR_SINGLE?"SINGLE":m==SR_REPLACE?"REPLACE":"OVERDUB";}
 static const char *sd_grid_name(unsigned n){
     switch(n){case 0:return "OFF";case 480:return "1/4";case 320:return "1/4T";case 240:return "1/8";
@@ -153,15 +162,26 @@ static void sd_storage(const se_canvas *c,const sl_stats *v){
 }
 static void sd_menu(const se_canvas *c,const sg_manager *g,unsigned selected){
     static const char *const ops[]={"SAVE","SAVE AS NEW","RENAME","CREATE NEW","DELETE","CANCEL"};
-    sd_header(c,"SAVE",sg_id(g),g->type==SO_MOTIF?"MOTIF":"SONG",sg_dirty(g));
-    for(unsigned i=0;i<6;i++){int y=36+(int)i*28;
-        sd_rect(c,6,y,228,23,i==selected?SD_ACC:SD_GRID);sd_text(c,12,y+8,ops[i],SD_WHITE);}
-    sd_footer(c,"SELECT OPTION   OCT+ OK");
+    static const char *const hints[]={"WRITE CURRENT OBJECT","COPY TO NEXT FREE ID","EDIT NAME / SAVE AFTER","START EMPTY OBJECT","REMOVE SAVED OBJECT","RETURN WITHOUT CHANGE"};
+    int motif=g->type==SO_MOTIF;
+    sd_header(c,"SAVE",sg_id(g),motif?"MOTIF":"SONG",sg_dirty(g));
+    sd_short(c,4,20,motif?g->m.name:g->song.name,16,SD_WHITE);
+    sd_text(c,134,20,sg_dirty(g)?"UNSAVED":"SAVED",sg_dirty(g)?SD_HEAD:SD_DIM);
+    for(unsigned i=0;i<6;i++){
+        int y=36+(int)i*25;
+        uint16_t ink=i==selected?SD_BG:i==SG_DELETE?SD_BLOCKED:SD_TEXT;
+        sd_rect(c,4,y,232,22,i==selected?SD_ACC:SD_GRID);
+        sd_text(c,10,y+7,ops[i],ink);
+    }
+    sd_text(c,4,194,hints[selected<6?selected:SG_CANCEL],SD_DIM);
+    if(selected==SG_DELETE&&sg_dirty(g))sd_text(c,4,205,"SAVE OR DISCARD EDITS FIRST",SD_BLOCKED);
+    else sd_text(c,4,205,"SELECT / K1 CHOOSE",SD_DIM);
+    sd_footer(c,"OCT+ OK / OCT- CANCEL");
 }
 static void sd_modal(const se_canvas *c,const sg_manager *g){
-    sd_rect(c,0,0,240,240,SD_BG);
+    sd_header(c,"CONFIRM",sg_id(g),g->type==SO_MOTIF?"MOTIF":"SONG",sg_dirty(g));
     if(g->modal==SG_MODAL_DIRTY){
-        sd_text(c,8,22,"UNSAVED CHANGES",SD_ACC);sd_text(c,8,52,"SAVE BEFORE SWITCHING?",SD_TEXT);
+        sd_text(c,8,22,"UNSAVED CHANGES",SD_HEAD);sd_text(c,8,52,"SAVE BEFORE SWITCHING?",SD_TEXT);
         {static const char *const options[]={"SAVE","DISCARD","CANCEL"};
          unsigned i;for(i=0;i<3;i++){int y=87+(int)i*28;
             sd_rect(c,4,y,232,24,g->choice==i?SD_ACC:SD_GRID);
@@ -170,6 +190,7 @@ static void sd_modal(const se_canvas *c,const sg_manager *g){
     }else if(g->modal==SG_MODAL_DELETE){
         sd_text(c,8,22,g->type==SO_MOTIF?"DELETE MOTIF?":"DELETE SONG?",SD_ACC);
         sd_label(c,8,48,"ID ",g->delete_id,SD_TEXT);
+        sd_short(c,70,48,g->type==SO_MOTIF?g->m.name:g->song.name,16,SD_TEXT);
         if(g->type==SO_MOTIF){sd_label(c,8,74,"SONGS AFFECTED ",g->affected.songs,SD_TEXT);sd_label(c,8,98,"REFERENCES REMOVED ",g->affected.refs,SD_TEXT);sd_text(c,8,124,"GAPS REMAIN. NO SHIFT.",SD_DIM);}
         else sd_text(c,8,74,"MOTIFS WILL BE RETAINED",SD_DIM);
         sd_rect(c,4,141,232,24,g->choice==0?SD_ACC:SD_GRID);sd_text(c,8,149,"DELETE",SD_WHITE);
@@ -191,7 +212,7 @@ static void sd_modal(const se_canvas *c,const sg_manager *g){
         sd_text(c,8,22,g->name_op==SG_SAVE_NEW?"SAVE AS NEW":"RENAME",SD_ACC);
         for(i=0;i<16;i++){int x=8+(int)i*14;char b[2]={g->name[i]?g->name[i]:' ',0};
             sd_rect(c,x,80,12,26,i==g->cursor?SD_ACC:SD_GRID);sd_text(c,x+3,90,b,SD_WHITE);}
-        sd_text(c,8,130,"SELECT POSITION / K1 CHARACTER",SD_DIM);sd_text(c,8,188,"OCT+ OK  OCT- CANCEL",SD_TEXT);
+        sd_text(c,8,130,"SELECT POSITION / K1 CHARACTER",SD_DIM);sd_text(c,8,156,g->name_op==SG_SAVE_NEW?"COPY TO NEXT FREE ID":"RENAME IN EDITOR / SAVE LATER",SD_DIM);sd_footer(c,"OCT+ OK / OCT- CANCEL");
     }
 }
 static void sd_review(const se_canvas *c,const ru_ui *u){

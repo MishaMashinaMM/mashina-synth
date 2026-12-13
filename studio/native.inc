@@ -614,7 +614,7 @@ static void studio_native_draw(void){
             else sa_draw(&sn_app,&sn_canvas);
         }else sn_draw_status();
         sd_battery(&sn_canvas,sn_battery);
-        if(sn_error){
+        if(sn_error&&!(sn_ready&&sn_app.g.modal&&sn_error==SS_BUSY)){
             sd_rect(&sn_canvas,0,218,240,22,SD_BG);
             sd_text(&sn_canvas,4,224,sn_error==SS_FULL?"FULL / BUFFER LIMIT":sn_error==SS_BUSY?"BLOCKED / CONFIRM":sn_error==SS_MISSING?"NOT FOUND":sn_error==SS_BAD?"INVALID / OVERLAP":sn_error==SN_TIMING_ERROR?"SONG TIMING ERROR":"STORAGE ERROR",SD_WHITE);
         }

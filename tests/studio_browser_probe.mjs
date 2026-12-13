@@ -13,7 +13,7 @@ try{
  await b("SEQ").click();assert.equal(await val("studio_page"),1);
  await page.screenshot({path:"build/studio-emulator/song.png"});
  await b("SEL").click();assert.equal(await val("studio_page"),8);await b("K1 up").click();assert.equal(await page.evaluate(()=>studio.w.studio_track_preset(0)),1);
- await b("ROUTING").click();assert.equal(await val("studio_page"),9);await b("K2 up").click();await b("SAVE").click();await b("OCT+").click();await b("BACK").click();
+ await b("ROUTING").click();assert.equal(await val("studio_page"),9);await b("K2 up").click();await b("SAVE").click();await b("OCT+").click();await b("HOME").click();assert.equal(await val("studio_page"),16);
  await b("PLAY").click();await page.waitForFunction(()=>window.studio.w.studio_running());
  await page.waitForFunction(()=>window.studio.audioStats().frames>4096&&window.studio.audioStats().energy>0);await b("PLAY").click();assert.equal(await val("studio_running"),0);
  await b("EDIT").click();

@@ -12,7 +12,7 @@ typedef struct {
     ss_store *s;sm_note *notes;se_occ *occ;uint8_t *scratch;
     uint16_t note_cap,occ_cap;uint32_t scratch_cap;
     se_motif m;se_song song;
-    uint8_t type,modal,target_type,target_new,name_op,choice;
+    uint8_t type,modal,target_type,target_new,name_op,choice,delete_type;
     uint16_t target_id,delete_id;uint32_t delete_gen;
     sl_usage affected;uint32_t clear_page,clear_all;char name[17];uint8_t cursor;
 } sg_manager;
@@ -69,8 +69,9 @@ static int sg_request(sg_manager *g,uint8_t type,uint16_t id,int create){
     if(!sg_type_ok(type)||(!create&&!id))return SS_BAD;
     if(g->modal||sg_busy(g))return SS_BUSY;
     if(!create){
-        if((rc=so_find(g->s,type,id,&r)))return rc;
+        /* Reopening the current unsaved editor must not require a flash object. */
         if(g->type==type&&sg_id(g)==id)return SS_OK;
+        if((rc=so_find(g->s,type,id,&r)))return rc;
         /* Preflight target capacity before asking to discard anything. */
         if(type==SO_MOTIF){sm_motif m;if((rc=sm_mopen(g->s,id,&m)))return rc;if(m.count>g->note_cap)return SS_FULL;}
         else {sm_song song;sm_ref ref;unsigned t,i;uint32_t count=0;
@@ -134,7 +135,7 @@ static int sg_delete_begin(sg_manager *g){
     if((rc=so_find(g->s,g->type,sg_id(g),&r)))return rc;
     memset(&g->affected,0,sizeof g->affected);
     if(g->type==SO_MOTIF&&(rc=sl_uses(g->s,sg_id(g),&g->affected)))return rc;
-    g->delete_id=sg_id(g);g->delete_gen=g->s->cur.gen;g->modal=SG_MODAL_DELETE;g->choice=1;return SS_OK;
+    g->delete_id=sg_id(g);g->delete_type=g->type;g->delete_gen=g->s->cur.gen;g->modal=SG_MODAL_DELETE;g->choice=1;return SS_OK;
 }
 static int sg_delete_confirm(sg_manager *g,int confirm){
     int rc;

@@ -12,8 +12,8 @@ const manifest=JSON.parse(readFileSync(path.join(dir,"manifest.json"),"utf8"));
 const tmp=mkdtempSync(path.join(tmpdir(),"studio-installer-"));
 const broken=path.join(tmp,"broken.html");
 assert(pageHTML.includes(manifest.sha256));
-assert.equal(manifest.product,"FM-1_931");
-assert.equal(manifest.version,"ST12-"+manifest.commit.slice(0,7));
+assert.equal(manifest.product,"FM-1_932");
+assert.equal(manifest.version,"ST13-"+manifest.commit.slice(0,7));
 writeFileSync(broken,pageHTML.replace(manifest.sha256,"0".repeat(64)));
 const server=createServer((req,res)=>{
  if(req.url!=="/"&&req.url!=="/index.html"){res.writeHead(404);res.end();return;}
