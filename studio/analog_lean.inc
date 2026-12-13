@@ -4,6 +4,7 @@
  * by the STUDIO-only disposable host probe. Not a hardware build.
  */
 #include "wave_table.inc"
+#include "filter_lean.inc"
 static unsigned studio_lean_enabled = 1;
 static void studio_analog_render(track_t *t, voice_t *v, int32_t *out,
                                  uint32_t n, const vmod_t *m)
@@ -35,10 +36,22 @@ static void studio_analog_render(track_t *t, voice_t *v, int32_t *out,
     const unsigned open = p[P_E4] == 127 && p[P_E5] == 0 &&
                           p[P_ED_FLT] == 0 && m->cutoff == 0;
     tsvf_t flt;
+#if FS == 22050
+    unsigned cheap=studio_filter_mode==2 && p[P_E5]==0 && !open;
+    int32_t alpha=0;
+    /* Reset states on algorithm transitions (e.g. changing RES).
+     * Runtime mode switching is not exposed by the probe. */
+    if ((unsigned)v->s[7]!=cheap) {ic1=ic2=0;v->s[7]=(int32_t)cheap;}
+#endif
     if (!open) {
         int32_t cut = p[P_E4] * 256 + m->cutoff +
                       (v->pitch16 - 60 * 16) * 4;
-        tsvf_coef(&flt, cut, p[P_E5]);
+#if FS == 22050
+        if(cheap) alpha=studio_lp_alpha(cut);
+        else if(studio_filter_mode) studio_filter_coeff(v,&flt,cut,p[P_E5]);
+        else
+#endif
+            tsvf_coef(&flt, cut, p[P_E5]);
     }
     /* No waveform morph, extended oscillator family, or per-voice drive.
      * The inherited track mixer still owns the track distortion send. */
@@ -61,7 +74,11 @@ static void studio_analog_render(track_t *t, voice_t *v, int32_t *out,
         ph0 += inc1;
         if (nz) s += mulq15((int32_t)(noise32(&nst) >> 17) - 16384, nz);
         if (!open) {
-            int32_t y = tsvf_lp(&flt, s >> 1, &ic1, &ic2);
+            int32_t y =
+#if FS == 22050
+                cheap ? studio_lp2(s >> 1,alpha,&ic1,&ic2) :
+#endif
+                tsvf_lp(&flt, s >> 1, &ic1, &ic2);
             s = soft_knee(y, 16000) * 2;
         } else {
             s = clamp(s, -32768, 32767);
