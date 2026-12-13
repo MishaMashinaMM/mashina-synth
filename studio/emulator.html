@@ -16,50 +16,101 @@ button:hover,button:focus-visible{border-color:var(--accent)}button:active,butto
 .keys{display:flex;gap:3px;user-select:none}.keys button{flex:1;min-width:0;height:70px;padding:2px;color:#142223;background:#cad5d1;border:0}.keys button.black{background:#3c494b;color:#fff;height:54px}.keys button.active{background:var(--accent)}
 details{margin-top:16px}summary{cursor:pointer;color:var(--accent)}@media(max-width:610px){.layout{grid-template-columns:1fr}main{padding:12px}.controls{gap:5px}}
 </style>
-<main><h1>MASHINA STUDIO</h1><p>Interactive sequencer preview · browser audio and simulated storage · not an FM1 installer.</p>
+<main><h1>MASHINA STUDIO</h1><p>Interactive sequencer preview · native-engine WASM audio and simulated storage · not an FM1 installer.</p>
 <div class="layout"><section><canvas id="lcd" width="240" height="240" aria-label="STUDIO display"></canvas><div class="status" id="status" role="status">Loading…</div><div class="row"><button id="audio">Enable audio</button><button id="midi">Connect MIDI</button></div>
 <label>Monitor track <select id="monitor"><option value="0">T1</option><option value="1">T2</option><option value="2">T3</option><option value="3">T4</option><option value="4">T5</option><option value="5">T6 DRUMS</option></select></label>
 <div class="row"><button id="octdown">Oct −</button><button id="octup">Oct +</button><span id="oct">C4</span></div><div class="keys" id="keys"></div></section>
 <section><div class="controls" id="controls"></div><div id="encoders" class="controls" style="margin-top:12px"></div>
-<details open><summary>Controls</summary><p>EDIT / SEQ open the editor; press again for its library. REC opens recording; press REC again to arm, then PLAY. HOLD REC opens BACKING from SONG or toggles the REC page. SELECT and ALGORITHM move the cursor; PRESET chooses an existing motif. OCT+ inserts or confirms; OCT− deletes or cancels. The dedicated HOLD buttons simulate long presses.</p><p>Record with the onscreen keys, computer keys A W S E D F T G Y H U J K, or a connected Web MIDI controller. Preview audio is a simple browser synthesizer, not the final FM1 sound engine.</p></details>
+<details open><summary>Controls</summary><p>EDIT / SEQ open the editor; press again for its library. REC opens recording; press REC again to arm, then PLAY. HOLD REC opens BACKING from SONG or toggles the REC page. SELECT and ALGORITHM move the cursor; PRESET chooses an existing motif. OCT+ inserts or confirms; OCT− deletes or cancels. The dedicated HOLD buttons simulate long presses.</p><p>Record with the onscreen keys, computer keys A W S E D F T G Y H U J K, or a connected Web MIDI controller. Audio uses the inherited 22.05 kHz STUDIO ANALOG and DRUM engines with the shared voice allocator and stereo mixer. Browser rendering is not a device performance measurement.</p></details>
+<details id="sound-panel"><summary>Sound controls (volatile preview)</summary><p>Adjust the actual DSP on the selected track. Preset, volume, pan, mute, channel and transpose are saved with songs; these additional sound tweaks are not yet saved.</p><div id="patch-controls" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px"></div></details>
 <details><summary>Emulator data</summary><p>Saved objects persist locally when browser storage is available. This is simulated flash, not the portable STUDIO backup format.</p><button id="reset">Reset demo data</button></details></section></div>
 </main>
 <script>
 "use strict";
-const WASM_BASE64="__STUDIO_WASM_BASE64__";
+const WASM_BASE64="__STUDIO_WASM_BASE64__",DSP_BASE64="__STUDIO_DSP_BASE64__";
 const $=id=>document.getElementById(id),lcd=$("lcd"),cx=lcd.getContext("2d"),status=$("status");
 const keyName="mashina-studio-seq-prototype-v1";
-let w,mem,dec=new TextDecoder(),audio,master,voices=new Map(),steals=0,lastGen=-1,lastBeat=-1,octave=60,lastTime=0,storageOK=true,blocked=false;
+let w,mem,dsp,dec=new TextDecoder(),audio,processor,master,voices=new Map(),steals=0,dspFrames=0,pcmOffset=0,clockRem=0,lastProgram=Array(6).fill(-1),renderedFrames=0,audioEnergy=0,lastGen=-1,lastBeat=-1,octave=60,lastTime=0,storageOK=true,blocked=false;
 const errors={"-1":"Storage I/O error","-2":"Invalid value or overlap","-3":"Storage or working buffer full","-4":"Nothing selected / no matching object","-5":"Action blocked — check selection, transport or confirmation"};
 function rgb(c){return "rgb("+Math.round(((c>>11)&31)*255/31)+","+Math.round(((c>>5)&63)*255/63)+","+Math.round((c&31)*255/31)+")"}
 function str(ptr){const a=new Uint8Array(mem.buffer);let end=ptr;while(end<a.length&&a[end]&&end-ptr<128)end++;return dec.decode(a.subarray(ptr,end))}
-function stopVoice(id){let n=voices.get(id);if(!n)return;voices.delete(id);try{let t=audio.currentTime;n.g.gain.cancelScheduledValues(t);n.g.gain.setTargetAtTime(0,t,.012);n.o.stop(t+.08)}catch{}}
-function sound(id,t,p,v){if(!audio||p<0)return;if(!v){stopVoice(id);return}stopVoice(id);if(voices.size>=32){stopVoice(voices.keys().next().value);steals++}
- const o=audio.createOscillator(),g=audio.createGain(),pan=audio.createStereoPanner(),now=audio.currentTime;
- let f=440*Math.pow(2,(p-69)/12),drum=t===5; o.type=drum?"triangle":["sawtooth","triangle","square","sine","triangle"][t]||"sine";
- o.frequency.setValueAtTime(drum?(p===36?150:p===38?210:5000):f,now);
- if(drum)o.frequency.exponentialRampToValueAtTime(p===36?45:p===38?85:1500,now+.09);
- let vol=(w?w.studio_track_volume(t):100)/127;pan.pan.value=((w?w.studio_track_pan(t):64)-64)/64;
- g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(.085*v/127*vol,now+.005);
- if(drum)g.gain.exponentialRampToValueAtTime(.0001,now+.12);
- o.connect(g).connect(pan).connect(master);o.start(now);voices.set(id,{o,g});
- if(drum){o.stop(now+.16);o.onended=()=>{if(voices.get(id)?.o===o)voices.delete(id)}}}
+function syncDSP(){
+ if(!dsp||!w)return;
+ for(let t=0;t<6;t++){
+   let preset=w.studio_track_preset(t);
+   if(t===5)preset=0;
+   if(preset<0||preset>7)preset=0;
+   if(lastProgram[t]!==preset){
+     for(const [id,n] of [...voices])if(n.t===t)stopVoice(id);
+     dsp.studio_dsp_preset(t,preset);lastProgram[t]=preset;
+   }
+   dsp.studio_dsp_mix(t,w.studio_track_volume(t),w.studio_track_pan(t),w.studio_track_mute(t));
+ }
+}
+function stopVoice(id){let n=voices.get(id);if(!n)return;voices.delete(id);dsp.studio_dsp_note(n.t,n.p,0)}
+function sound(id,t,p,v){
+ if(!dsp||p<0)return;if(!v){stopVoice(id);return}
+ stopVoice(id);syncDSP();dsp.studio_dsp_note(t,p,v);voices.set(id,{t,p});
+}
 function clickBeat(){if(!audio)return;let o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;o.frequency.value=1300;g.gain.setValueAtTime(.035,t);g.gain.exponentialRampToValueAtTime(.0001,t+.035);o.connect(g).connect(master);o.start(t);o.stop(t+.04)}
-function enableAudio(){if(!audio){audio=new (window.AudioContext||window.webkitAudioContext)();master=audio.createGain();master.gain.value=.8;master.connect(audio.destination)}audio.resume();$("audio").textContent="Audio enabled"}
+function enableAudio(){
+ if(!dsp)return;
+ if(!audio){
+   try{
+     audio=new (window.AudioContext||window.webkitAudioContext)({sampleRate:44100});
+     if(audio.sampleRate!==44100)throw Error("This preview requires a 44.1 kHz audio context");
+     master=audio.createGain();master.gain.value=.8;master.connect(audio.destination);
+     processor=audio.createScriptProcessor(1024,0,2);
+     processor.onaudioprocess=e=>{
+       const l=e.outputBuffer.getChannelData(0),r=e.outputBuffer.getChannelData(1);
+       for(let i=0;i<l.length;){
+         if(pcmOffset===0){
+           const n=dspFrames*1000000+clockRem,us=Math.floor(n/44100);clockRem=n%44100;
+           if(w.studio_running()){
+             const rc=w.studio_elapsed(us);if(rc<0)status.textContent=errors[rc]||("Error "+rc);
+           }
+           syncDSP();
+           pcmPtr=dsp.studio_dsp_render();
+         }
+         const pcm=new Int32Array(dsp.memory.buffer,pcmPtr,dspFrames*2),k=Math.min(l.length-i,dspFrames-pcmOffset);
+         for(let j=0;j<k;j++){
+           l[i+j]=Math.max(-1,Math.min(1,pcm[(pcmOffset+j)*2]/32768));
+           r[i+j]=Math.max(-1,Math.min(1,pcm[(pcmOffset+j)*2+1]/32768));
+           audioEnergy+=Math.abs(l[i+j])+Math.abs(r[i+j]);
+         }
+         i+=k;pcmOffset=(pcmOffset+k)%dspFrames;renderedFrames+=k;
+       }
+     };
+     processor.connect(master);
+   }catch(e){status.textContent="Audio unavailable: "+e.message;audio?.close();audio=null;return}
+ }
+ audio.resume();$("audio").textContent="Audio enabled";
+}
+let pcmPtr=0;
 const imports={env:{rect(x,y,ww,h,c){cx.fillStyle=rgb(c);cx.fillRect(x,y,ww,h)},text(x,y,p,c){cx.fillStyle=rgb(c);cx.font="8px monospace";cx.textBaseline="top";cx.fillText(str(p),x,y)},note(tick,t,ch,p,v,tok){sound("seq:"+tok,t,p,v)}}};
 function persist(){let gen=w.studio_generation();if(gen===lastGen)return;lastGen=gen;if(!storageOK)return;
  try{const a=new Uint8Array(mem.buffer,w.studio_media(),w.studio_media_size());let s="";for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));localStorage.setItem(keyName,btoa(s))}
  catch(e){storageOK=false;status.textContent="Browser storage unavailable; saves work until reload."}}
-function draw(){w.studio_diagnostics(voices.size,steals);w.studio_draw()}
-function report(rc){status.textContent=rc<0?(errors[rc]||"Error "+rc):storageOK?"Ready · saved changes kept locally":"Ready · volatile browser session";persist();draw();return rc}
+function draw(){w.studio_diagnostics(dsp?dsp.studio_dsp_voices():0,dsp?dsp.studio_dsp_steals():0);w.studio_draw()}
+function report(rc){status.textContent=rc<0?(errors[rc]||"Error "+rc):storageOK?"Ready · saved changes kept locally":"Ready · volatile browser session";persist();syncDSP();if($("sound-panel").open)updateSliders();draw();return rc}
 function act(k,h=0){if(!w||blocked)return;enableAudio();return report(w.studio_key(k,h))}
 function knob(k,d){if(!w||blocked)return;return report(w.studio_knob(k,d))}
 function advance(now){if(!w||blocked)return;let us=Math.min(100000,Math.max(0,Math.round((now-lastTime)*1000)));lastTime=now;
- if(w.studio_running()){let rc=w.studio_elapsed(us);if(rc<0)report(rc);let beat=w.studio_beat();if(beat>=0&&beat!==lastBeat){clickBeat();lastBeat=beat}draw()}else lastBeat=-1;
+ if(w.studio_running()){if(!audio||audio.state!=="running"){let rc=w.studio_elapsed(us);if(rc<0)report(rc)}let beat=w.studio_beat();if(beat>=0&&beat!==lastBeat){clickBeat();lastBeat=beat}draw()}else lastBeat=-1;
  requestAnimationFrame(advance)}
-const buttons=[["EDIT",1,0],["SEQ",2,0],["REC",3,0],["SAVE",4,0],["GLO",5,0],["PLAY",6,0],["OCT+",7,0],["OCT−",8,0],["BACK",9,0],["RETRY TAKE",10,0],["CYCLE NOTE",11,0],["HOLD REC",3,1],["HOLD PLAY",6,1],["HOLD OCT+",7,1],["HOLD OCT−",8,1],["LIBRARY",1,1]];
+const buttons=[["EDIT",1,0],["SEQ",2,0],["REC",3,0],["SAVE",4,0],["GLO",5,0],["PLAY",6,0],["OCT+",7,0],["OCT−",8,0],["BACK",9,0],["RETRY TAKE",10,0],["CYCLE NOTE",11,0],["HOLD REC",3,1],["HOLD PLAY",6,1],["HOLD OCT+",7,1],["HOLD OCT−",8,1],["LIBRARY",1,1],["SEL",12,0],["ROUTING",13,0]];
 for(const [label,k,h] of buttons){let b=document.createElement("button");b.textContent=label;b.dataset.key=k;b.dataset.hold=h;b.onclick=()=>act(k,h);$("controls").append(b)}
 for(const [i,name] of ["K1","K2","K3","K4","SELECT","ALGORITHM","PRESET"].entries()){let box=document.createElement("div");box.className="encoder";box.innerHTML="<strong>"+name+"</strong><div></div>";for(const d of [-1,1]){let b=document.createElement("button");b.textContent=d<0?"−":"+";b.setAttribute("aria-label",name+(d<0?" down":" up"));b.onclick=()=>knob(i+1,d);box.lastChild.append(b)}$("encoders").append(box)}
+const paramDefs=[["WAVE",0,4],["DETUNE",0,127],["OSC MIX",0,127],["NOISE",0,127],["CUTOFF",0,127],["RESONANCE",0,127],["INTERVAL",-36,36],["ATTACK",0,127],["DECAY",0,127],["SUSTAIN",0,127],["RELEASE",0,127],["LFO RATE",0,127],["LFO PITCH",-64,63],["LFO FILTER",-64,63],["DISTORTION",0,127],["CHORUS",0,127],["DELAY",0,127],["REVERB",0,127]];
+let shownTrack=-1;
+const sliders=paramDefs.map(([name,min,max],i)=>{
+ const label=document.createElement("label"),text=document.createElement("span"),s=document.createElement("input");text.textContent=name;s.type="range";s.min=min;s.max=max;s.style.width="100%";s.setAttribute("aria-label",name);
+ label.append(text,s);$("patch-controls").append(label);
+ s.oninput=()=>{if(!w||!dsp)return;const t=w.studio_live_track();if(dsp.studio_dsp_set(t,i,+s.value)===0)text.textContent=name+" "+s.value};
+ return {s,text,name};
+});
+function updateSliders(){if(!w||!dsp)return;const t=w.studio_live_track();shownTrack=t;sliders.forEach(({s,text,name},i)=>{s.disabled=t===5&&i<14;s.value=dsp.studio_dsp_get(t,i);text.textContent=name+" "+s.value})}
+$("sound-panel").ontoggle=updateSliders;
 const keys="awsedftgyhujk",held=new Map();
 function input(src,ch,p,v,id){if(!w||blocked)return;enableAudio();const token="live:"+id;
  if(v){let track=w.studio_live_track(),pitch=w.studio_live_pitch(p);held.set(id,{src,ch,p,track,pitch});sound(token,track,pitch,v)}
@@ -78,11 +129,11 @@ $("midi").onclick=async()=>{try{let m=await navigator.requestMIDIAccess();let po
  function attach(){for(const port of m.inputs.values()){if(ports.has(port.id))continue;let src=next++;ports.set(port.id,src);port.onmidimessage=e=>{let [st,p,v]=e.data,cmd=st&240,ch=(st&15)+1;if(cmd===144||cmd===128)input(src,ch,p,cmd===144?v:0,src+":"+ch+":"+p)}}}
  attach();m.onstatechange=e=>{if(e.port.state==="disconnected"){let src=ports.get(e.port.id);for(const [id,n] of [...held])if(n.src===src)input(n.src,n.ch,n.p,0,id);ports.delete(e.port.id)}attach()};status.textContent="MIDI inputs: "+m.inputs.size}catch(e){status.textContent="Web MIDI unavailable: "+e.message}};
 $("reset").onclick=()=>{if(!confirm("Delete saved emulator data and reload demo?"))return;try{localStorage.removeItem(keyName)}catch{}location.reload()};
-async function boot(){let raw=Uint8Array.from(atob(WASM_BASE64),c=>c.charCodeAt(0));let instance=await WebAssembly.instantiate(raw,imports);w=instance.instance.exports;mem=w.memory;let saved=null;
+async function boot(){const db=Uint8Array.from(atob(DSP_BASE64),c=>c.charCodeAt(0));dsp=(await WebAssembly.instantiate(db,{})).instance.exports;if(dsp.studio_dsp_init()!==0)throw Error("DSP initialization");dspFrames=dsp.studio_dsp_frames();let raw=Uint8Array.from(atob(WASM_BASE64),c=>c.charCodeAt(0));let instance=await WebAssembly.instantiate(raw,imports);w=instance.instance.exports;mem=w.memory;let saved=null;
  try{saved=localStorage.getItem(keyName)}catch{storageOK=false}
  let rc;if(saved){try{let a=Uint8Array.from(atob(saved),c=>c.charCodeAt(0));if(a.length!==w.studio_media_size())throw Error("size");new Uint8Array(mem.buffer,w.studio_media(),a.length).set(a);rc=w.studio_boot(0)}catch{rc=-1}}
  else rc=w.studio_boot(1);
  if(rc<0){blocked=true;status.textContent="Saved emulator data could not be opened. Reset demo data to start over.";return}
- window.studio={w,act,knob,input};report(0);lastTime=performance.now();requestAnimationFrame(advance)}
+ window.studio={w,dsp,act,knob,input,audioStats:()=>({frames:renderedFrames,energy:audioEnergy,voices:dsp.studio_dsp_voices(),steals:dsp.studio_dsp_steals()})};report(0);lastTime=performance.now();requestAnimationFrame(advance)}
 boot().catch(e=>{status.textContent="Emulator startup failed: "+e.message;console.error(e)});
 </script></html>
