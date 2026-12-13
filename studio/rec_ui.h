@@ -9,7 +9,7 @@ enum {RU_NONE,RU_PREVIEW,RU_STOP_PREVIEW};
 enum {RU_ACCEPT,RU_RETRY,RU_CANCEL};
 typedef struct {
     ss_store *s;sr_rec *r;sr_config cfg;
-    sm_note *a,*b;uint16_t cap,back_bars;uint32_t gen;
+    sm_note *a,*b;uint16_t cap,back_bars,back_bpm;uint32_t gen;
     sp_sink sink;void *ctx;
     char name[17],back_name[17];
     uint8_t armed,page,back_on,preview,choice,empty_confirm,external_backing;
@@ -35,7 +35,7 @@ static int ru_back(ru_ui *u,uint16_t id){
     if((rc=sm_sopen(u->s,id,&song))||(rc=sm_validate_song(u->s,&song,&bars)))return rc;
     if(!bars)return SS_MISSING;
     if((rc=ss_read(u->s,song.rec.off+SO_HEAD,name,16)))return rc;
-    u->cfg.back_song=id;u->cfg.back_first=0;u->cfg.back_last=bars;u->back_bars=bars;
+    u->cfg.back_song=id;u->cfg.back_first=0;u->cfg.back_last=bars;u->back_bars=bars;u->back_bpm=song.bpm;
     sg_name_copy(u->back_name,name);return SS_OK;
 }
 static int ru_from_song(ru_ui *u,const se_song *e,uint16_t motif){
@@ -50,6 +50,10 @@ static int ru_from_song(ru_ui *u,const se_song *e,uint16_t motif){
 static int ru_knob(ru_ui *u,uint8_t k,int32_t steps){
     static const uint16_t grids[]={0,480,320,240,160,120,80,60,40};
     uint16_t id;unsigned i;int rc;
+    if(k==SE_SELECT){
+        if(u->r->state==SR_REVIEW)return SS_BUSY;
+        u->page=(uint8_t)se_clamp((int32_t)u->page+se_clamp(steps,-1,1),0,1);return SS_OK;
+    }
     if(ru_locked(u)||!se_fresh(u->s,u->gen))return SS_BUSY;
     steps=se_clamp(steps,-65535,65535);if(!steps)return SS_OK;
     if(k==SE_PRESET){if((rc=se_browse(u->s,SO_MOTIF,u->cfg.motif,steps,&id)))return rc;return ru_motif(u,id);}

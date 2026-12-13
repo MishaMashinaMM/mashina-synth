@@ -300,10 +300,10 @@ static int sa_key(sa_app *a,uint8_t key,int hold){
     if(a->page==SA_REC&&a->recorder.state==SR_REVIEW){
         if(key==SA_PLUS){
             rc=ru_review(&a->ru,RU_ACCEPT,a->ru.empty_confirm,&a->g.m,a->work.notes,SA_CAP);
-            if(!rc){a->g.type=SO_MOTIF;a->page=SA_MOTIF;sa_remember(a);}return rc;
+            if(!rc){a->monitor=a->ru.cfg.track;a->g.type=SO_MOTIF;a->page=SA_MOTIF;sa_remember(a);}return rc;
         }
         if(key==SA_MINUS)return ru_review(&a->ru,RU_CANCEL,1,0,0,0);
-        if(key==SA_RETRY)return ru_review(&a->ru,RU_RETRY,1,0,0,0);
+        if(key==SA_RETRY||(key==SA_REC_KEY&&hold))return ru_review(&a->ru,RU_RETRY,1,0,0,0);
         return SS_BUSY;
     }
     if(key==SA_GLO&&hold&&a->page!=SA_REC){

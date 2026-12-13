@@ -79,31 +79,67 @@ static void sd_pan(char *b,unsigned pan){
     if(pan==64){b[0]='C';b[1]=0;return;}
     *b++=pan<64?'L':'R';sd_num(b,pan<64?64-pan:pan-64);
 }
+/* REC/BACKING use compact four-column meters, leaving room for a
+ * clear transport status, beat lamps and capture diagnostics. */
+static void sd_rec_bar(const se_canvas *c,unsigned k,const char *name,unsigned v,unsigned lo,unsigned hi,const char *value,int locked){
+    int x=4+(int)k*60,h=65;
+    uint16_t ink=locked?SD_DIM:SD_ACC;
+    sd_col_text(c,k,59,name,hi>lo?SD_TEXT:SD_DIM);
+    sd_rect(c,x,72,52,h,hi>lo?SD_GRID:SD_BG);
+    if(hi>lo){int fill=(int)((uint32_t)(se_clamp(v,lo,hi)-lo)*(h-2)/(hi-lo));
+        if(fill)sd_rect(c,x+2,72+h-1-fill,48,fill,ink);}
+    sd_frame(c,x,72,52,h,SD_GRID);
+    sd_col_text(c,k,142,value,hi>lo?SD_WHITE:SD_DIM);
+    {char key[3]={'K',(char)('1'+k),0};sd_col_text(c,k,153,key,SD_DIM);}
+}
+static unsigned sd_rec_grid_index(unsigned grid){
+    static const uint16_t values[]={0,480,320,240,160,120,80,60,40};
+    for(unsigned i=0;i<9;i++)if(grid==values[i])return i;
+    return 0;
+}
 static void sd_rec(const se_canvas *c,const ru_ui *u){
-    const sr_rec *r=u->r;char b[16];uint32_t pos=0,bar=1;unsigned beat=0;
-    sd_header(c,u->page?"BACKING":"REC",u->cfg.motif,u->name,0);
-    sd_label(c,4,22,"T",u->cfg.track+1,SD_ACC);
-    sd_text(c,36,22,r->state==SR_COUNTIN?"COUNT-IN":r->state==SR_RECORD?"RECORDING":r->state==SR_REVIEW?"REVIEW":u->armed?"ARMED":u->preview?"PREVIEW":"READY",SD_TEXT);
-    sd_label(c,174,22,"BPM ",ru_active(u)?r->cfg.bpm:u->cfg.bpm,SD_DIM);
+    const sr_rec *r=u->r;char b[16];uint32_t pos=0,bar=1,span=0;
+    unsigned beat=0,active=ru_active(u),locked=ru_locked(u);
+    unsigned bpm=active?r->cfg.bpm:u->preview?u->cfg.bpm:u->back_on&&u->back_bpm?u->back_bpm:u->cfg.bpm;
+    uint16_t status=r->state==SR_RECORD?SD_BLOCKED:r->state==SR_COUNTIN||u->armed?SD_HEAD:u->preview?SD_ACC:SD_DIM;
+    sd_header(c,u->page?"BCK 2/2":"REC 1/2",u->cfg.motif,u->name,0);
+    sd_label(c,4,20,"T",u->cfg.track+1,SD_ACC);
+    sd_label(c,32,20,"BPM ",bpm,SD_TEXT);
+    sd_text(c,112,20,u->back_on?"BACKING ON":"BACKING OFF",SD_DIM);
+    sd_rect(c,4,33,232,20,SD_GRID);
+    sd_text(c,9,39,r->state==SR_COUNTIN?"COUNT-IN":r->state==SR_RECORD?"RECORDING":u->armed?"ARMED":u->preview?"PREVIEW":"READY",status);
+    sd_text(c,142,39,locked?"PARAM LOCK":"MIDI ALL CH",SD_DIM);
     if(!u->page){
-        sd_num(b,u->cfg.bars);sd_card(c,0,"LENGTH",b);
-        sd_card(c,1,"QUANTIZE",sd_grid_name(u->cfg.grid));
-        sd_num(b,u->cfg.countin);sd_card(c,2,"COUNT-IN",u->cfg.countin?b:"OFF");
-        sd_card(c,3,"MODE",sd_mode(u->cfg.mode));
+        sd_num(b,u->cfg.bars);sd_rec_bar(c,0,"LENGTH",u->cfg.bars,1,32,b,locked);
+        sd_rec_bar(c,1,"QUANT",sd_rec_grid_index(u->cfg.grid),0,8,sd_grid_name(u->cfg.grid),locked);
+        sd_num(b,u->cfg.countin);sd_rec_bar(c,2,"COUNT-IN",u->cfg.countin,0,4,u->cfg.countin?b:"OFF",locked);
+        sd_rec_bar(c,3,"MODE",u->cfg.mode,0,2,sd_mode(u->cfg.mode),locked);
     }else{
-        sd_card(c,0,"SONG",u->cfg.back_song?u->back_name:"NONE");
-        sd_num(b,(uint32_t)u->cfg.back_first+1);sd_card(c,1,"START BAR",u->cfg.back_song?b:"-");
-        sd_num(b,u->cfg.back_last);sd_card(c,2,"END BAR",u->cfg.back_song?b:"-");
-        sd_card(c,3,"BACKING",u->back_on?"ON":"OFF");
+        sd_num(b,u->cfg.back_song);
+        /* Song IDs are sparse: no artificial numeric-range meter. */
+        sd_rec_bar(c,0,"SONG",0,0,0,u->cfg.back_song?b:"NONE",locked);
+        sd_num(b,(uint32_t)u->cfg.back_first+1);sd_rec_bar(c,1,"START",u->cfg.back_first+1,1,u->back_bars,u->cfg.back_song?b:"-",locked);
+        sd_num(b,u->cfg.back_last);sd_rec_bar(c,2,"END",u->cfg.back_last,1,u->back_bars,u->cfg.back_song?b:"-",locked);
+        sd_rec_bar(c,3,"BACKING",u->back_on,0,u->cfg.back_song?1:0,u->back_on?"ON":"OFF",locked);
     }
-    if(r->state==SR_RECORD){pos=r->tick-r->origin;bar=pos/SM_BAR+1;beat=(pos%SM_BAR)/480;}
-    if(r->state==SR_COUNTIN){bar=r->cfg.countin-r->tick/SM_BAR;beat=(r->tick%SM_BAR)/480;}
-    sd_label(c,4,164,"BAR ",bar,SD_TEXT);sd_label(c,82,164,"PASS ",r->passes+1,SD_TEXT);
-    for(unsigned i=0;i<4;i++)sd_rect(c,176+(int)i*15,161,12,12,ru_active(u)&&i==beat?SD_ACC:SD_GRID);
-    sd_label(c,4,183,"VOX ",u->voices,SD_TEXT);sd_label(c,76,183,"CPU ",u->cpu,SD_TEXT);sd_label(c,150,183,"STEALS ",u->steals,SD_TEXT);
-    sd_label(c,4,199,"NOTES ",r->n,SD_DIM);
-    if(r->error)sd_text(c,100,199,"RECORDING LIMIT / ERROR",SD_WHITE);
-    sd_footer(c,"REC ARM   PLAY START/STOP");
+    if(r->state==SR_RECORD){pos=r->tick-r->origin;span=r->length;bar=pos/SM_BAR+1;beat=(pos%SM_BAR)/480;}
+    if(r->state==SR_COUNTIN){pos=r->tick;span=(uint32_t)r->cfg.countin*SM_BAR;bar=r->cfg.countin-r->tick/SM_BAR;beat=(r->tick%SM_BAR)/480;}
+    if(u->page&&!active&&!u->preview){
+        sd_short(c,4,165,u->cfg.back_song?u->back_name:"NO BACKING SONG",24,SD_TEXT);
+        if(u->cfg.back_song)sd_label(c,160,165,"LEN ",u->cfg.back_last-u->cfg.back_first,SD_DIM);
+        sd_label(c,4,182,"T",u->cfg.track+1,SD_ACC);sd_text(c,28,182,"BACKING TRACK EXCLUDED",SD_DIM);
+    }else{
+        sd_label(c,4,165,r->state==SR_COUNTIN?"LEFT ":"BAR ",bar,SD_TEXT);
+        sd_label(c,76,165,"PASS ",active?r->passes+1:1,SD_TEXT);
+        for(unsigned i=0;i<4;i++)sd_rect(c,176+(int)i*15,162,12,12,active&&i==beat?status:SD_GRID);
+        sd_rect(c,4,179,232,7,SD_GRID);
+        if(span)sd_rect(c,4,179,(int)((pos>span?span:pos)*232u/span),7,status);
+    }
+    sd_label(c,4,192,"VOX ",u->voices,SD_DIM);sd_label(c,76,192,"CPU ",u->cpu,SD_DIM);sd_label(c,150,192,"STEALS ",u->steals,SD_DIM);
+    if(active)sd_label(c,4,205,"NOTES ",r->n,SD_TEXT);
+    else sd_text(c,4,205,"SELECT PAGE / ALGORITHM TRACK",SD_DIM);
+    if(active&&r->error)sd_text(c,100,205,"RECORDING LIMIT",SD_BLOCKED);
+    sd_footer(c,active||u->preview?"PLAY STOP":u->armed?"PLAY RECORD / REC DISARM":"REC ARM / PLAY PREVIEW");
 }
 static void sd_storage(const se_canvas *c,const sl_stats *v){
     unsigned w=(unsigned)(v->heap.used*220u/SS_BYTES);
@@ -159,15 +195,25 @@ static void sd_modal(const se_canvas *c,const sg_manager *g){
     }
 }
 static void sd_review(const se_canvas *c,const ru_ui *u){
-    const sr_rec *r=u->r;
-    sd_header(c,"TAKE",u->cfg.motif,u->name,0);
-    sd_label(c,8,32,"COMPLETED PASSES ",r->passes,SD_TEXT);
-    sd_rect(c,6,52,228,28,u->choice==SR_CURRENT?SD_ACC:SD_GRID);sd_label(c,12,62,"CURRENT NOTES ",r->n,SD_WHITE);
-    if(r->cfg.mode==SR_REPLACE&&r->has_last){
-        sd_rect(c,6,86,228,28,u->choice==SR_LAST?SD_ACC:SD_GRID);sd_label(c,12,96,"LAST NOTES ",r->last_n,SD_WHITE);
+    const sr_rec *r=u->r;int last=r->cfg.mode==SR_REPLACE&&r->has_last;
+    sd_header(c,"REVIEW",u->cfg.motif,u->name,0);
+    sd_text(c,4,20,sd_mode(r->cfg.mode),SD_ACC);
+    sd_label(c,90,20,"LEN ",r->cfg.bars,SD_TEXT);
+    sd_label(c,160,20,"PASSES ",r->passes,SD_DIM);
+    for(unsigned i=0;i<2;i++){
+        int y=38+(int)i*47,available=i==0||last,selected=available&&u->choice==i;
+        sd_rect(c,4,y,232,42,selected?SD_ACC:SD_GRID);
+        sd_text(c,10,y+6,i?"LAST COMPLETE":"CURRENT TAKE",available?(selected?SD_BG:SD_TEXT):SD_DIM);
+        if(available)sd_label(c,10,y+23,"NOTES ",i?r->last_n:r->n,selected?SD_BG:SD_WHITE);
+        else sd_text(c,10,y+23,"UNAVAILABLE",SD_DIM);
+        if(selected)sd_frame(c,4,y,232,42,SD_WHITE);
     }
-    sd_text(c,8,131,u->empty_confirm?"CONFIRM EMPTY REPLACEMENT?":"ACCEPT / RETRY / CANCEL",SD_TEXT);
-    sd_text(c,8,158,"ORIGINAL SAVED MOTIF IS SAFE",SD_DIM);
-    sd_text(c,8,224,"SELECT TAKE   OCT+ ACCEPT",SD_ACC);
+    if(r->error)sd_text(c,4,134,"RECORDING LIMIT / ERROR",SD_BLOCKED);
+    else sd_text(c,4,134,"SELECT / K1 CHOOSE TAKE",SD_DIM);
+    sd_text(c,4,152,u->empty_confirm?"EMPTY TAKE: OCT+ AGAIN":"OCT+ ACCEPT INTO EDITOR",u->empty_confirm?SD_BLOCKED:SD_ACC);
+    sd_text(c,4,168,"OCT- DISCARD  /  HOLD REC RETRY",SD_TEXT);
+    sd_text(c,4,187,"ORIGINAL SAVED MOTIF UNCHANGED",SD_DIM);
+    sd_text(c,4,201,"SAVE AFTER ACCEPT TO KEEP TAKE",SD_DIM);
+    sd_footer(c,"OCT+ ACCEPT / OCT- DISCARD");
 }
 #endif

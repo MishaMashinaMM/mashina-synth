@@ -74,3 +74,19 @@ as a final hardware-validated UI. Storage schema unchanged.
   Preserve PRESET motif selection, OCT+ insert/advance, OCT- whole block
   deletion and long OCT+ audition. Arrangement editing remains locked
   while playing/auditioning. No new saved fields or changes to scheduling.
+
+## REC / BACKING / REVIEW refinement (Trial 11)
+- REC 1/2: compact four-column controls (length, quantize, count-in,
+  mode); target track, tempo, backing state, readiness, count-in
+  and recording state; four beat lamps and pass progress, note count,
+  CPU/voice/steal diagnostics. Settings visibly locked while recording.
+- BCK 2/2: song ID, start/end inclusive bar range, backing switch,
+  song name and range length when idle. Idle BPM reflects enabled
+  backing song's tempo. SELECT changes page even during capture,
+  without changing take parameters. Hold REC retains page-toggle shortcut.
+- REVIEW: current vs last complete take (when available), notes, passes,
+  mode and length, explicit empty replacement warning. OCT+ accepts
+  into unsaved MOTIF editor (retaining recording track for monitoring),
+  OCT- discards, hold REC retries immediately using existing settings.
+  Short REC does not discard a take. SAVE remains explicit.
+- No recording-clock, capture algorithm, DSP or storage schema changes.

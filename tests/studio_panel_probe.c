@@ -99,10 +99,15 @@ static void rec_ui(void){
     se_smove(&song,0,2);assert(ru_from_song(&ru,&song,2)==0&&ru.back_on&&ru.cfg.track==2);
     assert(ru.cfg.back_first==0&&ru.cfg.back_last==1);
     assert(ru_knob(&ru,SE_K3,1)==0&&ru.cfg.back_last==2);
-    sd_rec(&cv,&ru);
+    sd_rec(&cv,&ru);assert(ru.back_bpm==song.bpm);
+    assert(ru_knob(&ru,SE_SELECT,-1)==SS_OK&&ru.page==0);sd_rec(&cv,&ru);
+    assert(ru_knob(&ru,SE_SELECT,1)==SS_OK&&ru.page==1);
     assert(ru_page(&ru,0)==0&&ru_arm(&ru)==0&&ru_play(&ru)==0&&recorder.state==SR_COUNTIN);
     assert(ru_knob(&ru,SE_K1,1)==SS_BUSY);
+    assert(ru_knob(&ru,SE_SELECT,1)==SS_OK&&ru.page==1);sd_rec(&cv,&ru);
+    assert(ru_knob(&ru,SE_SELECT,-1)==SS_OK&&ru.page==0);sd_rec(&cv,&ru);
     assert(ru_elapsed(&ru,1000000)==0&&ru_elapsed(&ru,1000000)==0&&recorder.state==SR_RECORD);
+    sd_rec(&cv,&ru);
     assert(ru_input(&ru,1930,1,1,65,90)==0&&ru_input(&ru,1970,1,1,65,0)==0);
     assert(sr_advance(&recorder,3840)==0&&recorder.has_last);
     assert(ru_play(&ru)==0&&recorder.state==SR_REVIEW&&ru.choice==SR_LAST);
@@ -238,4 +243,21 @@ static void instrument_navigation(void){
     assert(!cold_app.g.song.dirty);
     puts("SEL page recall, direct page selection, track isolation, edited-preset mark, drum guard and song patch save passed");
 }
-int main(void){cold_format();parameter_pages();instrument_navigation();play_modes();libraries();management();rec_ui();assert(rects>50&&texts>50);printf("Panel bounds passed: %u rectangles, %u labels; catalog %zu B, manager %zu B, REC UI %zu B\n",rects,texts,sizeof lib,sizeof g,sizeof ru);return 0;}
+static void rec_navigation(void){
+    fixture();assert(sa_init(&cold_app,&store,outs,0)==SS_OK);
+    assert(sa_open(&cold_app,SO_MOTIF,2,0)==SS_OK);
+    assert(sa_key(&cold_app,SA_REC_KEY,0)==SS_OK);
+    assert(sa_knob(&cold_app,SE_ALGORITHM,2)==SS_OK);
+    assert(sa_key(&cold_app,SA_REC_KEY,0)==SS_OK);
+    assert(sa_key(&cold_app,SA_PLAY,0)==SS_OK);
+    assert(sa_elapsed(&cold_app,100000)==SS_OK);
+    assert(sa_key(&cold_app,SA_PLAY,0)==SS_OK&&cold_app.recorder.state==SR_REVIEW);
+    sa_draw(&cold_app,&cv);
+    assert(sa_key(&cold_app,SA_REC_KEY,0)==SS_BUSY&&cold_app.recorder.state==SR_REVIEW);
+    assert(sa_key(&cold_app,SA_REC_KEY,1)==SS_OK&&ru_active(&cold_app.ru));
+    assert(sa_elapsed(&cold_app,100000)==SS_OK);
+    assert(sa_key(&cold_app,SA_PLAY,0)==SS_OK);
+    assert(sa_key(&cold_app,SA_PLUS,0)==SS_OK&&cold_app.page==SA_MOTIF&&cold_app.monitor==2);
+    puts("REC page navigation, physical hold-REC retry, and accepted take monitor track passed");
+}
+int main(void){cold_format();rec_navigation();parameter_pages();instrument_navigation();play_modes();libraries();management();rec_ui();assert(rects>50&&texts>50);printf("Panel bounds passed: %u rectangles, %u labels; catalog %zu B, manager %zu B, REC UI %zu B\n",rects,texts,sizeof lib,sizeof g,sizeof ru);return 0;}
