@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b66def700489c4ba6f564191962c51ae37adaefb
+          ref: 417bbaf26cc9f6ccd09a29f1afb7ff87a80a8597
       - name: Prerequisites
         run: |
           sudo apt-get update
