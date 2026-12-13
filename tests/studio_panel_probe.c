@@ -156,4 +156,40 @@ static void cold_format(void){
     assert(sa_init(&cold_app,&store,outs,0)==SS_OK&&cold_app.g.m.n==1);
     puts("Cold native FORMAT before recorder binding, first save/reopen, and playback write lock passed");
 }
-int main(void){cold_format();libraries();management();rec_ui();assert(rects>50&&texts>50);printf("Panel bounds passed: %u rectangles, %u labels; catalog %zu B, manager %zu B, REC UI %zu B\n",rects,texts,sizeof lib,sizeof g,sizeof ru);return 0;}
+static void play_modes(void){
+    sm_song saved;unsigned count;uint32_t before;
+    fixture();assert(sa_init(&cold_app,&store,outs,0)==SS_OK);
+    assert(sa_open(&cold_app,SO_MOTIF,2,0)==SS_OK);
+    assert(sa_key(&cold_app,SA_PLAY,0)==SS_OK);
+    before=cold_app.motif_revision;
+    assert(sa_knob(&cold_app,SE_K2,-10)==SS_OK&&cold_app.g.m.notes[0].vel==90&&cold_app.motif_revision==before+1);
+    assert(cold_app.player.ram_notes[0].vel==100);
+    assert(sa_knob(&cold_app,SE_K1,1)==SS_OK&&sa_knob(&cold_app,SE_K3,1)==SS_OK&&sa_knob(&cold_app,SE_K4,1)==SS_OK);
+    assert(sa_elapsed(&cold_app,1000000)==SS_OK&&sa_elapsed(&cold_app,1000000)==SS_OK);
+    assert(cold_app.player.ram_notes[0].vel==90&&sa_running(&cold_app));
+    assert(sa_key(&cold_app,SA_PLAY,0)==SS_OK);
+    assert(sg_save(&cold_app.g,0)==SS_OK);
+    assert(sa_open(&cold_app,SO_SONG,1,0)==SS_OK);
+    assert(cold_app.g.song.play_count==0);
+    assert(sa_knob(&cold_app,SE_K2,2)==SS_OK&&sa_knob(&cold_app,SE_K3,1)==SS_OK);
+    assert(cold_app.g.song.play_count==3);
+    assert(sg_save(&cold_app.g,0)==SS_OK&&sm_sopen(&store,1,&saved)==SS_OK&&saved.play_count==3);
+    assert(sa_open(&cold_app,SO_SONG,1,0)==SS_OK&&cold_app.g.song.play_count==3);
+    sd_song(&cv,&cold_app.g.song,SP_INF);
+    assert(sa_key(&cold_app,SA_PLAY,0)==SS_OK);
+    count=cold_app.g.song.length*2u;
+    for(unsigned i=0;i<count*3u;i++){
+        assert(sa_running(&cold_app)&&sa_elapsed(&cold_app,1000000)==SS_OK);
+    }
+    assert(!sa_running(&cold_app)&&!cold_app.g.song.playing);
+    assert(sa_knob(&cold_app,SE_K2,-1)==SS_OK&&cold_app.g.song.play_count==1);
+    assert(sa_key(&cold_app,SA_PLAY,0)==SS_OK);
+    for(unsigned i=0;i<count*4u;i++)assert(sa_elapsed(&cold_app,1000000)==SS_OK&&sa_running(&cold_app));
+    assert(sa_key(&cold_app,SA_PLAY,0)==SS_OK&&!sa_running(&cold_app));
+    assert(sa_knob(&cold_app,SE_K2,-1)==SS_OK&&cold_app.g.song.play_count==0);
+    assert(sa_key(&cold_app,SA_PLAY,0)==SS_OK);
+    for(unsigned i=0;i<count;i++)assert(sa_elapsed(&cold_app,1000000)==SS_OK);
+    assert(!sa_running(&cold_app));
+    puts("Live K1-K4 edits, persistent song repeat count, ONCE/LOOP/REPEAT and manual stop passed");
+}
+int main(void){cold_format();play_modes();libraries();management();rec_ui();assert(rects>50&&texts>50);printf("Panel bounds passed: %u rectangles, %u labels; catalog %zu B, manager %zu B, REC UI %zu B\n",rects,texts,sizeof lib,sizeof g,sizeof ru);return 0;}

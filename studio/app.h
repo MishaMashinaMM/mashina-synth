@@ -19,7 +19,9 @@ typedef struct {
     sm_track standalone[6];st_patch standalone_patch[6];
     uint16_t ref_base[6];
     sp_sink sink,ram_sink;void *ctx;
-    uint32_t transport_serial;
+    uint32_t transport_serial,motif_revision;
+    uint16_t song_start;
+    uint8_t song_remaining,song_infinite;
     uint8_t page,menu_from,menu_choice,monitor,loop,rec_after,back_after,review_choice;
     int error;
 } sa_app;
@@ -46,7 +48,7 @@ static void sa_remember(sa_app *a){
     if(a->g.type==SO_SONG)a->last_song=a->g.song.id;
 }
 static void sa_stop(sa_app *a){
-    a->transport_serial++;sp_stop(&a->player);a->loop=0;a->g.song.playing=a->g.song.audition=0;a->ru.preview=0;
+    a->transport_serial++;sp_stop(&a->player);a->loop=0;a->song_remaining=a->song_infinite=0;a->g.song.playing=a->g.song.audition=0;a->ru.preview=0;
 }
 static int sa_refs(void *v,unsigned t,uint16_t i,sm_ref *r){
     sa_app *a=v;unsigned k=a->ref_base[t]+i;
@@ -55,12 +57,14 @@ static int sa_refs(void *v,unsigned t,uint16_t i,sm_ref *r){
 }
 static int sa_song_play(sa_app *a,int from_zero){
     sm_song m={0};unsigned t,i=0;se_song *e=&a->g.song;int rc;
-    sa_stop(a);m.bpm=e->bpm;
+    sa_stop(a);m.bpm=e->bpm;m.play_count=e->play_count;
     for(t=0;t<6;t++){m.t[t]=e->t[t];m.patch[t]=e->patch[t];m.t[t].count=0;a->ref_base[t]=(uint16_t)i;
         while(i<e->n&&e->occ[i].track==t){m.t[t].count++;i++;}}
     if(i!=e->n)return SS_BAD;
-    rc=sp_start_source(&a->player,a->s,&m,from_zero?0:e->start,e->length,6,a->sink,a->ctx,sa_refs,a);
-    if(!rc)e->playing=1;
+    a->song_start=from_zero?0:e->start;
+    rc=sp_start_source(&a->player,a->s,&m,a->song_start,e->length,6,a->sink,a->ctx,sa_refs,a);
+    if(!rc){e->playing=1;a->song_infinite=e->play_count==SM_PLAY_LOOP;
+        a->song_remaining=e->play_count>=2?e->play_count:1;}
     return rc;
 }
 static int sa_read_preview(sa_app *a,uint16_t id){
@@ -74,7 +78,9 @@ static int sa_read_preview(sa_app *a,uint16_t id){
 static int sa_loop_start(sa_app *a,unsigned kind){
     const sm_note *n;uint16_t count,bpm=120;uint8_t bars,track=a->monitor;
     int rc;sm_track cfg;
-    if(kind==1){n=a->g.m.notes;count=a->g.m.n;bars=a->g.m.bars;}
+    if(kind==1){count=a->g.m.n;bars=a->g.m.bars;
+        /* Keep the current pass immutable, even in the portable emulator. */
+        memcpy(a->aux.take,a->g.m.notes,count*sizeof(sm_note));n=a->aux.take;}
     else {
         uint16_t id=kind==2?a->g.song.pending:a->ru.cfg.motif;
         if((rc=sa_read_preview(a,id)))return rc;
@@ -219,8 +225,10 @@ static int sa_knob(sa_app *a,uint8_t k,int32_t d){
             if((rc=se_browse(a->s,SO_MOTIF,a->g.m.id,d,&id)))return rc;
             return sa_open(a,SO_MOTIF,id,0);
         }
-        if(sa_running(a)&&k!=SE_SELECT&&k!=SE_ALGORITHM)return SS_BUSY;
-        return se_mknob(&a->g.m,k,d);
+        if(sa_running(a)&&k!=SE_SELECT&&k!=SE_ALGORITHM&&!(a->player.running&&a->loop==1))return SS_BUSY;
+        rc=se_mknob(&a->g.m,k,d);
+        if(!rc&&a->player.running&&a->loop==1&&(k==SE_K1||k==SE_K2||k==SE_K4))a->motif_revision++;
+        return rc;
     }
     if(a->page==SA_SONG){
         int audition=a->g.song.audition;
@@ -339,8 +347,14 @@ static int sa_elapsed(sa_app *a,uint32_t us){
         if(ticks<rem)return sp_advance(&a->player,a->player.tick+ticks);
         rc=sp_advance(&a->player,a->player.end);if(rc){sa_stop(a);return rc;}
         ticks-=rem;
-        if(!loop){sa_stop(a);return SS_OK;}
-        if((rc=sa_loop_start(a,loop))){sa_stop(a);return rc;}
+        if(!loop){
+            if(a->g.song.playing&&(a->song_infinite||a->song_remaining>1)){
+                sm_song m=a->player.song;
+                if(!a->song_infinite)a->song_remaining--;
+                rc=sp_start_source(&a->player,a->s,&m,a->song_start,a->g.song.length,6,a->sink,a->ctx,sa_refs,a);
+                if(rc){sa_stop(a);return rc;}
+            }else{sa_stop(a);return SS_OK;}
+        }else if((rc=sa_loop_start(a,loop))){sa_stop(a);return rc;}
         a->player.frac=frac;if(!ticks)break;
     }return SS_OK;
 }

@@ -49,7 +49,8 @@ static int sc_emit(sc_clock *c,unsigned through,unsigned *budget,sc_sink sink,vo
 /* Each invocation is the beginning of a rendered 22.05 kHz block.
  * The first block emits tick zero; every subsequent block advances exactly
  * n samples. Keep the fractional phase across loop boundaries. */
-static int sc_step(sc_clock *c,unsigned frames,sc_sink sink,void *ctx){
+static int sc_step_swap(sc_clock **active,sc_clock *pending,unsigned frames,sc_sink sink,void *ctx){
+    sc_clock *c=*active;
     unsigned target=c->tick,budget=SC_BURST;int rc;
     if(!frames||frames>64||!c->length||!sink)return SS_BAD;
     if(c->started){uint32_t f=c->frac+frames*c->rate;
@@ -57,9 +58,16 @@ static int sc_step(sc_clock *c,unsigned frames,sc_sink sink,void *ctx){
     }else c->started=1;
     if(target>=c->length){
         if((rc=sc_emit(c,c->length,&budget,sink,ctx)))return rc;
-        target-=c->length;c->pos=0;
+        target-=c->length;
+        /* All old offs have now fired. Adopt the prepared image only at
+         * the natural boundary; preserve sample phase and overshoot. */
+        if(pending&&pending!=c&&pending->length==c->length&&pending->rate==c->rate&&pending->track==c->track){
+            pending->frac=c->frac;pending->started=1;c=pending;*active=c;
+        }
+        c->pos=0;
     }
     c->tick=(uint16_t)target;
     return sc_emit(c,target,&budget,sink,ctx);
 }
+static int sc_step(sc_clock *c,unsigned frames,sc_sink sink,void *ctx){return sc_step_swap(&c,0,frames,sink,ctx);}
 #endif

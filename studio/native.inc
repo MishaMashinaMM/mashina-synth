@@ -17,7 +17,9 @@ _Static_assert(CV_MAX>=240u*SN_STRIP,"LCD strip scratch");
 static ss_store sn_store __attribute__((section(".pool")));
 static sa_app sn_app __attribute__((section(".pool")));
 static ss_index_entry sn_index[768] __attribute__((section(".pool")));
-static sc_clock sn_ram __attribute__((section(".pool")));
+static sc_clock sn_ram[2] __attribute__((section(".pool")));
+static volatile uint8_t sn_ram_active,sn_ram_pending=2;
+static uint32_t sn_ram_revision;
 static volatile uint8_t sn_ram_on,sn_ram_release;
 static volatile uint16_t sn_ram_tick;
 static uint8_t sn_ram_gate[128],sn_ram_gate_track;
@@ -84,7 +86,7 @@ static void sn_queue(unsigned t,unsigned ch,unsigned p,unsigned v,unsigned send)
  * never releases a note still held by a live input. Audio ISR alone
  * touches voice state. */
 static void sn_ram_emit(void *ctx,unsigned p,unsigned v){
-    unsigned t=sn_ram.track;(void)ctx;
+    unsigned t=sn_ram[sn_ram_active].track;(void)ctx;
     if(v){sn_ram_gate_track=(uint8_t)t;
         if(sn_ram_gate[p]<255&&sn_gate[t][p]<255){sn_ram_gate[p]++;sn_gate[t][p]++;trk_note_on(&trk[t],p,v);}
     }else if(sn_ram_gate[p]){
@@ -103,6 +105,7 @@ static void sn_ram_drop(void){
 static void sn_ram_cancel(void){
     uint32_t f=irq_save();
     if(sn_ram_on){sn_ram_on=0;sn_ram_release=1;}
+    sn_ram_pending=2;
     irq_restore(f);
 }
 /* Audio ISR, one consumer; no main-loop storage or LCD calls. */
@@ -115,13 +118,16 @@ static void studio_audio_events(uint32_t n){
             sn_out[ch][p]=0;sn_send((uint8_t)(ch+1),p,0);
         }
         memset(sn_gate,0,sizeof sn_gate);memset(sn_ram_gate,0,sizeof sn_ram_gate);
-        sn_ram_on=sn_ram_release=0;
+        sn_ram_on=sn_ram_release=0;sn_ram_pending=2;
     }
     for(t=0;t<6;t++)engine_block(&trk[t]);
     if(sn_ram_release){sn_ram_release=0;sn_ram_drop();}
     if(sn_ram_on){
-        if(sc_step(&sn_ram,n,sn_ram_emit,0)){sn_ram_on=0;sn_ram_drop();sn_over=1;}
-        sn_ram_tick=sn_ram.tick;
+        sc_clock *c=&sn_ram[sn_ram_active],*old=c;
+        if(sc_step_swap(&c,sn_ram_pending<2?&sn_ram[sn_ram_pending]:0,n,sn_ram_emit,0)){
+            sn_ram_on=0;sn_ram_pending=2;sn_ram_drop();sn_over=1;
+        }else if(c!=old){sn_ram_active=(uint8_t)(c==&sn_ram[1]);sn_ram_pending=2;}
+        sn_ram_tick=c->tick;
     }
     /* Bound work per block even after dense timestamp bursts. */
     for(unsigned k=0;k<48&&sn_r!=sn_w;k++){
@@ -178,10 +184,22 @@ static void sn_ram_update(void){
         if(serial!=sn_ram_serial){sn_ram_serial=serial;sn_clock_reset();}
         return;
     }
-    if(serial==sn_ram_serial&&sn_ram_on)return;
+    if(serial==sn_ram_serial&&sn_ram_on){
+        if(sn_app.loop==1&&sn_ram_revision!=sn_app.motif_revision){
+            unsigned slot;int rc;uint32_t f=irq_save();
+            /* Revoke any unpublished edit before touching its buffer. */
+            sn_ram_pending=2;slot=sn_ram_active^1u;irq_restore(f);
+            rc=sc_prepare(&sn_ram[slot],sn_app.g.m.notes,sn_app.g.m.n,sn_app.g.m.bars,p->ram_track,p->song.t[p->ram_track],p->song.bpm);
+            if(rc){sn_set_error(rc);return;}
+            sn_ram_revision=sn_app.motif_revision;
+            RING_PUBLISH();sn_ram_pending=(uint8_t)slot;
+        }
+        return;
+    }
     if(serial==sn_ram_serial&&!sn_ram_on){sa_stop(&sn_app);return;}
     sn_ram_cancel();sn_ram_serial=serial;
-    {int rc=sc_prepare(&sn_ram,p->ram_notes,p->ram_count,p->end/SM_BAR,p->ram_track,p->song.t[p->ram_track],p->song.bpm);
+    sn_ram_active=0;sn_ram_revision=sn_app.motif_revision;
+    {int rc=sc_prepare(&sn_ram[0],p->ram_notes,p->ram_count,p->end/SM_BAR,p->ram_track,p->song.t[p->ram_track],p->song.bpm);
      if(rc){sa_stop(&sn_app);sn_set_error(rc);return;}}
     sn_ram_tick=0;sn_clock_reset();RING_PUBLISH();sn_ram_on=1;
 }

@@ -18,8 +18,13 @@ typedef struct {sm_motif m;uint32_t pos;uint16_t prev,index;
 } sm_iter;
 typedef struct {uint16_t bar,id;} sm_ref;
 typedef struct {uint16_t count;uint8_t channel,mute,preset,volume,pan;int8_t transpose;} sm_track;
-typedef struct {so_rec rec;uint16_t bpm;sm_track t[SM_TRACKS];uint32_t off[SM_TRACKS];st_patch patch[SM_TRACKS];} sm_song;
+typedef struct {so_rec rec;uint16_t bpm;uint8_t play_count;sm_track t[SM_TRACKS];uint32_t off[SM_TRACKS];st_patch patch[SM_TRACKS];} sm_song;
 #define SM_PATCH_TAG 1u
+/* Header byte 19 was reserved and zero in all existing writers.
+ * 0 = ONCE, 1 = LOOP, 2..127 = total passes. No extra storage bytes. */
+#define SM_PLAY_ONCE 0u
+#define SM_PLAY_LOOP 1u
+#define SM_PLAY_MAX 127u
 #define SM_PATCH_BYTES (SM_TRACKS*ST_PATCH_N)
 static unsigned sm_var(uint8_t *p,uint16_t v){
     unsigned n=0;while(v>=128){p[n++]=(uint8_t)(v|128);v>>=7;}p[n++]=(uint8_t)v;return n;
@@ -103,7 +108,8 @@ static int sm_sopen(ss_store *s,uint16_t id,sm_song *song){
     if((rc=so_find(s,SO_SONG,id,&song->rec)))return rc;
     if(song->rec.len<SM_SHEAD)return SS_BAD;
     if((rc=ss_read(s,song->rec.off+SO_HEAD,b,sizeof b)))return rc;
-    song->bpm=ss_u16(b+16);if(song->bpm<20||song->bpm>300)return SS_BAD;
+    song->bpm=ss_u16(b+16);song->play_count=b[19];
+    if(song->bpm<20||song->bpm>300||song->play_count>SM_PLAY_MAX)return SS_BAD;
     for(i=0;i<SM_TRACKS;i++){
         const uint8_t *p=b+20+8*i;sm_track *t=&song->t[i];
         t->count=ss_u16(p);t->channel=p[2];t->transpose=(int8_t)p[3];t->mute=p[4];
@@ -146,7 +152,7 @@ static int sm_validate_song(ss_store *s,const sm_song *song,uint16_t *bars){
 /* Validate proposed song before storing: input is canonical packed payload. */
 static int sm_save_song(ss_store *s,uint16_t id,const uint8_t *b,uint32_t len){
     unsigned t,i;uint32_t off=SM_SHEAD,prev;sm_motif m;int rc;
-    if(!b||len<SM_SHEAD||ss_u16(b+16)<20||ss_u16(b+16)>300)return SS_BAD;
+    if(!b||len<SM_SHEAD||ss_u16(b+16)<20||ss_u16(b+16)>300||b[19]>SM_PLAY_MAX)return SS_BAD;
     if(s->cur.pending)return SS_BUSY;
     for(t=0;t<SM_TRACKS;t++){
         const uint8_t *p=b+20+8*t;uint16_t count=ss_u16(p);int8_t tr=(int8_t)p[3];

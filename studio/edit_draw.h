@@ -135,7 +135,9 @@ static void sd_song(const se_canvas *c,const se_song *e,uint32_t play_bar){
     sd_label(c,4,195,"M ",e->pending,SD_ACC);sd_label(c,74,195,"BARS ",e->pending_bars,SD_TEXT);
     sd_label(c,146,195,"AT ",(uint32_t)e->bar+1,SD_TEXT);
     sd_text(c,4,207,e->pending_name,SD_ACC);
-    sd_text(c,108,207,e->audition?"AUDITION":"K1 START",SD_DIM);
-    sd_text(c,4,224,"PLAY START  HOLD PLAY BAR 1",SD_ACC);
+    sd_text(c,114,207,e->audition?"AUDITION":"K1 START",SD_DIM);
+    if(e->play_count<2)sd_text(c,4,224,e->play_count?"K2 LOOP":"K2 ONCE",SD_ACC);
+    else{sd_text(c,4,224,"K2 REPEAT",SD_ACC);sd_label(c,76,224,"K3 X",e->play_count,SD_ACC);}
+    sd_text(c,162,224,"PLAY / STOP",SD_DIM);
 }
 #endif
