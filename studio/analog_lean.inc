@@ -16,6 +16,10 @@ static void studio_analog_render(track_t *t, voice_t *v, int32_t *out,
     const uint32_t inc2 = m2 && (p[P_E1] || p[P_E7])
         ? fine_pitch_inc(cents_inc(m->pitch16 + p[P_E7] * 16,
                                   p[P_E1], 0), m->fine) : inc1;
+    /* Never fold an above-Nyquist fundamental into an incorrect pitch.
+     * Keep its phase/time state advancing; silence only that oscillator. */
+    const unsigned audible1 = FS != 22050 || inc1 < 0x80000000u;
+    const unsigned audible2 = FS != 22050 || inc2 < 0x80000000u;
     const uint32_t pw = wave == 4u ? an_pw(t, m) : 0;
     uint32_t ph0 = v->ph[0], ph1 = v->ph[1];
     int32_t ic1 = v->s[0], ic2 = v->s[1], nst = v->s[2];
@@ -33,11 +37,11 @@ static void studio_analog_render(track_t *t, voice_t *v, int32_t *out,
     /* No waveform morph, extended oscillator family, or per-voice drive.
      * The inherited track mixer still owns the track distortion send. */
     for (uint32_t i = 0; i < n; ++i) {
-        int32_t a = wave == 4u ? osc_pulse(ph0, inc1, pw)
+        int32_t a = !audible1 ? 0 : wave == 4u ? osc_pulse(ph0, inc1, pw)
                                : an_osc(wave, ph0, inc1);
         int32_t s = a;
         if (m2) {
-            int32_t b = wave == 4u ? osc_pulse(ph1, inc2, pw)
+            int32_t b = !audible2 ? 0 : wave == 4u ? osc_pulse(ph1, inc2, pw)
                                    : an_osc(wave, ph1, inc2);
             s = mulq15(a, m1) + mulq15(b, m2);
             ph1 += inc2;
