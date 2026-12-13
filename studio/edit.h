@@ -23,7 +23,7 @@ typedef struct {
     uint16_t id,n,cap,bar,view,start,pending,length;
     uint32_t gen;
     uint8_t track,pending_bars,dirty,audition,playing;
-    sm_track t[6];uint16_t bpm;char name[17],pending_name[17];
+    sm_track t[6];st_patch patch[6];uint16_t bpm;char name[17],pending_name[17];
 } se_song;
 static int32_t se_clamp(int32_t n,int32_t lo,int32_t hi){return n<lo?lo:n>hi?hi:n;}
 static int se_fresh(ss_store *s,uint32_t gen){return s&&s->ready&&s->cur.gen==gen;}
@@ -168,7 +168,7 @@ static int se_sload(se_song *e,ss_store *s,uint16_t id,se_occ *buf,uint16_t cap)
     }if(n>cap)return SS_FULL;}
     memset(e,0,sizeof *e);e->s=s;e->occ=buf;e->id=id;e->cap=cap;e->gen=s->cur.gen;e->bpm=song.bpm;
     if((rc=ss_read(s,song.rec.off+SO_HEAD,e->name,16)))return rc;
-    for(t=0;t<6;t++){e->t[t]=song.t[t];for(i=0;i<song.t[t].count;i++){
+    for(t=0;t<6;t++){e->t[t]=song.t[t];e->patch[t]=song.patch[t];for(i=0;i<song.t[t].count;i++){
         if((rc=sm_ref_at(s,&song,t,(uint16_t)i,&ref)))return rc;
         if(sm_hidden(s,ref))continue;
         if((rc=sm_mopen(s,ref.id,&m)))return rc;
@@ -251,7 +251,7 @@ static int se_play(se_song *e,int longpress){
 static int se_ssave(se_song *e,uint16_t id,uint8_t *buf,uint32_t cap){
     unsigned t,i=0;uint32_t pos=SM_SHEAD;int rc;so_rec r;
     if(!se_fresh(e->s,e->gen)||e->audition||e->playing)return SS_BUSY;
-    if(!buf||cap<SM_SHEAD+4u*e->n)return SS_FULL;
+    if(!buf||cap<SM_SHEAD+4u*e->n+SM_PATCH_BYTES)return SS_FULL;
     if(id!=e->id){rc=so_find(e->s,SO_SONG,id,&r);if(rc!=SS_MISSING)return rc?rc:SS_BUSY;}
     memset(buf,0,SM_SHEAD);memcpy(buf,e->name,16);ss_p16(buf+16,e->bpm);
     for(t=0;t<6;t++){uint8_t *p=buf+20+t*8;uint16_t count=0;sm_track q=e->t[t];
@@ -260,6 +260,7 @@ static int se_ssave(se_song *e,uint16_t id,uint8_t *buf,uint32_t cap){
         ss_p16(p,count);
     }
     if(i!=e->n)return SS_BAD;
+    buf[18]=SM_PATCH_TAG;memcpy(buf+pos,e->patch,SM_PATCH_BYTES);pos+=SM_PATCH_BYTES;
     rc=sm_save_song(e->s,id,buf,pos);
     if(!rc){e->id=id;e->gen=e->s->cur.gen;e->dirty=0;}return rc;
 }
