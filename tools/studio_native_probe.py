@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Prepare a compile-only native STUDIO checkout; no packaging or flash."""
+import runpy
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parents[1]
+# This script also installs the host-tested renderer and track scheduler.
+runpy.run_path(str(ROOT/"tools/studio_analog_probe.py"))
+SRC=ROOT/"firmware/src"
+
+def replace(path,old,new):
+    s=path.read_text()
+    assert s.count(old)==1,(path,old)
+    path.write_text(s.replace(old,new,1))
+
+p=SRC/"audio.c"
+replace(p,"#define HALF_WORDS (HALF_FRAMES * 2u)",
+        '#include "../../studio/output_rate.inc"\n'
+        '#if FS != 22050 || FELUCCA_UAC\n'
+        '#error "STUDIO compile probe requires fixed 22k synthesis and no USB audio"\n'
+        '#endif\n'
+        '_Static_assert(HALF_FRAMES % STUDIO_OUTPUT_FRAMES == 0, "whole output blocks in DMA half");\n'
+        'static studio_output_state studio_dac_state;\n'
+        '#define HALF_WORDS (HALF_FRAMES * 2u)')
+replace(p,"    mix_block(out, n);","    studio_output_block(&studio_dac_state,out);")
+replace(p,"for (b = 0; b < HALF_FRAMES; b += CTL)",
+        "for (b = 0; b < HALF_FRAMES; b += STUDIO_OUTPUT_FRAMES)")
+replace(p,"audio_block(o + 2u * b, CTL);",
+        "audio_block(o + 2u * b, STUDIO_OUTPUT_FRAMES);")
+s=p.read_text()
+assert s.count("HALF_FRAMES * 1000000u / FS")==10
+p.write_text(s.replace("HALF_FRAMES * 1000000u / FS",
+                       "HALF_FRAMES * 1000000u / STUDIO_OUTPUT_RATE"))
+replace(p,"    fm1_audio_init(abuf, HALF_WORDS, isr_alnk0, 3);",
+        "    memset(&studio_dac_state,0,sizeof studio_dac_state);\n"
+        "    fm1_audio_init(abuf, HALF_WORDS, isr_alnk0, 3);")
+
+# Keep one consistent engine selection and basic startup sounds. No legacy
+# project restore is permitted in this compile-only image.
+p=SRC/"engines.c"
+replace(p,"return e >= NENGINES ? 0u : eng_gone(e) ? ENGI_PHYS_TO : !eng_ok(e) ? ENGI_FM6 : e;",
+        "(void)e; return 0u;")
+s=p.read_text()
+import re
+s,n=re.subn(r"static const uint8_t TRK_DEF\[NPART\]\[3\] = \{.*?\};",
+           "static const uint8_t TRK_DEF[NPART][3] = {{0,1,0},{0,9,0},{0,10,0},{0,2,0},{0,18,0},{0,19,0}};",
+           s,count=1,flags=re.S)
+assert n==1
+p.write_text(s)
+replace(p,"static uint32_t eng_vis(uint32_t n) { return ENGINE_ORDER[n % NENG_SHOWN]; }",
+        "static uint32_t eng_vis(uint32_t n) { (void)n; return 0u; }")
+p=SRC/"main.c"
+replace(p,"autosave_boot(boot_clean);","/* STUDIO compile-only: never restore a legacy session. */")
+# Native baseline picks the existing BLEP oscillators and exact filter
+# cache. Test alternatives separately once actual timing is available.
+p=ROOT/"studio/wave_table.inc"
+replace(p,"static unsigned studio_table_enabled = 1;",
+        "static unsigned studio_table_enabled = 0;")
+p=ROOT/"studio/filter_lean.inc"
+replace(p,"static unsigned studio_filter_mode;",
+        "static unsigned studio_filter_mode = 1;")
+print("Native 22k audio bridge prepared; hardware deadlines remain 44.1k.")
