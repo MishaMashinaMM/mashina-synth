@@ -9,9 +9,10 @@ import build
 
 ROOT=Path(__file__).resolve().parents[1]
 os.environ.update(STUDIO_INTERNAL_RATE="22050",FELUCCA_FLASH="0",
-                  FELUCCA_OTA="0",FELUCCA_UAC="0",
+                  FELUCCA_OTA="1" if "--linked" in sys.argv else "0",FELUCCA_UAC="0",
                   FELUCCA_NO_SEQUENCER="1",MASHINA_BLE_EXPERIMENT="0")
 build.VERSION="STUDIO-PROBE"
+if "--linked" in sys.argv: build.PRODUCT="FM-1_921"
 build.generate()
 subprocess.run([sys.executable,str(ROOT/"tools/gen_studio_waves.py"),
                 str(build.GEN/"studio_waves.h")],check=True)
