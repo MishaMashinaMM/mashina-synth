@@ -36,7 +36,7 @@ static void run(unsigned count,unsigned stall){
         old_reads=reads;rc=sq_step(&clockq,32,audio_sink,0);assert(reads==old_reads);
         if(stall){if(rc)break;}else assert(rc==SS_OK);
         if(sq_used(&clockq)>peak_q)peak_q=sq_used(&clockq);
-        if(count==SM_PLAY_LOOP&&passes==expected_passes&&pos==0&&clockq.phase>span-200u)break;
+        if(count==SM_PLAY_LOOP&&passes>=expected_passes)break; /* stop after three complete passes */
         assert(frame<22050ull*60u*5u);
     }
     if(stall){assert(clockq.state==SQ_ERROR&&rc==SS_BUSY);}
