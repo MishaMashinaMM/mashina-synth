@@ -188,6 +188,54 @@ beyond end), extend only after checking all saved and dirty references
 for collision. Edits affect all occurrences. TRANSPOSE edit + SAVE AS NEW
 for independent variants. No fixed reservation per motif/song.
 
+## Library, REC and management panels (portable prototype)
+
+studio/library.h scans the saved catalog with eight visible sorted rows,
+existing IDs only, page jumps, first-letter filter and motif length/
+used/unused filters. Usage is count of actual saved occurrences, and
+delete warnings count both distinct affected songs and occurrences.
+No arbitrary catalog size cap. Next free ID uses a rolling 256-ID bitmap;
+does not reuse IDs during pending deletion. Storage stats include logical
+used/free/largest extent, visible motifs, songs, notes and references.
+Catalog refresh scans flash while stopped; used/unused queries may be
+expensive for large libraries and need caching/index optimization before
+device integration. Unsaved changes do not appear in saved usage counts.
+
+studio/manage.h owns one active volatile editor and dirty-switch modal,
+explicit SAVE / SAVE AS NEW / RENAME / CREATE NEW / DELETE / CANCEL.
+New object remains volatile until saved; new song default routing 1–5/10,
+120 BPM, volume 100 and centered pan; new motif one bar. Naming stages
+up to 16 printable characters; RENAME marks editor dirty (SAVE commits),
+SAVE AS NEW allocates next free ID and commits a copy. Dirty switch
+SAVE/DISCARD/CANCEL; delete only clean saved object, with affected counts
+and durable pending cascade; clear page/all or track includes spillover.
+Destructive and dirty modals default CANCEL; SELECT/K1 chooses, OCT+
+confirms selected option, OCT- cancels. Pending cascade resumes one
+transaction per cleanup step, no new edits until finished. User-visible
+error handling, screen navigation and generation refresh remain adapter
+work. Caller must resolve dirty editors before recording.
+
+studio/rec_ui.h provides REC/BACKING parameters, arming, preview/stop
+intents, recording start/stop and take review. Long REC from saved SONG
+sets the selected track/bar and selected motif length (clamped to actual
+song end). Backing end shown inclusive, internally exclusive. Default
+review last complete REPLACE take if current empty; intentional empty
+replacement requires confirmation. ACCEPT transfers selected notes into
+dirty MOTIF editor, no flash write; explicit SAVE commits. RETRY and
+CANCEL preserve original. Diagnostic fields are supplied by future
+audio adapter, not measured by this controller. Count-in display shows
+beats; audible metronome, MIDI adapter and actual preview remain open.
+REPLACE and additive modes use caller-owned buffers as before.
+
+studio/panel_draw.h implements 240x240 library lists, REC/BACKING cards,
+SAVE menu, name/dirty/delete/clear modals, take review and STORAGE panel.
+Host tests/studio_panel_probe.c validate management and render bounds;
+first passing run 49111890933, native compile-only audit 49111890944.
+No FM1 event scanner, LCD driver, browser emulator, flash HAL or
+installable firmware connected yet. Integration of shared workspaces,
+one active editor/transport, dirty modal routes, instrument settings,
+battery/header/footer and redraw scheduling is the next stage.
+
 ## Web Library and portable data (agreed)
 - Import/export individual and selected collections of motifs, songs and
   instrument presets; global settings; complete device backup/restore.
