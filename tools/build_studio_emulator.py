@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix="studio-dsp-") as d:
     core=host[host.index('#include "felucca_tables.h"'):host.index('#define inst (trk[0])')]
     core=core.replace("#undef memset\n#undef memcpy\n#undef memcmp\n","")
     init=host[host.index("static void host_tracks_init("):host.index("/* A saved SAMPLE PERC sound")]
-    prefix='#include <stdint.h>\n#include <stddef.h>\n#define __attribute__(x)\n'
+    prefix='#include <stdint.h>\n#include <stddef.h>\n#define __attribute__(x)\n#define memset felucca_memset\n#define memcpy felucca_memcpy\n#define memcmp felucca_memcmp\n'
     # Firmware libc is used directly in freestanding wasm; no host stdio/stdlib.
     source=tmp/"tests/studio_dsp_web.c"
     source.write_text(prefix+core+init+'\n#include "../studio/dsp_bridge.inc"\n'
