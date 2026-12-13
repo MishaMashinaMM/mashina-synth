@@ -82,6 +82,8 @@ static int sr_back_start(sr_rec *r){
                              r->cfg.back_last,r->cfg.track,sr_back_sink,r);
 }
 static void sr_stop(sr_rec *r){
+    if(r->state==SR_IDLE||r->state==SR_REVIEW)return;
+    if(r->state==SR_COUNTIN){r->state=SR_IDLE;return;}
     if(r->state==SR_RECORD){
         uint32_t at=r->tick-r->origin;
         if(at>r->length)at=r->length;
@@ -247,6 +249,7 @@ static int sr_elapsed(sr_rec *r,uint32_t us){
         ticks+=n/60000000u;r->frac=n%60000000u;us-=k;}
     return sr_advance(r,r->tick+ticks);
 }
+static void sr_cancel(sr_rec *r){sr_stop(r);r->state=SR_IDLE;}
 static int sr_take(sr_rec *r,uint8_t which,const sm_note **notes,uint16_t *n){
     if(r->state!=SR_REVIEW||!notes||!n||which>SR_LAST)return SS_BAD;
     if(which==SR_LAST){
