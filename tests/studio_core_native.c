@@ -24,3 +24,4 @@ void studio_native_rec_cancel(sr_rec *r){sr_cancel(r);}
 int studio_native_rec_take(sr_rec *r,uint8_t which,const sm_note **notes,uint16_t *count){return sr_take(r,which,notes,count);}
 int studio_native_rec_save(sr_rec *r,uint8_t which,const char *name,uint8_t *buf,uint32_t cap){return sr_save(r,which,name,buf,cap);}
 unsigned studio_native_rec_bytes(void){return sizeof(sr_rec);}
+int studio_native_rec_release_source(sr_rec *r,uint32_t tick,uint16_t source){return sr_release_source(r,tick,source);}
