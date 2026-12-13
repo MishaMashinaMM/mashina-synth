@@ -85,6 +85,49 @@ Independent backing and recording loop lengths on common clock. Long REC
 from SONG sets backing song, selected track/bar and current motif length.
 Never modify backing arrangement automatically.
 
+## Recording core implementation (prototype)
+
+studio/record.h implements caller-owned dual take buffers, SINGLE,
+OVERDUB and looping REPLACE. Additive modes monitor original/snapshot
+material, snapshot completed work at the next loop; REPLACE swaps
+buffer pointers and never plays previous takes. Saved original is
+untouched until explicit SAVE, which still validates song overlaps.
+Review can select current or last completed REPLACE take (even empty);
+cancel discards volatile work. Cancelling count-in does not offer an
+empty take. UI should default to last completed take if REPLACE stopped
+just after a boundary, and confirm intentional empty replacements.
+
+Starts quantized to nearest supported grid; near motif end clamp to
+last grid onset, do not wrap. Duration measured from raw note-on/off
+and clipped only to motif end, minimum one tick. Held notes crossing
+loop boundary close at that boundary, no synthetic attack in next
+pass; release markers stay until matching live note-off. Match by
+source endpoint, MIDI channel, pitch, FIFO for repeated identical keys.
+Disconnect closes only that endpoint's held notes. 64 concurrent held
+input entries and caller-selected note capacity in prototype; explicit
+FULL stops recording and preserves reviewable partial work. No note
+admission or synth voice callback affects capture.
+
+Backing uses prepared half-open song range, selected track excluded,
+same BPM and rational session clock; separate loop lengths and
+session-timestamped events, non-overlapping backing/preview note
+tokens. Backing begins after the first count-in (metronome/UI adapter
+not implemented). End of range releases notes, never triggers a note
+at excluded end. Seek uses fresh-attack chase. Additive preview reads
+completed note snapshot; live monitoring remains external to recorder.
+One-pass SINGLE stops backing at take end.
+
+Host CI 49108797303 passed all three modes, count-in cancellation,
+source isolation, quantization, held note boundary, FIFO, take review,
+backing and exact fractional clock. Initial state measured 6528 B on
+64-bit host including backing player; two 2048-note buffers 24576 B
+additional. 2048 is a fixture, not a production note limit. Hardware
+RAM placement, recorder/editor scratch reuse, synth/MIDI adapter,
+metronome, diagnostics, user interface, actual flash read deadlines and
+overdub undo remain open. No flash writes during capture. Native
+compile-only entry points are not linked into the firmware. Do not
+treat host tests as hardware verification.
+
 ## Libraries and SAVE
 EDIT library: ID/name/bars/notes/uses (occurrences across songs).
 K1 jump groups, K2 first-letter filter, K3 length, K4 all/used/unused;
