@@ -12,7 +12,7 @@ typedef struct {
     ss_store *s;sm_note *notes;se_occ *occ;uint8_t *scratch;
     uint16_t note_cap,occ_cap;uint32_t scratch_cap;
     se_motif m;se_song song;
-    uint8_t type,modal,target_type,target_new,name_op;
+    uint8_t type,modal,target_type,target_new,name_op,choice;
     uint16_t target_id,delete_id;uint32_t delete_gen;
     sl_usage affected;char name[17];uint8_t cursor;
 } sg_manager;
@@ -82,7 +82,7 @@ static int sg_request(sg_manager *g,uint8_t type,uint16_t id,int create){
         }
     }
     if(sg_dirty(g)){
-        g->target_type=type;g->target_id=id;g->target_new=(uint8_t)!!create;g->modal=SG_MODAL_DIRTY;
+        g->target_type=type;g->target_id=id;g->target_new=(uint8_t)!!create;g->modal=SG_MODAL_DIRTY;g->choice=SG_SWITCH_CANCEL;
         return SS_BUSY;
     }
     return sg_load(g,type,id,create);
@@ -134,7 +134,7 @@ static int sg_delete_begin(sg_manager *g){
     if((rc=so_find(g->s,g->type,sg_id(g),&r)))return rc;
     memset(&g->affected,0,sizeof g->affected);
     if(g->type==SO_MOTIF&&(rc=sl_uses(g->s,sg_id(g),&g->affected)))return rc;
-    g->delete_id=sg_id(g);g->delete_gen=g->s->cur.gen;g->modal=SG_MODAL_DELETE;return SS_OK;
+    g->delete_id=sg_id(g);g->delete_gen=g->s->cur.gen;g->modal=SG_MODAL_DELETE;g->choice=1;return SS_OK;
 }
 static int sg_delete_confirm(sg_manager *g,int confirm){
     int rc;
@@ -164,5 +164,25 @@ static int sg_action(sg_manager *g,uint8_t action){
     case SG_CANCEL:return SS_OK;
     default:return SS_BAD;
     }
+}
+/* Physical modal adapter: OCT+ confirms selected option, OCT- always
+ * cancels. Delete default is CANCEL, never destructive by default. */
+static int sg_modal_knob(sg_manager *g,uint8_t k,int32_t steps){
+    if(g->modal==SG_MODAL_NAME){
+        if(k==SE_SELECT)sg_name_move(g,steps);
+        else if(k==SE_K1)sg_name_char(g,steps);else return SS_BAD;
+        return SS_OK;
+    }
+    if(k!=SE_SELECT&&k!=SE_K1)return SS_BAD;
+    if(g->modal==SG_MODAL_DIRTY)g->choice=(uint8_t)se_clamp(g->choice+se_clamp(steps,-3,3),0,2);
+    else if(g->modal==SG_MODAL_DELETE)g->choice=(uint8_t)se_clamp(g->choice+se_clamp(steps,-1,1),0,1);
+    else return SS_BAD;
+    return SS_OK;
+}
+static int sg_modal_button(sg_manager *g,int plus){
+    if(g->modal==SG_MODAL_DIRTY)return sg_resolve(g,plus?g->choice:SG_SWITCH_CANCEL);
+    if(g->modal==SG_MODAL_DELETE)return sg_delete_confirm(g,plus&&g->choice==0);
+    if(g->modal==SG_MODAL_NAME)return sg_name_finish(g,plus);
+    return SS_BAD;
 }
 #endif
