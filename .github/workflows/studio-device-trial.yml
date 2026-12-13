@@ -1,0 +1,57 @@
+name: STUDIO one-device trial candidate
+on:
+  push:
+    branches: [studio-analog-probe]
+    paths:
+      - 'tools/build_studio_device.py'
+      - 'tools/build_studio_native.py'
+      - 'tools/studio_native_probe.py'
+      - 'studio/**'
+      - '.github/workflows/studio-device-trial.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y git curl xz-utils
+          python3 -m pip install --break-system-packages Pillow fonttools
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.jieli
+            ~/fw-AC79_AIoT_SDK/cpu/wl82/tools
+          key: jieli-synth-device-v1
+      - name: Obtain pinned native build tools
+        run: |
+          set -euo pipefail
+          retry() { for d in 0 5 15 30; do sleep "$d"; "$@" && return 0; done; return 1; }
+          T=$HOME/fw-AC79_AIoT_SDK/cpu/wl82/tools
+          [ -x "$HOME/.jieli/toolchain/pi32v2/bin/clang" ] || retry sh tools/get_toolchain.sh "$HOME/.jieli"
+          if [ ! -f "$T/uboot.boot" ]; then
+            rm -rf "$HOME/fw-AC79_AIoT_SDK"
+            retry git clone --filter=blob:none --no-checkout https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git "$HOME/fw-AC79_AIoT_SDK"
+            git -C "$HOME/fw-AC79_AIoT_SDK" sparse-checkout set --no-cone /cpu/wl82/tools/uboot.boot /cpu/wl82/tools/cfg_tool.bin /cpu/wl82/tools/cfg/eq_cfg_hw.bin
+            retry git -C "$HOME/fw-AC79_AIoT_SDK" checkout d179b4484759423312073f5fbb232501aa491047
+          fi
+      - name: Compile and verify isolated STUDIO candidate
+        env:
+          STUDIO_DEVICE_TRIAL: ONE-FM1-BACKUP-FIRST
+          JIELI_TOOLCHAIN: /home/runner/.jieli/toolchain
+          AC79_SDK: /home/runner/fw-AC79_AIoT_SDK
+        run: |
+          set -euo pipefail
+          python3 tools/build_studio_device.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mashina-studio-device-trial
+          path: build/studio-trial/
+          if-no-files-found: error
+          retention-days: 14
