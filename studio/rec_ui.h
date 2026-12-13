@@ -15,8 +15,10 @@ typedef struct {
     uint8_t armed,page,back_on,preview,choice,empty_confirm;
     uint16_t voices,cpu;uint32_t steals;
 } ru_ui;
-static int ru_active(const ru_ui *u){return u->r->state==SR_RECORD||u->r->state==SR_COUNTIN;}
-static int ru_locked(const ru_ui *u){return ru_active(u)||u->r->state==SR_REVIEW||u->preview;}
+/* Native storage initialization precedes ru_init(). A zero-initialized
+ * controller has no recorder binding and is not recording. */
+static int ru_active(const ru_ui *u){return u&&u->r&&(u->r->state==SR_RECORD||u->r->state==SR_COUNTIN);}
+static int ru_locked(const ru_ui *u){return u&&(ru_active(u)||(u->r&&u->r->state==SR_REVIEW)||u->preview);}
 static void ru_init(ru_ui *u,ss_store *s,sr_rec *r,sm_note *a,sm_note *b,uint16_t cap,sp_sink sink,void *ctx){
     memset(u,0,sizeof *u);u->s=s;u->r=r;u->a=a;u->b=b;u->cap=cap;u->sink=sink;u->ctx=ctx;
     u->gen=s->cur.gen;u->cfg.bars=1;u->cfg.bpm=120;u->cfg.channel=1;u->cfg.mode=SR_OVERDUB;
