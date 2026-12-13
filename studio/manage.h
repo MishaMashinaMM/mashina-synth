@@ -51,7 +51,7 @@ static int sg_load(sg_manager *g,uint8_t type,uint16_t id,int create){
         }else{
             se_song *e=&g->song;unsigned t;memset(e,0,sizeof *e);
             e->s=g->s;e->occ=g->occ;e->cap=g->occ_cap;e->id=id;e->gen=g->s->cur.gen;e->bpm=120;
-            for(t=0;t<6;t++){e->t[t].channel=(uint8_t)(t==5?10:t+1);e->t[t].volume=100;e->t[t].pan=64;}
+            for(t=0;t<6;t++){e->t[t].channel=(uint8_t)(t==5?10:t+1);e->t[t].volume=100;e->t[t].pan=64;st_default(&e->patch[t],t,0);}
             sg_name_copy(e->name,"NEW SONG");e->dirty=1;
             if(pending)se_pending(e,pending);
         }
